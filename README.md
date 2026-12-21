@@ -1,10 +1,26 @@
-# Przypływ Mgły (Fog Tide)
+<p align="center">
+  <img src="docs/art/troll.gif" width="240" height="220" alt="Boulder Troll: animated pixel art, drawn entirely in code">
+</p>
 
-A real-time strategy game for the browser: found settlements, grow them into towns, explore a world that breathes fog and fight for it with friends in online multiplayer for 2–4 players. Written in TypeScript, with all of the pixel art drawn in code.
+<h1 align="center">Przypływ Mgły (Fog Tide)</h1>
 
-**[▶ Play in the browser](https://michalbursztyn.github.io/fog-tide/)** · [Wersja polska](README.pl.md)
+<p align="center">
+  A real-time strategy game for the browser: found settlements, grow them into towns, explore a world that breathes fog and fight for it with friends in online multiplayer for 2–4 players. Written in TypeScript, with every sprite drawn in code.
+</p>
 
-[![Tests](https://github.com/michalbursztyn/fog-tide/actions/workflows/tests.yml/badge.svg)](https://github.com/michalbursztyn/fog-tide/actions/workflows/tests.yml)
+<p align="center">
+  <a href="https://michalbursztyn.github.io/fog-tide/"><img alt="Play in the browser" src="https://img.shields.io/badge/%E2%96%B6%20play-in%20the%20browser-5f8a3c?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/michalbursztyn/fog-tide/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/michalbursztyn/fog-tide/actions/workflows/tests.yml/badge.svg"></a>
+  <img alt="510 automated tests" src="https://img.shields.io/badge/tests-510-2f7d4a">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&amp;logoColor=white">
+  <img alt="Phaser 3" src="https://img.shields.io/badge/Phaser-3-6b4fbb">
+  <img alt="Multiplayer: 2–4 players" src="https://img.shields.io/badge/multiplayer-2%E2%80%934%20players-b5762e">
+  <br>
+  <a href="README.pl.md">Wersja polska</a>
+</p>
 
 ![Gameplay: a young settlement, fields and a pasture of wild creatures](docs/screenshots/gameplay.jpg)
 
@@ -25,6 +41,44 @@ The browser version above is single-player plus the World Overview. Hosting a mu
 - **Fog:** it rises and falls, hides the map and brings creatures with it.
 - **World Overview:** an exhibition of all current content and a regular generated world, both with a free editor, building levels, undo and live tests.
 - **Seeds:** the same seed and settings always generate the same world.
+
+## Creatures of the fog
+
+There are no image files in the game. Every creature is drawn in code, frame by frame, and these clips were rendered straight from that drawing code, without a background.
+
+The giants get the most attention: every troll and every treant you meet has its own look, and each of them walks, swings, throws, roars and rests with its own set of frames. *(The troll and treant art below is the newest version from development; the playable build still uses the previous drawings.)*
+
+<table>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/troll-0.gif" width="144" height="132" alt="Troll Głazownik"><br><sub><b>Głazownik</b><br>slate growths, stone maul</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/troll-1.gif" width="144" height="132" alt="Troll Mszarz"><br><sub><b>Mszarz</b><br>moss, ferns, log club</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/troll-2.gif" width="144" height="132" alt="Troll Żyłowiec"><br><sub><b>Żyłowiec</b><br>amber crystals</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/troll-3.gif" width="144" height="132" alt="Troll Siwy"><br><sub><b>Siwy</b><br>the old one, with a boulder</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/treant-0.gif" width="126" height="132" alt="Treant Bladokory"><br><sub><b>Bladokory</b><br>pale, twisted bark</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/treant-1.gif" width="126" height="132" alt="Treant Brzozowiec"><br><sub><b>Brzozowiec</b><br>birch, elven gardens</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/treant-2.gif" width="126" height="132" alt="Treant Mchobrody"><br><sub><b>Mchobrody</b><br>old bark under moss</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/treant-3.gif" width="126" height="132" alt="Treant Wierzbiec"><br><sub><b>Wierzbiec</b><br>silver willow</sub></td>
+  </tr>
+</table>
+
+And the rest of the wildlife living between the settlements:
+
+<table>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/palehorn.gif" width="84" height="80" alt="Bladoróg"><br><sub><b>Bladoróg</b><br>Palehorn</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/dusk_hound.gif" width="80" height="68" alt="Ogar Zmierzchu"><br><sub><b>Ogar Zmierzchu</b><br>Dusk Hound</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/pack_mother.gif" width="108" height="88" alt="Stara Wadera"><br><sub><b>Stara Wadera</b><br>Pack Mother</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/moss_aurochs.gif" width="126" height="99" alt="Omszały Tur"><br><sub><b>Omszały Tur</b><br>Moss Aurochs</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/gravel_crawler.gif" width="76" height="56" alt="Żwirołaz"><br><sub><b>Żwirołaz</b><br>Gravel Crawler</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/glass_lurker.gif" width="80" height="76" alt="Odłamnik"><br><sub><b>Odłamnik</b><br>Glass Lurker</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/stilt_strider.gif" width="105" height="141" alt="Szczudlarz"><br><sub><b>Szczudlarz</b><br>Stilt Strider</sub></td>
+    <td></td>
+  </tr>
+</table>
 
 ## How it's built
 

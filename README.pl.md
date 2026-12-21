@@ -1,8 +1,26 @@
-# Przypływ Mgły
+<p align="center">
+  <img src="docs/art/troll.gif" width="240" height="220" alt="Troll Głazownik: animowana grafika pikselowa rysowana w całości w kodzie">
+</p>
 
-Strategia czasu rzeczywistego w przeglądarce: zakładasz osady, rozwijasz je w miasta, odkrywasz świat, który oddycha mgłą, i walczysz o niego ze znajomymi w multiplayerze dla 2–4 osób. Napisana w TypeScripcie, cała grafika pikselowa jest rysowana w kodzie.
+<h1 align="center">Przypływ Mgły</h1>
 
-**[▶ Zagraj w przeglądarce](https://michalbursztyn.github.io/fog-tide/)** · [English version](README.md)
+<p align="center">
+  Strategia czasu rzeczywistego w przeglądarce: zakładasz osady, rozwijasz je w miasta, odkrywasz świat, który oddycha mgłą, i walczysz o niego ze znajomymi w multiplayerze dla 2–4 osób. Napisana w TypeScripcie, każda postać jest rysowana w kodzie.
+</p>
+
+<p align="center">
+  <a href="https://michalbursztyn.github.io/fog-tide/"><img alt="Zagraj w przeglądarce" src="https://img.shields.io/badge/%E2%96%B6%20zagraj-w%20przegl%C4%85darce-5f8a3c?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/michalbursztyn/fog-tide/actions/workflows/tests.yml"><img alt="Testy" src="https://github.com/michalbursztyn/fog-tide/actions/workflows/tests.yml/badge.svg"></a>
+  <img alt="510 testów automatycznych" src="https://img.shields.io/badge/testy-510-2f7d4a">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&amp;logoColor=white">
+  <img alt="Phaser 3" src="https://img.shields.io/badge/Phaser-3-6b4fbb">
+  <img alt="Multiplayer: 2–4 osoby" src="https://img.shields.io/badge/multiplayer-2%E2%80%934%20osoby-b5762e">
+  <br>
+  <a href="README.md">English version</a>
+</p>
 
 ![Rozgrywka: młoda osada, pola i pastwisko dzikich stworzeń](docs/screenshots/gameplay.jpg)
 
@@ -23,6 +41,44 @@ Wersja w przeglądarce to gra jednoosobowa i Przegląd świata. Multiplayer wyma
 - **Mgła:** wzbiera i opada, zasłania mapę i przynosi ze sobą stworzenia.
 - **Przegląd świata:** wystawa całej zawartości gry oraz zwykły wygenerowany świat, oba ze swobodnym edytorem, poziomami budowli, cofaniem i próbami działania.
 - **Ziarno świata:** to samo ziarno i te same ustawienia zawsze tworzą ten sam świat.
+
+## Stworzenia z mgły
+
+W grze nie ma plików graficznych. Każde stworzenie jest rysowane w kodzie, klatka po klatce, a te animacje powstały prosto z tego kodu, bez tła.
+
+Najwięcej pracy dostały olbrzymy: każdy troll i każdy drzewiec ma własny wygląd, a każdy z nich chodzi, bierze zamach, rzuca, ryczy i odpoczywa na osobnych klatkach. *(Trolle i drzewce poniżej to najnowsza wersja z prac nad grą; wersja do zagrania ma jeszcze poprzednie rysunki.)*
+
+<table>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/troll-0.gif" width="144" height="132" alt="Troll Głazownik"><br><sub><b>Głazownik</b><br>łupkowe narośla, kamienny młot</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/troll-1.gif" width="144" height="132" alt="Troll Mszarz"><br><sub><b>Mszarz</b><br>mech, paprocie, maczuga z kłody</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/troll-2.gif" width="144" height="132" alt="Troll Żyłowiec"><br><sub><b>Żyłowiec</b><br>kryształy bursztynu</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/troll-3.gif" width="144" height="132" alt="Troll Siwy"><br><sub><b>Siwy</b><br>stary troll z głazem</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/treant-0.gif" width="126" height="132" alt="Drzewiec Bladokory"><br><sub><b>Bladokory</b><br>blada, skręcona kora</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/treant-1.gif" width="126" height="132" alt="Drzewiec Brzozowiec"><br><sub><b>Brzozowiec</b><br>brzoza z elfich ogrodów</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/treant-2.gif" width="126" height="132" alt="Drzewiec Mchobrody"><br><sub><b>Mchobrody</b><br>stara kora pod mchem</sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/treant-3.gif" width="126" height="132" alt="Drzewiec Wierzbiec"><br><sub><b>Wierzbiec</b><br>srebrzysta wierzba</sub></td>
+  </tr>
+</table>
+
+I reszta dzikiego życia między osadami:
+
+<table>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/palehorn.gif" width="84" height="80" alt="Bladoróg"><br><sub><b>Bladoróg</b></sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/dusk_hound.gif" width="80" height="68" alt="Ogar Zmierzchu"><br><sub><b>Ogar Zmierzchu</b></sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/pack_mother.gif" width="108" height="88" alt="Stara Wadera"><br><sub><b>Stara Wadera</b></sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/moss_aurochs.gif" width="126" height="99" alt="Omszały Tur"><br><sub><b>Omszały Tur</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/art/gravel_crawler.gif" width="76" height="56" alt="Żwirołaz"><br><sub><b>Żwirołaz</b></sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/glass_lurker.gif" width="80" height="76" alt="Odłamnik"><br><sub><b>Odłamnik</b></sub></td>
+    <td align="center" valign="bottom"><img src="docs/art/stilt_strider.gif" width="105" height="141" alt="Szczudlarz"><br><sub><b>Szczudlarz</b></sub></td>
+    <td></td>
+  </tr>
+</table>
 
 ## Jak to jest zbudowane
 
