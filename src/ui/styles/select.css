@@ -1,0 +1,128 @@
+/* Panel zaznaczenia (lewy dół): nagłówek z obrazem → główna akcja → liczby → sekcje → czynności rzadkie. */
+.sel { position: absolute; left: var(--sp-2); bottom: var(--sp-2); width: var(--sel-w); max-height: calc(100vh - var(--hud-top) - 170px * var(--ui)); overflow: auto; overscroll-behavior: contain; padding: calc(var(--px) * 3 + var(--sp-2)) calc(var(--px) * 3 + var(--sp-3)); font-size: var(--fs-s); }
+/* niski ekran: kronika dostaje mniej miejsca nad panelem, żeby główna akcja mieściła się bez przewijania */
+@media (max-height: 820px) { .sel { max-height: calc(100vh - var(--hud-top) - 90px * var(--ui)); } }
+.sel-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.sel-pic { flex: none; display: grid; place-items: center; width: calc(var(--px) * 30); height: calc(var(--px) * 30); background: radial-gradient(circle at 50% 70%, #2d2a26 0, var(--dusk-0) 70%); border: var(--px) solid var(--ink); box-shadow: inset 0 0 0 var(--px) var(--wood-1); overflow: hidden; }
+.sel-id { min-width: 0; flex: 1; }
+.sel-id h2.title { margin: 0; font-size: var(--fs-xl); overflow-wrap: anywhere; }
+.sel-id h2 .stars, .stars { color: #ffd36a; font-style: normal; }
+.sel-id h2 .cap { color: var(--lantern); }
+.sel-sub { color: var(--text-3); font-size: var(--fs-xs); margin-top: var(--px); }
+.sel-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+.sel-portrait { flex: none; padding: var(--px); background: var(--dusk-0); border: var(--px) solid var(--ink); box-shadow: inset 0 0 0 var(--px) var(--brass-0); }
+.chip.spec { color: var(--spec); box-shadow: inset 0 var(--px) 0 var(--dusk-5), inset calc(var(--px) * 2) 0 0 var(--spec); cursor: help; }
+.chip.kind.k-great { color: #e6d3a0; }
+.chip.kind.k-logistics { color: #c8d2e2; }
+.chip.kind.k-mist { color: #d4c8ea; }
+.chip.kind.k-boss { color: #f2c6ae; }
+.chip.kind.k-community { color: #cfe0ec; }
+.sel-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: var(--sp-2) 0; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: var(--px); }
+.sel .desc { margin: var(--sp-1) 0; color: var(--text-2); font-size: var(--fs-s); line-height: 1.45; }
+.sel .role, .role { color: #cfe3c8; font-size: var(--fs-xs); }
+.sel .kv { font-size: var(--fs-s); }
+.sel .kv .meter { margin-top: var(--px); }
+.sel .keys, .keys { color: var(--text-3); font-size: var(--fs-xs); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.sel-foot { display: flex; justify-content: flex-end; gap: var(--sp-1); margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: var(--px) solid var(--wood-0); box-shadow: 0 calc(var(--px) * -1) 0 var(--wood-2); }
+.sel .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0; }
+.sel .note { margin: var(--sp-2) 0; }
+
+/* karta stanu: stworzenie, legowisko, miejsce */
+.state-card { margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); background: rgb(143 203 224 / 0.07); border-left: calc(var(--px) * 2) solid var(--mist-lo); }
+.state-card > b { display: block; color: var(--lime-3); }
+.state-card p { margin: var(--sp-1) 0 0; color: var(--text-2); font-size: var(--fs-s); line-height: 1.45; }
+.state-card.good { background: rgb(146 199 102 / 0.08); border-color: var(--good-lo); }
+.state-card.danger { background: rgb(229 101 79 / 0.08); border-color: var(--bad); }
+.state-card .risk { display: flex; gap: var(--sp-1); align-items: flex-start; color: #f0b48e; font-size: var(--fs-xs); }
+
+/* rozwój osady i zakładu */
+.growth { margin: var(--sp-2) 0; }
+.growth .gh2 { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.growth .gt { font-family: var(--font-title); font-weight: 700; font-size: var(--fs-l); color: var(--lime-3); }
+.growth .gt small { font-family: var(--font-body); font-size: var(--fs-xs); margin-left: var(--sp-1); }
+.growth .hint { margin: var(--sp-1) 0 var(--sp-2); }
+.growth .meter { margin: var(--sp-1) 0; }
+.growth.raising { box-shadow: inset var(--px) var(--px) 0 var(--wood-3), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 var(--dusk-1); }
+.growth .gains { margin: 0 0 var(--sp-1) var(--sp-4); padding: 0; font-size: var(--fs-xs); color: var(--text); }
+.growth .gains li { margin: 2px 0; }
+.specgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--px); }
+.btn.speccard { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: var(--sp-1) var(--sp-2); white-space: normal; text-align: left; box-shadow: inset var(--px) var(--px) 0 var(--b-hi), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 var(--b-lo), inset calc(var(--px) * 2) 0 0 var(--spec); }
+.speccard b { font-family: var(--font-title); font-size: var(--fs-m); color: var(--spec); }
+.speccard small { font-weight: 400; color: var(--text-2); font-size: var(--fs-xs); line-height: 1.3; }
+.speccard small.aff { color: #cfe3c8; }
+
+/* zakłady i zaplecze: karty z obrazem budowli */
+.facgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--px); }
+.faccard { display: flex; align-items: center; gap: var(--sp-1); min-height: calc(var(--px) * 22); padding: var(--px) var(--sp-1) var(--px) var(--px); text-align: left; color: var(--text); font: 400 var(--fs-xs)/1.25 var(--font-body); background: var(--dusk-2); border: var(--px) solid var(--ink); box-shadow: inset var(--px) var(--px) 0 var(--dusk-4); clip-path: var(--notch); cursor: default; }
+button.faccard { cursor: pointer; }
+.faccard .fc-pic { flex: none; display: grid; place-items: center; width: calc(var(--px) * 18); height: calc(var(--px) * 18); }
+.faccard .fc-tx { display: flex; flex-direction: column; min-width: 0; }
+.faccard b { font-weight: 700; font-size: var(--fs-xs); }
+.faccard b i { color: #ffd36a; font-style: normal; }
+.faccard .tier { color: #ffd36a; font-style: normal; letter-spacing: 1px; }
+.faccard .up { color: #ffd36a; font-weight: 700; }
+.faccard.can { box-shadow: inset var(--px) var(--px) 0 var(--wood-3); }
+.faccard.can:hover, .workcard:hover { background: var(--dusk-3); }
+.faccard.have { background: #1f2a1d; box-shadow: inset var(--px) var(--px) 0 #3b5232; }
+.faccard.dim { opacity: 0.65; }
+.faccard.aff { box-shadow: inset calc(var(--px) * 2) 0 0 #ffd36a, inset var(--px) var(--px) 0 var(--dusk-4); }
+.workcard { cursor: pointer; }
+.workcard.can { box-shadow: inset 0 0 0 var(--px) var(--brass-1); }
+.workcard.raising { background: #2d2516; }
+.workfree { justify-content: center; text-align: center; background: transparent; box-shadow: none; border-style: dashed; border-color: var(--dusk-5); clip-path: none; }
+
+/* szkolenie: kafle jednostek z ceną, czasem i powodem blokady */
+.traingrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--px); }
+.unitbtn { display: flex; align-items: center; gap: var(--sp-1); padding: var(--px) var(--sp-1) var(--px) var(--px); text-align: left; color: var(--text); font: 400 var(--fs-xs)/1.25 var(--font-body); background: var(--dusk-3); border: var(--px) solid var(--ink); box-shadow: inset var(--px) var(--px) 0 var(--dusk-5), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 var(--dusk-1); clip-path: var(--notch); cursor: pointer; }
+.unitbtn:hover { background: var(--dusk-4); box-shadow: inset var(--px) var(--px) 0 var(--wood-3), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 var(--dusk-1); }
+.unitbtn:active { box-shadow: inset var(--px) var(--px) 0 var(--dusk-1); }
+.unitbtn .ub-pic { flex: none; display: grid; place-items: center; width: calc(var(--px) * 18); height: calc(var(--px) * 18); background: var(--dusk-1); }
+.unitbtn .ub-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.unitbtn b { font-weight: 700; }
+.unitbtn .c { display: block; }
+.unitbtn .c .cost { gap: var(--px) calc(var(--px) * 2); }
+.unitbtn .c.lock { color: #e8b48a; }
+.unitbtn.dis { background: var(--dusk-2); }
+.unitbtn.dis .ub-pic { opacity: 0.6; }
+.unitbtn.locked { opacity: 0.7; }
+.queue { display: flex; flex-wrap: wrap; gap: var(--px); margin: var(--sp-1) 0; }
+.qitem { position: relative; display: inline-flex; align-items: center; gap: var(--px); padding: var(--px) calc(var(--px) * 2); background: var(--dusk-2); border: var(--px) solid var(--ink); }
+.qitem.auto { background: #1f2a1d; }
+.qitem .x { cursor: pointer; color: var(--bad); font-family: var(--font-pixel); font-size: var(--fs-pixel); padding: 0 var(--px); }
+.qitem .x:hover { color: #fff; background: var(--bad-lo); }
+.recruitline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-xs); }
+
+/* oddział: skład z obrazami */
+.comp { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--px) * 26), 1fr)); gap: var(--px); margin: var(--sp-2) 0; }
+.comp-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--px); background: var(--dusk-2); border: var(--px) solid var(--ink); }
+.blist { display: flex; flex-wrap: wrap; gap: var(--px) var(--sp-2); font-size: var(--fs-xs); color: var(--text-2); }
+.bitem { display: inline-flex; align-items: center; gap: var(--px); }
+
+/* zaopatrzenie, hodowla i dostawy: karta z mosiężną krawędzią */
+.supply-card { margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); background: rgb(184 138 62 / 0.07); border-left: calc(var(--px) * 2) solid var(--brass-1); }
+.supply-card > b { color: var(--brass-2); font-family: var(--font-title); font-size: var(--fs-l); }
+.supply-card p { margin: var(--sp-1) 0; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-2); }
+.supply-card strong { color: var(--text); }
+.supply-status { color: var(--text-3); }
+.supply-destination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0; }
+.supply-destination small { flex-basis: 100%; color: var(--text-3); line-height: 1.4; }
+.supply-card details summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-xs); margin: var(--sp-1) 0; }
+
+/* pracownia: panel zaznaczenia wewnątrz doku */
+.showcase-panel .sel { position: static; width: auto; max-height: none; overflow: visible; padding: 0; border: none; background: transparent; box-shadow: none; clip-path: none; }
+.showcase-panel .sel.f-brass::before { display: none; }
+/* pasek liczb osady: trzy komórki z ikoną, wartością i podpisem */
+.tally { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--px); margin: var(--sp-2) 0; padding: var(--px); background: var(--ink); }
+.tally .tc { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-1); align-items: center; min-width: 0; padding: var(--sp-1) var(--sp-2); background: var(--dusk-1); box-shadow: inset 0 var(--px) 0 var(--dusk-3); }
+.tally .tc > .ico { grid-row: span 2; }
+.tally .tc > b { line-height: 1.1; white-space: nowrap; }
+.tally .tc > small { grid-column: 2; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tally .tc > .meter { grid-column: 1 / -1; margin-top: var(--px); }
+.tally .tc.warn > b { color: var(--warn); }
+.growth .fold { margin: var(--sp-1) 0; }
+/* jednostki zablokowane: niżej i skromniej, z widocznym powodem */
+.unitbtn.locked { background: var(--dusk-2); box-shadow: inset var(--px) var(--px) 0 var(--dusk-3); }
+.unitbtn.locked .ub-pic { opacity: 0.6; }
+.unitbtn.locked b { color: var(--text-2); }
+.sel .queue { margin: 0 0 var(--sp-1); }

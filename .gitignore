@@ -1,0 +1,12 @@
+node_modules
+dist
+*.log
+
+data/
+server.env
+server.env.*.bak
+server.env.bak
+tools/
+certs/
+test-results/
+playwright-report/

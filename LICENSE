@@ -1,0 +1,12 @@
+Copyright (c) 2026 Michał Bursztyn. All rights reserved.
+
+The source code, graphics, texts and other content of this repository are made
+public only so that they can be read and the game can be played. No permission is
+granted to copy, modify, distribute, publish or otherwise use any part of this
+repository, including the name "Przypływ Mgły" / "Fog Tide", without prior written
+permission from the author.
+
+Third-party components keep their own licenses:
+- Phaser and ws (npm dependencies): MIT License.
+- Nunito Sans and Cormorant Garamond fonts: SIL Open Font License 1.1
+  (see public/licenses/).

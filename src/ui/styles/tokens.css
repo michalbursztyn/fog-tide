@@ -1,0 +1,87 @@
+/* Paleta, krój i skale wspólne dla całego interfejsu. Materiały wyprowadzone z oprawy osad Ludzi:
+   ciemne drewno i mosiężne okucia, wapień i płótno, ciepłe latarnie; do tego mgła i Esencja świata. */
+:root {
+  --px: 2px;   /* piksel oprawy (2 piksele obrazu przy 100%), wyrównany do urządzenia: kit/scale.ts */
+  --px3: 3px;  /* większy piksel oprawy (liczby w HUD, duże ikony) */
+  --ui: 1;     /* mnożnik tekstu i odstępów */
+  --hair: 1px;
+
+  /* obrys i materiały */
+  --ink: #160f0b;
+  --wood-0: #22160e;
+  --wood-1: #3a2614;
+  --wood-2: #6b4a2c;
+  --wood-3: #a87c4c;
+  --wood-4: #c49a6c;
+  --brass-0: #6e5022;
+  --brass-1: #b88a3e;
+  --brass-2: #e2c27a;
+  --dusk-0: #0f0d12;
+  --dusk-1: #19161c;
+  --dusk-2: #201c24;
+  --dusk-3: #29242e;
+  --dusk-4: #35303b;
+  --dusk-5: #47404e;
+  --dusk-6: #5c5465;
+  --lime-0: #a8987a;
+  --lime-1: #cbbf9f;
+  --lime-2: #e4dabd;
+  --lime-3: #f3ecd8;
+
+  /* tekst */
+  --text: #f0e7d0;
+  --text-2: #c7bca4;
+  --text-3: #958b78;
+  --text-ink: #2b2017;
+  --text-ink-2: #5b4a3a;
+
+  /* znaczenia */
+  --lantern: #f2a541;
+  --lantern-hi: #ffdc94;
+  --lantern-lo: #9a5518;
+  --mist: #8fcbe0;
+  --mist-hi: #dff4fa;
+  --mist-lo: #3f6f80;
+  --ess: #b79cff;
+  --ess-hi: #e4d8ff;
+  --ess-lo: #4f3796;
+  --food: #e8c45a;
+  --mat: #d29a63;
+  --good: #92c766;
+  --good-lo: #3d6428;
+  --bad: #e5654f;
+  --bad-lo: #6e2216;
+  --warn: #efa64c;
+  --war: #ff9a6a;
+
+  /* kroje */
+  --font-title: 'Cormorant Garamond', Georgia, serif;
+  --font-body: 'Nunito Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-pixel: 'Przyplyw Pixel', 'Nunito Sans', monospace;
+
+  /* skala tekstu (płynna) i krój pikselowy (całe piksele) */
+  --fs-xs: calc(12px * var(--ui));
+  --fs-s: calc(13px * var(--ui));
+  --fs-m: calc(14px * var(--ui));
+  --fs-l: calc(16px * var(--ui));
+  --fs-xl: calc(19px * var(--ui));
+  --fs-title: calc(26px * var(--ui));
+  --fs-hero: calc(34px * var(--ui));
+  --fs-pixel: calc(var(--px) * 11);
+  --fs-pixel-l: calc(var(--px3) * 11);
+
+  /* odstępy */
+  --sp-1: calc(4px * var(--ui));
+  --sp-2: calc(8px * var(--ui));
+  --sp-3: calc(12px * var(--ui));
+  --sp-4: calc(16px * var(--ui));
+  --sp-5: calc(24px * var(--ui));
+  --sp-6: calc(32px * var(--ui));
+
+  /* warstwy */
+  --z-hud: 1;
+  --z-dock: 4;
+  --z-tip: 30;
+  --z-veil: 10;
+  --z-net: 250;
+}
