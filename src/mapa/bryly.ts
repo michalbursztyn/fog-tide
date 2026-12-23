@@ -78,7 +78,7 @@ function brzoza(s: number): Bryla {
     for (let i = 0; i < 8; i++) { const t = mix(0.42, 1, i / 7), p = pts[Math.round(t * 12)], a = i * 2.4 + r(0, 0.8), L = mix(1.35, 0.2, t) * r(0.8, 1.2), e: V = [p[0] + Math.cos(a) * L, p[1] + 0.35, p[2] + Math.sin(a) * L]; b.rura([p, e], [0.05, 0.02], 3, () => cz); korona(b, add(e, [0, -0.15, 0]), [0.75, 0.95, 0.75], 7, 1.05, T.brzoza, r, 1, 1.15); } }
   return b;
 }
-function lisciaste(s: number, sk = 1, gestosc = 1): Bryla { const b = new Bryla(), r = dice(s); galaz(b, [0, -0.3, 0], [r(-0.12, 0.12), 1, r(-0.12, 0.12)], 2.4 * sk, 0.32 * sk, 2, { zag: 0.2, rozch: 0.85, gora: 0.1, dzieci: [3, 4], skrot: 0.62, kol: kora('#2c231d', '#4b3d31', s), koniec: (p, _d, g) => { if (g < 2) korona(b, p, [1.05 * sk, 0.8 * sk, 1.05 * sk], Math.round((g ? 8 : 10) * gestosc), 1.15 * sk, T.lisc, r); } }, r); korzenie(b, 4, 0.34 * sk, 0.8 * sk, kora('#2c231d', '#4b3d31', s), r, 0.35); return b; }
+function lisciaste(s: number, sk = 1, gestosc = 1, kafel: number = T.lisc): Bryla { const b = new Bryla(), r = dice(s); galaz(b, [0, -0.3, 0], [r(-0.12, 0.12), 1, r(-0.12, 0.12)], 2.4 * sk, 0.32 * sk, 2, { zag: 0.2, rozch: 0.85, gora: 0.1, dzieci: [3, 4], skrot: 0.62, kol: kora('#2c231d', '#4b3d31', s), koniec: (p, _d, g) => { if (g < 2) korona(b, p, [1.05 * sk, 0.8 * sk, 1.05 * sk], Math.round((g ? 8 : 10) * gestosc), 1.15 * sk, kafel, r); } }, r); korzenie(b, 4, 0.34 * sk, 0.8 * sk, kora('#2c231d', '#4b3d31', s), r, 0.35); return b; }
 function wierzba(s: number, sk = 1, chora = false): Bryla {
   const b = new Bryla(), r = dice(s), kk = chora ? kora('#1f1b17', '#3b352c', s) : kora('#2e261f', '#544636', s), H = r(2.2, 3) * sk, lean = r(-0.5, 0.5) * sk; b.rura([[0, -0.4, 0], [lean * 0.3, H * 0.5, 0.1], [lean, H, 0]], [0.55 * sk, 0.42 * sk, 0.46 * sk], 7, kk); korzenie(b, 6, 0.55 * sk, 1.3 * sk, kk, r, 0.6 * sk);
   const n = 8; for (let i = 0; i < n; i++) { const a = (i / n) * 6.28 + r(-0.3, 0.3), L = r(1.5, 2.4) * sk, up = r(1.2, 2.1) * sk, pts: V[] = []; for (let j = 0; j <= 4; j++) { const t = j / 4; pts.push([lean + Math.cos(a) * L * t, H + up * Math.sin(t * 2.1), Math.sin(a) * L * t]); } b.rura(pts, [0.2, 0.15, 0.1, 0.07, 0.03].map((q) => q * sk), 4, kk); for (let j = 1; j <= 4; j++) for (let q = 0; q < (chora ? 1 : 2); q++) { const p = pts[j], h = r(1.6, 2.8) * sk * (chora ? 0.85 : 1), d: V = norm([Math.cos(a) + r(-0.4, 0.4), 0.35, Math.sin(a) + r(-0.4, 0.4)]); b.karta([p[0] + r(-0.4, 0.4), p[1] - h * 0.42, p[2] + r(-0.4, 0.4)], r(0.9, 1.3) * sk, h, chora && q === 0 && r() < 0.6 ? T.mech : T.witki, d, r(0.75, 1.1)); } }
@@ -140,6 +140,9 @@ function szkielet(): Bryla {
   const e = K(1); czaszka(b, [e[0] + 2, 0.1, e[2] - 0.6], -0.5, 2, 31); for (const s of [-1, 1]) b.rura([[4.5, 4, s * 2.4 + 0.8], [5.2, 1.7, s * 4.6 + 0.8], [6.8, 0.25, s * 4.9 + 0.8], [8, 0.2, s * 5.6 + 0.8]], [0.42, 0.3, 0.34, 0.1], 6, kosc(s + 9)); return b;
 }
 
+/** Granica Polany: stary, pochylony dąb i trzy omszałe głazy. */
+function granica(): Bryla { const b = new Bryla(), r = dice(808), kk = kora('#2a221b', '#54463a', 8); galaz(b, [0, -0.4, 0], [0.22, 1, 0.08], 3.4, 0.72, 3, { zag: 0.34, rozch: 1.1, gora: 0.04, dzieci: [3, 3], skrot: 0.72, kol: kk, koniec: (p, _d, g) => { if (!g) korona(b, p, [1.2, 0.75, 1.2], 9, 1.2, T.lisc, r); } }, r); korzenie(b, 7, 0.75, 2.1, kk, r, 0.8); for (const [x, z, k] of [[3.6, 1.6, 1.35], [4.7, -0.4, 0.8], [2.5, 3.1, 0.65]]) b.glaz([x, k * 0.7, z], [k * 0.8, k * 1.35, k * 0.65], 70 + Math.round(k * 9), SK.las, 2, 11, 0, r(0, 6)); return b; }
+
 /** Wszystkie rodzaje elementów. Każda pozycja listy to inny kształt. */
 const seria = (n: number, f: (s: number) => Bryla) => Array.from({ length: n }, (_, i) => () => f(i * 17 + 3));
 export const BRYLY: Record<string, (() => Bryla)[]> = {
@@ -150,5 +153,6 @@ export const BRYLY: Record<string, (() => Bryla)[]> = {
   iglica: seria(4, (s) => iglica(s)), glazGora: seria(4, (s) => glazy(s + 3, 'gora', 4, 1.15)), kosowka: seria(3, (s) => krzak(s, T.sosna, [1.5, 0.55, 1.5], 16)), modrzew: seria(4, modrzew), limba: seria(3, (s) => snag(s)),
   zgliszcze: seria(6, zgliszcze), bazalt: seria(4, (s) => bazalt(s)), glazBaz: seria(3, (s) => glazy(s + 7, 'baz')), krzewSpalony: seria(3, (s) => snag(s + 60, '#0f0d0c', '#262120')),
   ostaniec: seria(4, (s) => ostaniec(s)), glazKre: seria(4, (s) => glazy(s + 4, 'kre')), ciern: seria(3, ciern), kosci: seria(4, kosci), zebra: seria(3, zebra), akacja: seria(3, akacja),
-  Z0: [samotnaLipa], Z1: [pradab], Z2: [wiedzmiaWierzba], Z3: [trzyBaby], Z4: [brama], Z5: [serce], Z6: [szkielet],
+  Z0: [samotnaLipa], Z1: [pradab], Z2: [wiedzmiaWierzba], Z3: [trzyBaby], Z4: [brama], Z5: [serce], Z6: [szkielet], Z7: [granica],
+  dab: seria(3, (s) => lisciaste(s + 50, 1.3)), jablon: seria(4, (s) => lisciaste(s + 20, 0.8, 1, T.owoce)), dzikaRoza: seria(3, (s) => krzak(s + 9, T.owoce, [1.1, 0.8, 1.1], 14)), glazPol: seria(4, (s) => glazy(s + 6, 'las', 2, 1.1)),
 };

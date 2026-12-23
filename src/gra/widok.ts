@@ -1,0 +1,391 @@
+// Pokazuje stan gry na mapie. Niczego nie rozstrzyga: czyta Stan i ustawia modele, ludzi, dym i światła.
+import * as THREE from 'three';
+import { pole, type Punkt } from '../mapa/swiat';
+import { hash } from '../mapa/szum';
+import type { Scena } from '../mapa/scena';
+import { opis, przeswit, type Lokacja } from './lokacje';
+import { DYM, FACHY, MODELE, modelBudynku, modelDworu, schody as modelSchodow, type Fach } from './modele';
+import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
+import { PROMIEN_DWORU, type Osada, type Stan } from './stan';
+import { DRZEWA, dlugosc, naDrodze, type Schody } from './teren';
+import { WidokKrainy } from './widokKrainy';
+import { BUDYNKI, SKARBOW, type Rodzaj } from './zasady';
+
+/** Barwy graczy na chorągwiach i ubraniach wojowników. */
+export const BARWY = ['#c2452b', '#4a82ad'];
+/** Główny budynek patrzy w stronę, z której na początku patrzy gracz. */
+export const OBROT_DWORU = 1.9;
+const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik' };
+const NAJWIECEJ = 420;
+const CHOD = 2.1;
+const GORA = new THREE.Vector3(0, 1, 0);
+
+interface Ludek {
+  osada: number; fach: Fach; /** Budynek, w którym pracuje; 0, gdy wolny. */ praca: number;
+  x: number; z: number; kat: number; droga: Punkt[]; przeszedl: number; razem: number; czeka: number; wPracy: boolean; nr: number;
+}
+interface Postawiony { klucz: string; rzeczy: THREE.Object3D[]; y: number; smigla?: THREE.InstancedMesh; dym: THREE.Vector3[] }
+
+/** Wykute w zboczu albo porzucone na ziemi: nie potrzebują podmurówki. */
+const WTOPIONE = new Set(['kopalnia', 'spizarnia', 'zbrojownia', 'woz', 'tulacze']);
+
+export class Widok {
+  private readonly grupa = new THREE.Group();
+  private readonly geo = new Map<string, THREE.BufferGeometry>();
+  private readonly stoi = new Map<string, Postawiony>();
+  private readonly ludzie = new Map<number, Ludek[]>();
+  private readonly tlum = new Map<string, { m: THREE.InstancedMesh; ile: number }>();
+  private readonly kraina: WidokKrainy;
+  private wersja = -1;
+  private odLudzi = 0;
+  private nr = 0;
+  private czasDymu = 0;
+  private readonly podglad = new THREE.Group();
+  private readonly punkty: THREE.InstancedMesh;
+  private readonly m4 = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+
+  constructor(private readonly scena: Scena, private readonly s: Stan) {
+    this.podglad.userData.bezCienia = true;
+    scena.scene.add(this.grupa, this.podglad);
+    this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY);
+    for (const f of [...FACHY, 'woz', 'klab', ...ZWIERZETA.flatMap((q) => [q, `${q}Pasie`]), 'ptakGora', 'ptakDol', 'ptakSiedzi']) {
+      const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, scena.mat.stoi, NAJWIECEJ);
+      m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
+      this.grupa.add(m); this.tlum.set(f, { m, ile: 0 });
+    }
+    const g = new THREE.CircleGeometry(0.34, 6).rotateX(-Math.PI / 2);
+    this.punkty = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, opacity: 0.8 }), 900);
+    this.punkty.count = 0; this.punkty.frustumCulled = false; this.punkty.userData.bezCienia = true; this.punkty.renderOrder = 4;
+    this.punkty.setColorAt(0, new THREE.Color());
+    this.grupa.add(this.punkty);
+    for (const l of s.kraina.lokacje) {
+      const r = przeswit(l.typ) + 1;
+      scena.przerzedz(l.x, l.z, r, DRZEWA);
+      if (opis(l).rodzaj === 'stado') scena.cienieW(l.x, l.z, r + 6);
+    }
+  }
+  usun(): void {
+    this.scena.scene.remove(this.grupa, this.podglad);
+    this.grupa.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
+    this.geo.forEach((g) => g.dispose());
+  }
+
+  // ───────── Modele ─────────
+  /** Kształt z miejscem na barwę każdej sztuki. */
+  private zNazwa(nazwa: string, ile = 1, barwa?: string): THREE.BufferGeometry {
+    const klucz = `${nazwa}|${ile}|${barwa ?? ''}`;
+    let g = this.geo.get(klucz);
+    if (!g) this.geo.set(klucz, (g = this.ubierz(MODELE[nazwa]().geometria(), ile, barwa)));
+    return g;
+  }
+  private ubierz(g: THREE.BufferGeometry, ile: number, barwa = '#ffffff'): THREE.BufferGeometry {
+    const c = new THREE.Color(barwa), t = new Float32Array(ile * 3);
+    for (let i = 0; i < ile; i++) t.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('aTint', new THREE.InstancedBufferAttribute(t, 3));
+    g.setAttribute('aCap', new THREE.InstancedBufferAttribute(new Float32Array(ile * 4), 4));
+    return g;
+  }
+  private ustaw(x: number, y: number, z: number, obrot: number, sx = 1, sy = 1, sz = 1): THREE.Matrix4 {
+    return this.m4.compose(new THREE.Vector3(x, y, z), this.q.setFromAxisAngle(GORA, -obrot), new THREE.Vector3(sx, sy, sz));
+  }
+  private jeden(g: THREE.BufferGeometry, cien = true): THREE.InstancedMesh {
+    const m = new THREE.InstancedMesh(g, this.scena.mat.stoi, 1);
+    if (cien) m.userData.cien = this.scena.mat.cien; else m.userData.bezCienia = true;
+    return m;
+  }
+  /** Model ustawiony na ziemi, z podmurówką, gdy teren pod nim jest nierówny. */
+  private postaw(nazwa: string, x: number, z: number, r: number, obrot: number, gracz: number, sy = 1, barwa = BARWY[gracz], mur = 0.4): { rzeczy: THREE.InstancedMesh[]; y: number } {
+    const [dol, gora] = this.s.teren.zakres(x, z, r * 0.85), y = gora - dol > mur ? gora - 0.05 : (gora + dol) / 2;
+    const m = this.jeden(this.zNazwa(nazwa, 1, barwa));
+    m.setMatrixAt(0, this.ustaw(x, y, z, obrot, 1, sy, 1));
+    const rzeczy = [m];
+    if (gora - dol > mur) {
+      const p = this.jeden(this.zNazwa('podmurowka'));
+      p.setMatrixAt(0, this.ustaw(x, dol - 0.3, z, obrot, r * 1.75, y - dol + 0.34, r * 1.6));
+      rzeczy.push(p);
+    }
+    for (const q of rzeczy) q.computeBoundingSphere();
+    return { rzeczy, y };
+  }
+  private schody(s: Schody, r = 1): THREE.InstancedMesh {
+    const m = this.jeden(this.ubierz(modelSchodow(s.dlugosc, s.yGora - s.yDol).geometria(), 1));
+    m.setMatrixAt(0, this.ustaw(s.dol.x, s.yDol - 0.05, s.dol.z, s.kat, 1, r, 1));
+    m.computeBoundingSphere();
+    return m;
+  }
+
+  // ───────── Zmiany w osadach ─────────
+  /** Doprowadza mapę do zgodności ze stanem; robi coś tylko wtedy, gdy zmieniło się coś widocznego. */
+  odswiez(): void {
+    const { s, scena } = this, jest = new Set<string>(), zmiany: { x: number; z: number; r: number }[] = [];
+    const wymien = (id: string, klucz: string, x: number, z: number, r: number, zrob: () => Postawiony) => {
+      jest.add(id);
+      const byl = this.stoi.get(id);
+      if (byl?.klucz === klucz) return;
+      if (byl) this.grupa.remove(...byl.rzeczy);
+      const nowy = zrob();
+      this.grupa.add(...nowy.rzeczy); this.stoi.set(id, nowy);
+      if (!byl) scena.oczysc(x, z, r + 0.7);
+      zmiany.push({ x, z, r: r + 6 });
+    };
+    for (const o of s.osady) {
+      const model = modelDworu(o.kierunek, o.poziom), r = PROMIEN_DWORU[o.poziom];
+      wymien(`o${o.id}`, `${model}${o.ulepsza ? '+' : ''}`, o.x, o.z, PROMIEN_DWORU[2], () => {
+        const p = this.postaw(model, o.x, o.z, r, OBROT_DWORU, o.gracz);
+        if (o.ulepsza) { const m = this.jeden(this.zNazwa('rusztowanieDuze')); m.setMatrixAt(0, this.ustaw(o.x, p.y, o.z, OBROT_DWORU)); p.rzeczy.push(m); m.computeBoundingSphere(); }
+        return { klucz: `${model}${o.ulepsza ? '+' : ''}`, ...p, dym: this.kominy(model, o.x, p.y, o.z, OBROT_DWORU) };
+      });
+    }
+    for (const b of s.budynki) {
+      const o = s.osada(b.osada), op = BUDYNKI[b.rodzaj], model = b.schody ? 'schody' : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'));
+      const etap = b.budowa ? 1 + Math.floor((1 - b.budowa / op.praca) * 3) : 4, klucz = `${model}|${etap}`;
+      wymien(`b${b.id}`, klucz, b.x, b.z, op.r, () => {
+        if (b.schody) return { klucz, rzeczy: [this.schody(b.schody, etap / 4)], y: b.schody.yDol, dym: [] };
+        const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, b.budowa ? 0.12 + etap * 0.2 : 1), wynik: Postawiony = { klucz, ...p, dym: b.budowa ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
+        if (b.budowa && b.rodzaj !== 'pole') { const m = this.jeden(this.zNazwa('rusztowanie')), k = op.r / 2.4; m.setMatrixAt(0, this.ustaw(b.x, p.y, b.z, b.obrot, k, 1, k)); m.computeBoundingSphere(); wynik.rzeczy.push(m); }
+        if (b.rodzaj === 'mlyn' && !b.budowa) { wynik.smigla = this.jeden(this.zNazwa('smigla'), false); wynik.smigla.frustumCulled = false; wynik.rzeczy.push(wynik.smigla); }
+        return wynik;
+      });
+    }
+    for (const l of s.kraina.lokacje) {
+      const op = opis(l), znalezisko = op.rodzaj === 'znalezisko', wBudowie = !!l.budowa, model = modelLokacji(l.typ, znalezisko ? !l.pusta : op.rodzaj === 'stado' ? l.budowa !== null : l.budowa === 0);
+      if (!model) continue;
+      const obrot = this.obrotLokacji(l), r = op.rodzaj === 'stado' ? 1 : op.r, etap = wBudowie ? 1 + Math.floor((1 - l.budowa! / op.praca) * 3) : 4, klucz = `${model}|${op.rodzaj === 'stado' ? etap : wBudowie}|${l.zaloga?.gracz ?? ''}`;
+      wymien(`l${l.id}`, klucz, l.x, l.z, op.r, () => {
+        const p = this.postaw(model, l.x, l.z, r, obrot, l.zaloga?.gracz ?? 0, op.rodzaj === 'stado' ? 0.25 + etap * 0.1875 : 1, undefined, WTOPIONE.has(l.typ) ? 9 : 0.9), wynik: Postawiony = { klucz, ...p, dym: l.budowa === 0 && l.zaloga ? this.kominy(model, l.x, p.y, l.z, obrot, DYM_LOKACJI[l.typ]) : [] };
+        if (wBudowie && op.rodzaj === 'ruina') { const m = this.jeden(this.zNazwa('rusztowanieDuze')), k = op.r / 4.4; m.setMatrixAt(0, this.ustaw(l.x, p.y, l.z, obrot, k, 1, k)); m.computeBoundingSphere(); wynik.rzeczy.push(m); }
+        if (l.zaloga) wynik.rzeczy.push(...this.postaw('maszt', l.x + Math.cos(obrot - 0.75) * op.r, l.z + Math.sin(obrot - 0.75) * op.r, 0.3, obrot, l.zaloga.gracz).rzeczy);
+        return wynik;
+      });
+    }
+    // Każdy skarb leży pod głównym budynkiem każdej osady właściciela, zawsze w tym samym miejscu
+    for (const o of s.osady) SKARBOW.forEach((k, i) => {
+      if (!s.kraina.ma(o.gracz, k)) return;
+      const a = OBROT_DWORU + (i - 3) * 0.36, x = o.x + Math.cos(a) * 6.7, z = o.z + Math.sin(a) * 6.7, zywy = k === 'woly' ? 'tur' : k === 'konie' ? 'kon' : null;
+      wymien(`s${o.id}${k}`, k, x, z, 0.4, () => ({ klucz: k, dym: [], ...this.postaw(zywy ?? `skarb_${k}`, x, z, 0.7, zywy ? a + 1.2 : a, o.gracz, 1, zywy === 'tur' ? '#8a765c' : zywy ? '#6b4a30' : undefined) }));
+    });
+    for (const [id, p] of this.stoi) if (!jest.has(id)) { this.grupa.remove(...p.rzeczy); this.stoi.delete(id); zmiany.push({ x: p.rzeczy[0].position.x, z: p.rzeczy[0].position.z, r: 0 }); }
+    if (!zmiany.length) return;
+    this.sciezki();
+    this.swiatla();
+    // Pierwsze ustawienie i duże zmiany liczą cień raz dla całej mapy, drobne tylko wokół siebie
+    if (zmiany.length > 6 || zmiany.some((q) => !q.r)) scena.ustawPore(scena.pora);
+    else for (const q of zmiany) scena.cienieW(q.x, q.z, q.r + 6);
+  }
+  /** Każda lokacja jest trochę inaczej obrócona, ale przodem do gracza. */
+  private obrotLokacji(l: Lokacja): number { return OBROT_DWORU + (hash(l.id, 3, 8) - 0.5) * 1.3; }
+  private kominy(model: string, x: number, y: number, z: number, obrot: number, skad = DYM[model] ?? []): THREE.Vector3[] {
+    const c = Math.cos(obrot), k = Math.sin(obrot);
+    return skad.map(([a, b, d]) => new THREE.Vector3(x + a * c - d * k, y + b, z + a * k + d * c));
+  }
+  /** Wydeptana ziemia przy budynkach i na drogach, którymi ludzie chodzą do pracy. */
+  private sciezki(): void {
+    const { s, scena } = this;
+    for (const o of s.osady) {
+      scena.udepcz(o.x, o.z, o.x, o.z, PROMIEN_DWORU[o.poziom] + 3, 0.62);
+      for (const b of s.budynkiOsady(o.id)) {
+        if (b.schody) continue;
+        scena.udepcz(b.x, b.z, b.x, b.z, BUDYNKI[b.rodzaj].r + 1, b.rodzaj === 'pole' ? 0.35 : 0.5);
+        const d = this.droga(o, b);
+        for (let i = 2; i < d.length; i += 2) scena.udepcz(d[i - 2].x, d[i - 2].z, d[i].x, d[i].z, 1.3, 0.5);
+      }
+    }
+    scena.przemaluj();
+  }
+  private swiatla(): void {
+    const l: { x: number; z: number; y: number; r: number; kol: [number, number, number] }[] = [];
+    for (const o of this.s.osady) l.push({ x: o.x, z: o.z, y: this.s.teren.swiat.wys(o.x, o.z) + 2, r: 10 + o.poziom * 2, kol: o.kierunek === 'rzemioslo' ? [1, 0.36, 0.07] : [0.8, 0.38, 0.1] });
+    for (const b of this.s.budynki) if (!b.budowa && ['chata', 'warsztat', 'koszary', 'targ'].includes(b.rodzaj)) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + 1, r: 5.5, kol: [0.42, 0.2, 0.05] });
+    for (const q of this.s.kraina.lokacje) {
+      const swieci = q.budowa === 0 && q.zaloga ? { smolarnia: 7, popielarnia: 7, wapiennik: 8, kopalnia: 6, straznica: 12, zielarka: 6 }[q.typ as string] : q.typ === 'tulacze' && !q.pusta ? 7 : 0;
+      if (swieci) l.push({ x: q.x, z: q.z, y: this.s.teren.swiat.wys(q.x, q.z) + (q.typ === 'straznica' ? 5 : 1.4), r: swieci, kol: [0.85, 0.36, 0.08] });
+    }
+    this.scena.ustawSwiatla(l);
+  }
+
+  // ───────── Ludzie ─────────
+  private droga(o: Osada, b: Punkt): Punkt[] { return this.s.teren.droga(this.s.dojscia(o), b.x, b.z); }
+  /** Liczba i zajęcia figurek zgodne z tym, ilu ludzi naprawdę gdzie pracuje. */
+  private przydziel(): void {
+    for (const id of this.ludzie.keys()) if (!this.s.osady.some((o) => o.id === id)) this.ludzie.delete(id);
+    for (const o of this.s.osady) {
+      const mam = this.ludzie.get(o.id) ?? [], trzeba: { fach: Fach; praca: number }[] = [];
+      for (const b of this.s.budynkiOsady(o.id)) for (let i = 0; i < b.pracuje; i++) trzeba.push({ fach: FACH[b.rodzaj] ?? 'wolny', praca: b.id });
+      const plac = this.s.budynkiOsady(o.id).filter((b) => b.budowa);
+      for (let i = 0; i < o.wolni; i++) trzeba.push({ fach: 'wolny', praca: plac.length ? plac[i % plac.length].id : 0 });
+      for (let i = 0; i < Math.min(24, o.wojownicy); i++) trzeba.push({ fach: 'wojownik', praca: 0 });
+      const zostaje: Ludek[] = [], brak: typeof trzeba = [], wolne = [...mam];
+      for (const t of trzeba) { const i = wolne.findIndex((l) => l.praca === t.praca && l.fach === t.fach); if (i >= 0) zostaje.push(...wolne.splice(i, 1)); else brak.push(t); }
+      for (const t of brak) {
+        const l = wolne.pop();
+        if (l) { Object.assign(l, t); l.wPracy = false; if (!l.droga.length) l.czeka = Math.min(l.czeka, 1); zostaje.push(l); }
+        else { const nr = ++this.nr, a = hash(nr, 1, 3) * 6.283; zostaje.push({ osada: o.id, ...t, x: o.x + Math.cos(a) * 7, z: o.z + Math.sin(a) * 7, kat: a, droga: [], przeszedl: 0, razem: 0, czeka: hash(nr, 2, 3) * 4, wPracy: false, nr }); }
+      }
+      this.ludzie.set(o.id, zostaje);
+    }
+  }
+  private idz(l: Ludek, droga: Punkt[]): void { l.droga = [{ x: l.x, z: l.z }, ...droga]; l.przeszedl = 0; l.razem = dlugosc(l.droga); }
+  /** Następne zajęcie: z domu do pracy, w pracy po polu albo do drzewa, co jakiś czas z powrotem. */
+  private dalej(l: Ludek): void {
+    const { s } = this, o = s.osada(l.osada), los = hash(l.nr, Math.floor(s.czas * 4) + 7, 11), kat = hash(l.nr, Math.floor(s.czas * 4), 12) * 6.283;
+    const b = l.praca ? s.budynek(l.praca) : undefined, obok = (p: Punkt, r: number): Punkt => ({ x: p.x + Math.cos(kat) * r, z: p.z + Math.sin(kat) * r });
+    if (l.fach === 'wojownik') { l.czeka = 2 + los * 6; const p = obok(o, PROMIEN_DWORU[2] + 1.5); if (this.wolno(p)) this.idz(l, [p]); return; }
+    if (!l.wPracy) {
+      const gdzie = b ?? s.budynkiOsady(o.id)[Math.floor(los * s.budynkiOsady(o.id).length)];
+      l.wPracy = true; l.czeka = 1 + los * 3;
+      if (!gdzie) { const p = obok(o, PROMIEN_DWORU[2] + 1 + los * 4); if (this.wolno(p)) this.idz(l, [p]); return; }
+      const d = this.droga(o, gdzie);
+      if (d.length) this.idz(l, d);
+      return;
+    }
+    if (b && !b.budowa && los < 0.72) {
+      l.czeka = 2 + los * 5;
+      if (b.rodzaj === 'pole') { this.idz(l, [obok(b, 0.6 + los * 2.6)]); return; }
+      if (b.rodzaj === 'drwal') {
+        const { teren } = s, w = teren.drzewaW(b.x, b.z, BUDYNKI.drwal.zasieg!), t = w.length ? teren.drzewa[w[Math.floor(hash(l.nr, Math.floor(s.czas), 13) * w.length)]] : null;
+        if (t && this.prosto(l, t)) { const k = Math.atan2(l.z - t.z, l.x - t.x); this.idz(l, [{ x: t.x + Math.cos(k) * 0.9, z: t.z + Math.sin(k) * 0.9 }]); return; }
+      }
+      const p = obok(b, BUDYNKI[b.rodzaj].r * 0.85 + 0.5);
+      if (this.wolno(p) && this.prosto(l, p)) { this.idz(l, [p]); return; }
+    }
+    if (b?.budowa) { l.czeka = 1 + los * 3; const p = obok(b, BUDYNKI[b.rodzaj].r * 0.9); if (this.wolno(p)) this.idz(l, [p]); return; }
+    // Z powrotem pod główny budynek tą samą drogą
+    l.wPracy = false; l.czeka = 1 + los * 4;
+    const d = this.droga(o, l).reverse();
+    if (d.length) this.idz(l, [...d, obok(o, PROMIEN_DWORU[o.poziom] + 1.5)]);
+  }
+  private wolno(p: Punkt): boolean { return !!this.s.teren.chodliwe[pole(p.x, p.z)]; }
+  /** Czy da się tam dojść po linii prostej. */
+  private prosto(a: Punkt, b: Punkt): boolean {
+    const n = Math.ceil(Math.hypot(a.x - b.x, a.z - b.z));
+    for (let i = 1; i < n; i++) if (!this.wolno({ x: a.x + ((b.x - a.x) * i) / n, z: a.z + ((b.z - a.z) * i) / n })) return false;
+    return true;
+  }
+  private rysuj(co: string, x: number, y: number, z: number, kat: number, skala = 1, barwa?: string, jasnosc = 1): void {
+    const t = this.tlum.get(co)!;
+    if (t.ile >= NAJWIECEJ) return;
+    t.m.setMatrixAt(t.ile, this.ustaw(x, y, z, kat, skala, skala, skala));
+    if (barwa) { const c = KOLORY.get(barwa) ?? KOLORY.set(barwa, new THREE.Color(barwa)).get(barwa)!; (t.m.geometry.getAttribute('aTint') as THREE.InstancedBufferAttribute).setXYZ(t.ile, c.r * jasnosc, c.g * jasnosc, c.b * jasnosc); }
+    t.ile++;
+  }
+
+  /** Jedna klatka obrazu. `dt` to upływ czasu gry, `reszta` to czas od ostatniego kroku symulacji. */
+  klatka(dt: number, reszta: number): void {
+    const { s } = this;
+    if (this.wersja !== s.wersja || s.budynki.some((b) => b.budowa) || s.kraina.lokacje.some((l) => l.budowa)) { this.wersja = s.wersja; this.odswiez(); }
+    if ((this.odLudzi -= dt) <= 0) { this.odLudzi = 0.5; this.przydziel(); }
+    this.tlum.forEach((t) => (t.ile = 0));
+    const blisko = this.scena.jest.widok < 230;
+    for (const lista of this.ludzie.values()) for (const l of lista) {
+      if (l.droga.length) {
+        l.przeszedl += dt * CHOD;
+        const p = naDrodze(l.droga, l.przeszedl);
+        l.x = p.x; l.z = p.z; if (l.razem > 0.2) l.kat = p.kat;
+        if (l.przeszedl >= l.razem) l.droga = [];
+      } else if ((l.czeka -= dt) <= 0) this.dalej(l);
+      if (!blisko) continue;
+      const krok = l.droga.length ? Math.abs(Math.sin(l.przeszedl * 4.2 + l.nr)) * 0.13 : 0, b = l.praca ? this.stoi.get(`b${l.praca}`) : undefined, bud = l.praca ? s.budynek(l.praca) : undefined;
+      let y = s.teren.podNogami(l.x, l.z);
+      if (b && bud && bud.rodzaj === 'pole' && Math.hypot(bud.x - l.x, bud.z - l.z) < 3.2) y = Math.max(y, b.y + 0.1);
+      this.rysuj(l.fach, l.x, y + krok, l.z, l.kat, 1.15, BARWY[s.osada(l.osada).gracz]);
+    }
+    for (const w of s.wyprawy) {
+      const ile = w.przeszla + s.kraina.predkosc(w.gracz) * reszta, woz = naDrodze(w.droga, ile);
+      this.rysuj('woz', woz.x, s.teren.podNogami(woz.x, woz.z), woz.z, woz.kat, 1.1, BARWY[w.gracz]);
+      for (let i = 0; i < w.ludzie + w.wojownicy; i++) {
+        const woj = i < w.wojownicy, p = naDrodze(w.droga, Math.max(0, ile - 3.4 - Math.floor(i / 2) * 1.3)), b = (i % 2 ? 0.6 : -0.6) + (hash(i, w.id, 4) - 0.5) * 0.5, x = p.x - Math.sin(p.kat) * b, z = p.z + Math.cos(p.kat) * b;
+        this.rysuj(woj ? 'wojownik' : 'osadnik', x, s.teren.podNogami(x, z) + Math.abs(Math.sin(ile * 4 + i)) * 0.12, z, p.kat, 1.15, BARWY[w.gracz]);
+      }
+    }
+    for (const sz of s.szlaki) for (let i = 0; i < 2; i++) {
+      if (sz.dlugosc < 4) continue;
+      const t = ((s.czas + reszta) * 3 + i * sz.dlugosc) % (sz.dlugosc * 2), tam = t < sz.dlugosc, p = naDrodze(sz.droga, tam ? t : sz.dlugosc * 2 - t);
+      this.rysuj('woz', p.x, s.teren.podNogami(p.x, p.z), p.z, p.kat + (tam ? 0 : Math.PI), 1, BARWY[s.osada(sz.z).gracz]);
+    }
+    this.kraina.klatka(dt, reszta, blisko);
+    this.czasDymu += dt;
+    for (const p of this.stoi.values()) {
+      if (blisko) p.dym.forEach((d, i) => { for (let k = 0; k < 5; k++) { const t = (this.czasDymu * 0.16 + k / 5 + i * 0.13) % 1; this.rysuj('klab', d.x + t * t * 2.6 + Math.sin(t * 7 + k) * 0.15, d.y + t * 4.2, d.z + t * 0.9, k * 2 + t, 0.16 + Math.sin(Math.min(1, t * 1.15) * Math.PI) * 0.42, '#6f6b66', 0.5 + t * 0.5); } });
+    }
+    for (const b of s.budynki) {
+      const p = this.stoi.get(`b${b.id}`);
+      if (!p?.smigla) continue;
+      const c = Math.cos(b.obrot), k = Math.sin(b.obrot);
+      this.m4.compose(new THREE.Vector3(b.x + c * 1.62, p.y + 4.1, b.z + k * 1.62), this.q.setFromAxisAngle(GORA, -b.obrot).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.czasDymu * (0.25 + b.wydajnosc))), new THREE.Vector3(1, 1, 1));
+      p.smigla.setMatrixAt(0, this.m4); p.smigla.instanceMatrix.needsUpdate = true;
+    }
+    this.tlum.forEach((t) => { t.m.count = t.ile; t.m.instanceMatrix.needsUpdate = true; t.m.geometry.getAttribute('aTint').needsUpdate = true; });
+  }
+
+  // ───────── Podgląd stawiania i zaznaczenie ─────────
+  czyscPodglad(): void {
+    for (const o of this.podglad.children) if (o.userData.wlasne) (o as THREE.Mesh).geometry.dispose();
+    this.podglad.clear();
+  }
+  private obrecz(x: number, z: number, r: number, kolor: string, gr = 0.28): void {
+    // Obręcz kładzie się na terenie, więc widać, które miejsce na którym tarasie obejmuje; mała nie spada z urwiska
+    const n = 72, v: number[] = [], ix: number[] = [], { wys } = this.s.teren.swiat, y0 = wys(x, z);
+    for (let i = 0; i <= n; i++) for (const d of [r - gr, r]) { const a = (i / n) * 6.2832, X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d; v.push(X, (r < 9 ? Math.max(y0 - 1, Math.min(y0 + 2, wys(X, Z))) : wys(X, Z)) + 0.3, Z); }
+    for (let i = 0; i < n; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix);
+    const m = new THREE.Mesh(g, OBRECZ.get(kolor) ?? OBRECZ.set(kolor, new THREE.MeshBasicMaterial({ color: kolor, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.85 })).get(kolor)!);
+    m.frustumCulled = false; m.renderOrder = 5; m.userData.wlasne = true; m.userData.bezCienia = true;
+    this.podglad.add(m);
+  }
+  zaznacz(x: number, z: number, r: number, zasieg = 0): void { this.obrecz(x, z, r, '#e8dcc0', this.scena.jest.widok > 110 ? 0.9 : 0.28); if (zasieg) this.obrecz(x, z, zasieg, '#c9a45a', 0.18); }
+  podgladBudynku(o: Osada, rodzaj: Rodzaj, x: number, z: number, obrot: number, wolno: boolean): void {
+    const op = BUDYNKI[rodzaj], kolor = wolno ? '#9fc46a' : '#c4523a';
+    if (rodzaj === 'schody') {
+      const s = this.s.teren.schody(x, z);
+      if (typeof s === 'string') { this.obrecz(x, z, 1.5, kolor); return; }
+      const m = this.schody(s); m.userData.wlasne = true; m.userData.bezCienia = true; delete m.userData.cien; this.podglad.add(m);
+      this.obrecz(s.dol.x, s.dol.z, 1.1, kolor); this.obrecz(s.gora.x, s.gora.z, 1.1, kolor);
+      return;
+    }
+    const p = this.postaw(modelBudynku(rodzaj, o.poziom, 0, this.s.kraina.ma(o.gracz, 'wapno')), x, z, op.r, obrot, o.gracz);
+    for (const m of p.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
+    this.podglad.add(...p.rzeczy); this.obrecz(x, z, op.r, kolor);
+    if (op.zasieg && rodzaj !== 'kamieniolom') this.obrecz(x, z, op.zasieg, '#c9a45a', 0.18);
+  }
+  /** Pokazuje na próbę inny główny budynek w miejscu obecnego. */
+  podgladDworu(o: Osada, model: string | null): void {
+    const p = this.stoi.get(`o${o.id}`);
+    if (p) for (const m of p.rzeczy) m.visible = !model;
+    if (!model) return;
+    const n = this.postaw(model, o.x, o.z, PROMIEN_DWORU[1], OBROT_DWORU, o.gracz);
+    for (const m of n.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
+    this.podglad.add(...n.rzeczy);
+  }
+  /** Cel dla osadników: zielona obręcz, gdy można tam iść. */
+  cel(x: number, z: number, r: number, stan: 'tak' | 'nie' | 'mozliwy'): void { this.obrecz(x, z, r, stan === 'tak' ? '#9fc46a' : stan === 'nie' ? '#c4523a' : '#e8dcc0', 0.6); }
+
+  /** Droga, którą pójdą ludzie, zaznaczona kropkami. */
+  pokazDroge(droga: Punkt[]): void {
+    const c = new THREE.Color('#e8dcc0'), ile = dlugosc(droga);
+    let n = 0;
+    for (let d = 3; d < ile && n < 900; d += 2.4) { const p = naDrodze(droga, d); this.punkty.setMatrixAt(n, this.ustaw(p.x, this.s.teren.podNogami(p.x, p.z) + 0.3, p.z, 0)); this.punkty.setColorAt(n++, c); }
+    this.punkty.count = n; this.punkty.instanceMatrix.needsUpdate = true;
+    if (this.punkty.instanceColor) this.punkty.instanceColor.needsUpdate = true;
+  }
+
+  /** Kropki na ziemi: zielone, gdzie budynek stanie, pomarańczowe, gdzie najpierw trzeba schodów. */
+  pokazMiejsca(o: Osada | null, rodzaj: Rodzaj | null, promien = 0): void {
+    let n = 0;
+    if (o && rodzaj) {
+      const krok = 2.2, c = new THREE.Color();
+      for (let a = -promien; a <= promien; a += krok) for (let b = -promien; b <= promien; b += krok) {
+        const x = o.x + a, z = o.z + b;
+        if (n >= 900 || Math.hypot(a, b) > promien) continue;
+        const zle = this.s.czemuNieTu(o, rodzaj, x, z), schody = zle?.startsWith('Nie ma tu bliskiej');
+        if (zle && !schody) continue;
+        this.punkty.setMatrixAt(n, this.ustaw(x, this.s.teren.swiat.wys(x, z) + 0.25, z, 0));
+        this.punkty.setColorAt(n++, c.set(schody ? '#c98a3a' : '#a9c97a'));
+      }
+    }
+    this.punkty.count = n; this.punkty.instanceMatrix.needsUpdate = true;
+    if (this.punkty.instanceColor) this.punkty.instanceColor.needsUpdate = true;
+  }
+}
+const KOLORY = new Map<string, THREE.Color>();
+const OBRECZ = new Map<string, THREE.MeshBasicMaterial>();
