@@ -17,12 +17,17 @@
 - **Cztery kierunki:** Żywność, Rzemiosło, Wojna i Szlaki. Każdy zmienia główny budynek i to, co osada potrafi. Osad może być dowolnie dużo, ale każda następna kosztuje więcej i spowalnia rozwój wszystkich.
 - **Miejsca, dla których warto wyjść z domu:** ruiny do odbudowy, siedem skarbów zmieniających gospodarkę, stada do oswojenia i po jednym wielkim miejscu w każdym dzikim biomie.
 - **Walka, która coś daje.** Bestie pilnują legowisk i zostawiają łup. Łucznicy wymagają wieży, zbrojni żelaza, konni koni, a łowcy pokonanego legowiska.
+- **Dwa ludy: można je zjednać albo pokonać.** Gwarkowie to górnicy z kamiennej osady, a Mglarze mieszkają na palach w bagiennej mgle. Dary i przysługi budują zaufanie, z zaufania jest handel, a potem sojusz: bronią Twoich osad, idą z Tobą na wojnę, uczą jednostki, której nikt inny nie wyszkoli, podkopują mury albo zasłaniają mgłą wieże wroga. Po pokonaniu ich wybierasz: stały hołd albo jeden duży łup, po którym zostają same ruiny.
 - **Z mgły wychodzą bossy.** Budzi je ten, kto pierwszy zajmie wielkie miejsce. Boss zbiera siły i rusza na osadę, a po pokonaniu zostawia trofeum na całą partię.
 - **Bez ukrytych szans.** Przed każdą walką gra pokazuje wynik, policzony tym samym kodem, który potem rozegra bitwę.
 
 | | |
 | --- | --- |
 | ![Boss zbiera siły we mgle](docs/screenshots/boss.jpg) | ![Osada za murem](docs/screenshots/town.jpg) |
+
+| Osada Mglarzy nocą | Osada Gwarków |
+| --- | --- |
+| ![Trzcinowe domy na palach i zielone latarnie](docs/screenshots/mglarze.jpg) | ![Kamienna hala i szyb za murem](docs/screenshots/gwarkowie.jpg) |
 
 ## Jak to jest zrobione
 

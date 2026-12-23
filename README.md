@@ -23,12 +23,17 @@
 - **Four directions:** Food, Crafts, War and Trade. Each one changes the main building and what the town can do. There is no limit on settlements, but every next one costs more and slows down growth everywhere.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.
 - **Fighting with a purpose.** Beasts guard their lairs and leave loot. Archers need a tower, armoured soldiers need iron, riders need horses, and hunters need a beaten lair.
+- **Two peoples to win over or to conquer.** The Gwarkowie are miners in a stone village; the Mglarze live on stilts in the swamp fog. Gifts and favours earn their trust, trust brings trade and then an alliance: they defend your towns, join your attacks, teach you a unit nobody else can train, dig under walls or blind enemy towers with fog. Beat them instead and you choose between a steady tribute and one big plunder that leaves only ruins.
 - **The fog brings bosses.** Whoever claims a great place first wakes one. It gathers strength and then marches on a town. Beating it leaves a trophy that lasts for the whole match.
 - **No hidden odds.** Before every fight the game shows the result, worked out with the same code that will run the battle.
 
 | | |
 | --- | --- |
 | ![A boss gathering strength in the fog at night](docs/screenshots/boss.jpg) | ![A walled town on a terrace](docs/screenshots/town.jpg) |
+
+| A village of the Mglarze at night | The village of the Gwarkowie |
+| --- | --- |
+| ![Reed houses on stilts, lit by green lanterns](docs/screenshots/mglarze.jpg) | ![Stone halls and a mine shaft behind a stone wall](docs/screenshots/gwarkowie.jpg) |
 
 ## How it's built
 
@@ -43,7 +48,8 @@
 | --- | --- |
 | `src/mapa/` | the world: generator, scattering of trees and rocks, materials, camera and light |
 | `src/gra/stan.ts`, `lokacje.ts`, `wojna.ts`, `walka.ts` | the rules: settlements, places outside them, sieges and bosses, a single fight |
-| `src/gra/bot.ts`, `dowodca.ts` | the computer rival: economy, and war |
+| `src/gra/ludy.ts` | the peoples: trust, requests, alliances, tribute and plunder |
+| `src/gra/bot.ts`, `dowodca.ts`, `dyplomata.ts` | the computer rival: economy, war and diplomacy |
 | `src/gra/widok*.ts`, `modele*.ts`, `mury.ts` | what you see: models, crowds, walls, battles |
 | `src/gra/main.ts`, `panel*.ts` | input, panels, alerts and hints |
 | `scripts/` | matches without graphics: balance, map fairness, value of each treasure |
@@ -63,7 +69,7 @@ Plans are written as a style and the directions of the next settlements: `z` Foo
 
 ## What's next
 
-Peoples of the wilds and alliances, then tuning whole matches, then playing against other people.
+Tuning whole matches, then playing against other people.
 
 ## About
 

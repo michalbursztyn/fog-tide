@@ -2,20 +2,21 @@
 // Prognozę liczy ta sama symulacja, która rozegra bitwę, więc przed atakiem wiadomo, na co się idzie.
 import { bezTaranow, type Napasc } from './dowodca';
 import type { Lokacja } from './lokacje';
+import { opisLudu, type Lud } from './ludy';
 import { akcja, duza, liczba, mala, minuty, pasekPracy, sklad, wrogow, zolnierzy } from './napisy';
 import type { Osada, Stan } from './stan';
 import { dodaj, ile, przewidz, rodzaje, type Prognoza, type Wojsko } from './walka';
-import { DWOR, JEDNOSTEK, JEDNOSTKI, MURY, SZKOLENIE, type Jednostka } from './zasady';
+import { DWOR, JEDNOSTEK, JEDNOSTKI, MURY, SOJUSZ_DO, SZKOLENIE, type Jednostka } from './zasady';
 
 /** Wybór gracza w panelu: skąd idą ludzie (0: najlepsza osada) i które wojsko (null: domyślne). */
-export interface Wybor { osada: number; wojsko: Wojsko | null }
+export interface Wybor { osada: number; wojsko: Wojsko | null; /** W panelu ludu: rozwinięta część o napaści. */ wojna?: boolean; /** Którzy sojusznicy idą na ten sam cel. */ ludy?: number[] }
 export const NIC: Wybor = { osada: 0, wojsko: null };
 /** Zamiast numeru osady: wszystkie osady naraz. */
 export const WSZYSTKIE = -1;
 
 /** To, co gracz wybrał, przycięte do tego, co naprawdę stoi w osadzie. */
 export function wybrane(o: Osada, w: Wybor, domyslne: Wojsko): Wojsko {
-  if (!w.wojsko) return domyslne;
+  if (!w.wojsko) return { ...domyslne };
   const out: Wojsko = {};
   for (const k of rodzaje(w.wojsko)) { const n = Math.min(w.wojsko[k]!, o.wojsko[k] ?? 0); if (n) out[k] = n; }
   return out;
@@ -99,10 +100,21 @@ export function skadAtak(s: Stan, g: number, w: Wybor): Osada | null {
   if (w.osada === WSZYSTKIE && os.length > 1) return null;
   return os.find((o) => o.id === w.osada) ?? [...os].sort((a, b) => ile(b.wojsko) - ile(a.wojsko))[0];
 }
+/** Sojusznicy, którzy pójdą razem z wojskiem gracza: wskazani w panelu i gotowi do drogi. */
+export function zabrani(s: Stan, g: number, cel: Osada, w: Wybor): Lud[] {
+  return s.ludy.lista.filter((l) => w.ludy?.includes(l.miejsce.id) && !s.czemuNie(g, { typ: 'popros', lokacja: l.miejsce.id, co: 'atak', cel: cel.id }));
+}
+function sojusznicy(s: Stan, g: number, cel: Osada, w: Wybor): string {
+  const ludy = s.ludy.lista.filter((l) => l.sojusznik === g), ida = zabrani(s, g, cel, w);
+  return ludy.length ? `<h3>Zabierz sojuszników</h3>${ludy.map((l) => {
+    const cena = s.ludy.cena(g, 'atak'), n = Math.round(l.przychylnosc[g]), zle = s.czemuNie(g, { typ: 'popros', lokacja: l.miejsce.id, co: 'atak', cel: cel.id });
+    return akcja('zlud', `${opisLudu(l).nazwa[0]}${ida.includes(l) ? ': idą z Tobą' : ''}`, zle ? '' : `${duza(sklad(s.ludy.doWyslania(l)))}. Koszt: ${cena} z ${n} przychylności${n - cena < SOJUSZ_DO ? ', a to zerwie sojusz' : ''}.`, zle, `data-n="${l.miejsce.id}"${ida.includes(l) ? ' aria-pressed="true"' : ''}`);
+  }).join('')}` : '';
+}
 export function atak(s: Stan, g: number, cel: Osada, w: Wybor, napasc?: Napasc): string {
   const os = s.osadyGracza(g), { kraina, wojna } = s, wDrodze = kraina.oddzialy.filter((q) => q.gracz === g && q.miejsce === cel.id && q.cel === 'atakuj' && q.faza !== 'powrot'), bitwa = wojna.bitwa(cel.id);
   let h = `<dl><dt>Mieszkańcy</dt><dd>${s.mieszkancy(cel)}</dd><dt>Broni jej</dt><dd>${sklad(cel.wojsko) || 'nikt'}</dd>${obrona(s, cel)}</dl>`;
-  if (napasc) return `${h}<h3>Napaść zaplanowana, dojdą razem za ${minuty(napasc.dojda - s.czas)}</h3><p>Dalsze osady ruszyły pierwsze, żeby wszyscy uderzyli w tej samej chwili.</p>${akcja('odwolaj', 'Odwołaj', 'Kto już idzie, ten zawróci.', null)}`;
+  if (napasc) return `${h}<h3>Napaść zaplanowana, dojdą razem za ${minuty(napasc.dojda - s.czas)}</h3><p>Kto ma dalej, ten rusza pierwszy, żeby wszyscy uderzyli w tej samej chwili.</p>${akcja('odwolaj', 'Odwołaj', 'Kto już idzie, ten zawróci.', null)}`;
   if (wDrodze.length) {
     const razem: Wojsko = {};
     for (const q of wDrodze) dodaj(razem, q.wojsko);
@@ -116,10 +128,12 @@ export function atak(s: Stan, g: number, cel: Osada, w: Wybor, napasc?: Napasc):
   h += `<h3>${wDrodze.length ? 'Poślij więcej wojska' : 'Napadnij'}</h3>${wybierzOsade(os, z, true)}`;
   const idzie: Wojsko = {};
   if (z) { dodaj(idzie, wybrane(z, w, z.wojsko)); h += licznik(z, idzie); } else { for (const o of os) dodaj(idzie, o.wojsko); h += `<p>${sklad(idzie) || 'Nie masz teraz wojska w osadach'}. Ruszą o różnych porach, żeby dojść razem.</p>`; }
-  const razem = { ...idacy }; dodaj(razem, idzie);
-  const zle = z ? s.czemuNie(g, { typ: 'atakuj', osada: z.id, cel: cel.id, wojsko: idzie }) : ile(idzie) ? null : 'Nie masz wojska w osadach', t = z ? kraina.droga(z, cel).t : Math.max(0, ...os.filter((o) => ile(o.wojsko)).map((o) => kraina.droga(o, cel).t));
+  h += sojusznicy(s, g, cel, w);
+  const razem = { ...idacy }, ludy = zabrani(s, g, cel, w); dodaj(razem, idzie);
+  if (ile(idzie)) for (const l of ludy) dodaj(razem, s.ludy.doWyslania(l));
+  const zle = z ? s.czemuNie(g, { typ: 'atakuj', osada: z.id, cel: cel.id, wojsko: idzie }) : ile(idzie) ? null : 'Nie masz wojska w osadach', t = Math.max(z ? kraina.droga(z, cel).t : 0, ...(z ? [] : os.filter((o) => ile(o.wojsko)).map((o) => kraina.droga(o, cel).t)), ...ludy.map((l) => s.ludy.marsz(l, cel)));
   if (!bitwa) h += prognoza(wojna.prognoza(g, razem, cel.id), ile(razem), ile(cel.wojsko));
-  return h + akcja('atakuj', 'Atakuj', `${zolnierzy(ile(idzie))}, droga ${minuty(Number.isFinite(t) ? t : 0)}. Zburzona osada oddaje część zapasów, materiał z budynków i jeńców.`, zle);
+  return h + akcja('atakuj', 'Atakuj', `${zolnierzy(ile(idzie))}${ludy.length ? `, ${ludy.map((l) => opisLudu(l).nazwa[0]).join(' i ')}` : ''}, ${ludy.length ? 'dojdą razem za' : 'droga'} ${minuty(Number.isFinite(t) ? t : 0)}. Zburzona osada oddaje część zapasów, materiał z budynków i jeńców.`, zle);
 }
 
 // ───────── Walka o lokację ─────────

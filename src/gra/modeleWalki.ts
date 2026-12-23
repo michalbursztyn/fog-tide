@@ -4,7 +4,8 @@ import { hex, type Bryla, type V } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { hash } from '../mapa/szum';
 import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, razy } from './modele';
-import type { Boss, Jednostka, Ktokolwiek } from './zasady';
+import { FIGURKI_LUDOW } from './modeleLudow';
+import { JEDNOSTEK, type Boss, type Jednostka, type Ktokolwiek } from './zasady';
 
 const K = {
   stal: hex('#7f868c'), ostrze: hex('#a9afb3'), futro: hex('#4f4238'), wilk: hex('#4b4a4a'), kosc: hex('#b5ab93'), staraKosc: hex('#8b8168'), kora: hex('#40362a'), mech: hex('#4a5530'),
@@ -383,12 +384,12 @@ const strzala = (): Budowla => new Budowla(95).drag([-0.45, 0, 0], [0.45, 0, 0],
 /** Co zostaje po poległym: tarcza i złamana włócznia. */
 const slad = (): Budowla => new Budowla(96).blok(0, 0.02, 0, 0.62, 0.08, 0.55, GRACZ, { ...S, kat: 0.5 }).blok(0, 0.1, 0, 0.14, 0.05, 0.14, K.stal).drag([-0.6, 0.06, 0.45], [0.5, 0.09, 0.6], 0.04, KOL.jasna) as Budowla;
 
-const FIGURKI: Record<Ktokolwiek, () => Bryla> = { wojownik, lucznik, zbrojny, konny, lowca, taran, wilk, utopiec, ghul, leszy, gryf, zmora, kosciej, zmij };
+const FIGURKI: Record<Ktokolwiek, () => Bryla> = { wojownik, lucznik, zbrojny, konny, lowca, taran, ...FIGURKI_LUDOW, wilk, utopiec, ghul, leszy, gryf, zmora, kosciej, zmij };
 export const WALCZACY = Object.keys(FIGURKI) as Ktokolwiek[];
 /** Skala na mapie i promień miejsca, które zajmuje w szyku. Bossy są większe od domów. */
-export const ROZMIAR: Partial<Record<Ktokolwiek, { skala: number; r: number }>> = { taran: { skala: 1.1, r: 1.5 }, konny: { skala: 1.15, r: 0.95 }, leszy: { skala: 1.25, r: 1.7 }, gryf: { skala: 1.25, r: 2 }, zmora: { skala: 1.7, r: 2.2 }, kosciej: { skala: 1.75, r: 2.2 }, zmij: { skala: 1.6, r: 3.2 } };
+export const ROZMIAR: Partial<Record<Ktokolwiek, { skala: number; r: number }>> = { taran: { skala: 1.1, r: 1.5 }, konny: { skala: 1.15, r: 0.95 }, mlotnik: { skala: 1.2, r: 0.75 }, mglarz: { skala: 1.2, r: 0.6 }, leszy: { skala: 1.25, r: 1.7 }, gryf: { skala: 1.25, r: 2 }, zmora: { skala: 1.7, r: 2.2 }, kosciej: { skala: 1.75, r: 2.2 }, zmij: { skala: 1.6, r: 3.2 } };
 export const TROFEUM: Record<Boss, string> = { zmora: 'calun', kosciej: 'miecz', zmij: 'luska' };
-export const jestJednostka = (k: Ktokolwiek): k is Jednostka => ['wojownik', 'lucznik', 'zbrojny', 'konny', 'lowca', 'taran'].includes(k);
+export const jestJednostka = (k: Ktokolwiek): k is Jednostka => (JEDNOSTEK as Ktokolwiek[]).includes(k);
 Object.assign(MODELE, {
   ...FIGURKI, wieza1: () => wieza(1), wieza2: () => wieza(2), baszta, brama1: () => brama(false), brama2: () => brama(true), wylom1: () => wylom(false), wylom2: () => wylom(true),
   mur1_0: () => palisada(0), mur1_1: () => palisada(1), mur1_2: () => palisada(2), mur2_0: () => murowany(0), mur2_1: () => murowany(1), mur2_2: () => murowany(2),

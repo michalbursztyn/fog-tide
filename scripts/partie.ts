@@ -10,6 +10,7 @@ for (const u of process.argv[2].split(',').map(Number)) for (const [a, b] of par
   const s = nowyStan(u), ilosc: Record<string, number> = {}, licz = (k: string) => (ilosc[k] = (ilosc[k] ?? 0) + 1);
   let nast = 0;
   const zdarzenie = (z: Zdarzenie) => {
+    if (z.typ === 'lud') { if (z.co !== 'prosi') licz(z.co); if ((z.co === 'umowa' || z.co === 'sojusz') && !ilosc[`${z.co}Od`]) ilosc[`${z.co}Od`] = Math.round(s.czas / 60); if (opisuj && z.co !== 'prosi') console.log(`  ${czas(s.czas)} ${z.lud} ${z.co} ${z.gracz < 0 ? '' : s.gracze[z.gracz].nazwa} [${s.ludy.lud(z.lokacja)!.przychylnosc.map(Math.round)}]`); return; }
     if (z.typ !== 'wojna') return;
     if (z.co === 'wynik') licz(s.osady.some((o) => o.id === z.miejsce) || !s.kraina.lokacja(z.miejsce) ? 'szturmy' : z.na < 0 ? 'bestie' : 'lokacje');
     if (['zburzona', 'budzi', 'padl', 'spladrowal'].includes(z.co)) licz(z.co);

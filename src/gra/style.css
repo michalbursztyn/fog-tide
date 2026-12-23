@@ -86,6 +86,7 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 .akcja{display:block;width:100%;margin-top:8px;padding:9px 12px;text-align:left;border-radius:5px;background:rgba(233,226,208,.08)}
 .akcja:hover:not(:disabled){background:rgba(217,162,76,.2)}
 .akcja.jednostka{margin-top:4px}
+.akcja[aria-pressed=true]{background:rgba(217,162,76,.2);box-shadow:inset 3px 0 0 var(--mark)}
 .akcja small{display:block;color:var(--dim);font-weight:600;font-size:13px;line-height:1.35;margin-top:2px}
 .akcja .czemu{color:var(--zle)}
 .pasek{height:6px;margin-top:9px;background:rgba(233,226,208,.13);border-radius:3px;overflow:hidden}
@@ -122,3 +123,12 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 #ekran h2{font:600 42px/1 Corm,serif;color:#f1e6cc}#ekran p{margin-top:8px;color:var(--dim)}#ekran h3{font-size:14px;margin:18px 0 2px}
 #ekran dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin-top:16px;font-variant-numeric:tabular-nums}#ekran dt{color:var(--dim)}#ekran dd{margin:0}
 #ekran .on small{color:inherit}#ekran .dol{display:flex;gap:8px;margin-top:10px}#ekran .dol .akcja{text-align:center}#ekran .glowna{background:var(--mark);color:#1a1409}#ekran .glowna:hover{background:#e8b566}
+#znaki .lud{width:31px;height:31px;border-width:2.5px}
+#znaki .prosi::after{content:"!";position:absolute;right:-6px;top:-7px;width:16px;height:16px;border-radius:50%;background:var(--mark);color:#1a1409;font:800 12px/16px Nun,sans-serif;text-align:center}
+.przychylnosc{display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--dim)}
+.przychylnosc span{width:44px}.przychylnosc b{min-width:26px;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+.przychylnosc .tor{position:relative;flex:1;height:9px;border-radius:3px;background:rgba(233,226,208,.13)}
+.przychylnosc .tor i{display:block;height:100%;border-radius:3px;background:#4a82ad}.przychylnosc .tor .ja{background:#c2452b}
+.przychylnosc u{position:absolute;top:-3px;width:2px;height:15px;background:var(--mark)}
+#panel .szczebel{margin-top:8px;padding-left:10px;border-left:3px solid var(--line)}#panel .szczebel b{color:var(--dim)}
+#panel .szczebel.jest{border-color:var(--ok)}#panel .szczebel.jest b{color:var(--ok)}

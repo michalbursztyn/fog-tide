@@ -1,6 +1,6 @@
 // Starcie dwóch stron: bez grafiki, bez losowości i bez wiedzy o mapie.
 // Tych samych funkcji używa gra, prognoza w panelu i bot, więc to, co widać przed bitwą, jest tym, co się w niej stanie.
-import { CALUN_CZAS, JEDNOSTKI, JEDNOSTEK, LOWCA_NA_BESTIE, LUSKA_CHRONI, MIECZ_BURZY, SZARZA, TIK, type Jednostka, type Ktokolwiek } from './zasady';
+import { CALUN_CZAS, JEDNOSTKI, JEDNOSTEK, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, SZARZA, TIK, type Jednostka, type Ktokolwiek } from './zasady';
 
 /** Ilu żołnierzy albo bestii każdego rodzaju. */
 export type Wojsko = Partial<Record<Ktokolwiek, number>>;
@@ -47,6 +47,8 @@ export function sila(s: Strona, wrog: Strona, czas: number): number {
   }
   return n * s.sila;
 }
+/** Jaka część ciosów przebija się przez mgłę, którą rozsnuwają mglarze tej strony. */
+export const przebija = (s: Strona): number => 1 - Math.min(MGLA_TLUMI.najwyzej, MGLA_TLUMI.kazdy * s.grupy.reduce((n, w) => n + (w.mglarz ?? 0), 0));
 const burzy = (s: Strona): number => s.grupy.reduce((n, w) => n + rodzaje(w).reduce((m, k) => m + w[k]! * JEDNOSTKI[k].burzy, 0), 0) * (s.miecz ? MIECZ_BURZY : 1);
 /** Zadaje obrażenia temu, kto stoi najbliżej; poległych dopisuje do `polegli`. */
 function przyjmij(s: Strona, ran: number, polegli?: Wojsko): void {
@@ -65,8 +67,8 @@ function przyjmij(s: Strona, ran: number, polegli?: Wojsko): void {
 /** Jeden krok walki. Obie strony biją jednocześnie; mur osłania obrońców, dopóki stoi. */
 export function runda(s: Starcie, polegli?: [Wojsko, Wojsko]): void {
   const mur = s.mur > 0, bronia = ilu(s.obrona) > 0;
-  const cios = s.obrona.calun && s.czas < CALUN_CZAS ? 0 : mur || !bronia ? burzy(s.atak) : sila(s.atak, s.obrona, s.czas);
-  const odpowiedz = s.atak.calun && s.czas < CALUN_CZAS ? 0 : sila(s.obrona, s.atak, s.czas) + s.strzaly * (s.atak.luska ? LUSKA_CHRONI : 1);
+  const cios = s.obrona.calun && s.czas < CALUN_CZAS ? 0 : mur || !bronia ? burzy(s.atak) : sila(s.atak, s.obrona, s.czas) * przebija(s.obrona);
+  const odpowiedz = s.atak.calun && s.czas < CALUN_CZAS ? 0 : (sila(s.obrona, s.atak, s.czas) + s.strzaly * (s.atak.luska ? LUSKA_CHRONI : 1)) * przebija(s.atak);
   if (mur) s.mur = Math.max(0, s.mur - cios * TIK);
   else if (bronia) przyjmij(s.obrona, cios * TIK, polegli?.[1]);
   else if (s.dwor > 0) s.dwor = Math.max(0, s.dwor - cios * TIK);

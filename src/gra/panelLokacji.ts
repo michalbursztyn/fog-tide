@@ -14,7 +14,7 @@ const rozkaz = (o: Osada, l: Lokacja, cel: Cel, wojsko: Wojsko) => (cel === 'zaj
 /** Kto idzie, jeśli gracz sam nie wybrał: na wroga wszyscy, a do pustego miejsca tylu, ilu trzeba. */
 export function idacy(s: Stan, o: Osada, l: Lokacja, cel: Cel, w: Wybor): Wojsko {
   const wrog = cel === 'bij' || (cel === 'zajmij' && l.zaloga && l.zaloga.gracz !== o.gracz), moja = l.zaloga?.gracz === o.gracz;
-  const trzeba = () => s.kraina.potrzeba(o, l, cel).wojsko, w0 = wybrane(o, w, wrog ? bezTaranow(o.wojsko) : moja ? {} : trzeba());
+  const trzeba = () => s.kraina.potrzeba(o, l, cel).wojsko, w0 = wybrane(o, w, wrog ? (l.zaloga || !s.ludy.lud(l.id)?.mur ? bezTaranow(o.wojsko) : o.wojsko) : moja ? {} : trzeba());
   return wrog || moja || ile(w0) ? w0 : trzeba();
 }
 /** Osada, z której pójdą ludzie: wskazana przez gracza albo najbliższa z tych, które mogą ich wysłać; do walki najsilniejsza. */
@@ -28,7 +28,7 @@ export function skad(s: Stan, g: number, l: Lokacja, cel: Cel, w: Wybor): Osada 
 export function cele(l: Lokacja): Cel[] {
   const op = opis(l);
   if (op.rodzaj === 'znalezisko') return l.pusta ? [] : ['zbadaj'];
-  if (op.rodzaj === 'legowisko') return l.pusta ? [] : ['bij'];
+  if (op.rodzaj === 'legowisko' || op.rodzaj === 'lud') return l.pusta ? [] : ['bij'];
   if (op.rodzaj === 'ruina' || op.rodzaj === 'wielkie') return ['zajmij'];
   return l.budowa !== null ? ['zajmij'] : op.skarb ? ['poluj', 'zajmij'] : ['poluj'];
 }
@@ -56,7 +56,7 @@ function opisMiejsca(s: Stan, g: number, l: Lokacja): string {
 
 export function panelLokacji(s: Stan, g: number, l: Lokacja, w: Wybor): string {
   const op = opis(l), z = l.zaloga, moja = z?.gracz === g, obca = !!z && !moja, { kraina, wojna } = s, [bestia] = rodzaje(l.bestie), jestBoss = l.typ === 'boss';
-  const rodzaj = { znalezisko: 'Znalezisko', stado: `Stado, ${l.sztuk} z ${STADO} sztuk`, ruina: l.budowa === 0 ? 'Odbudowana lokacja' : 'Ruina', legowisko: jestBoss ? 'Boss z mgły' : 'Legowisko', wielkie: 'Wielkie miejsce' }[op.rodzaj];
+  const rodzaj = { lud: '', znalezisko: 'Znalezisko', stado: `Stado, ${l.sztuk} z ${STADO} sztuk`, ruina: l.budowa === 0 ? 'Odbudowana lokacja' : 'Ruina', legowisko: jestBoss ? 'Boss z mgły' : 'Legowisko', wielkie: 'Wielkie miejsce' }[op.rodzaj];
   let h = `<button class="x" data-a="zamknij" aria-label="Zamknij">×</button><h2>${jestBoss && bestia ? JEDNOSTKI[bestia].nazwa[0] : op.nazwa}</h2><p>${rodzaj}. ${NAZWY[l.biom]}. ${jestBoss && bestia ? `${JEDNOSTKI[bestia].opis}.` : op.opis}</p>${opisMiejsca(s, g, l)}`;
   if (op.rodzaj === 'legowisko' && !l.pusta && bestia) h += `<dl>${jestBoss ? '' : `<dt>Pilnuje</dt><dd>${sklad(l.bestie)}</dd>`}<dt>Bije na sekundę</dt><dd>${Math.round(JEDNOSTKI[bestia].atak * l.moc * ile(l.bestie))}</dd><dt>Wytrzyma</dt><dd>${Math.round(JEDNOSTKI[bestia].zycie * l.moc * ile(l.bestie))}</dd></dl>`;
   if (z) h += `<dl><dt>Trzyma</dt><dd>${moja ? 'Ty' : s.gracze[z.gracz].nazwa}</dd><dt>Załoga</dt><dd>${[z.ludzie && osob(z.ludzie), sklad(z.wojsko)].filter(Boolean).join(', ') || 'nikt'}</dd>${wojna.premiaMiejsca(l) > 1 ? `<dt>Broni się mocniej o</dt><dd>${Math.round((wojna.premiaMiejsca(l) - 1) * 100)}%</dd>` : ''}</dl>`;

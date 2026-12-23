@@ -3,13 +3,14 @@
 import { hash } from '../mapa/szum';
 import { NAZWY, pole, type Punkt } from '../mapa/swiat';
 import { Kraina, przeswit, opis, poleceniePoza, rozstaw, type Lokacja, type Oddzial, type RozkazTerenu, type ZdarzenieTerenu } from './lokacje';
+import { Ludy, type ZdarzenieLudu } from './ludy';
 import { dlugosc, odSchodow, type Dojscia, type Schody, type Teren } from './teren';
 import { dodaj, ile, odejmij, wez, type Wojsko } from './walka';
 import { Wojna, type ZdarzenieWojny } from './wojna';
 import {
   BEZ_ESKORTY, BUDYNKI, CO_ILE, DO_PRACY, DO_SKALY, DROZSI_NAJEMNICY, DRZEW_NA_DRWALA, DWOR, INNY_BIOM, JE, KIERUNKI, LIPA_TEMPO, LUDZI_Z_WOLAMI, MURY, MUR_RZEMIOSLA, MIEJSC_Z_WAPNEM, NA_START, NAJMNIEJ_LUDZI, NA_NOWEGO, ODCHODZI, ODSTEP,
-  ODSTEP_OBCY, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, PRZYROST, SPADEK, SPADEK_ZE_SMOLA, STRAZ, SZKOLENIE, SZLAKOW, SZYBCIEJ_ZE_SMOLA, TEMPO_ZYWNOSCI, TIK, WIEZ, WODA_ZE_SMOLA, WOLNIEJ_NA_OSADE,
-  W_KOSZARACH, Z_CHRUSTU, Z_DRWALA, Z_KAMIENIOLOMU, Z_POLA, ZE_SZLAKU, ZE_SZLAKU_LOKACJI, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZDOBYCZ, ZNIZKA_RZEMIOSLA, ZNIZKA_SZLAKOW, ZNIZKA_WOJNY, ZOSTAJE, ZWROT, kosztOsadnikow,
+  ODSTEP_OBCY, OSADA_PLAC, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, PRZYROST, RUINY, SPADEK, SPADEK_ZE_SMOLA, STRAZ, SZKOLENIE, SZLAKOW, SZYBCIEJ_ZE_SMOLA, TEMPO_ZYWNOSCI, TIK, WIEZ, WODA_ZE_SMOLA, WOLNIEJ_NA_OSADE,
+  WIECEJ_WOJSKA, W_KOSZARACH, Z_CHRUSTU, Z_DRWALA, Z_KAMIENIOLOMU, Z_POLA, ZE_SZLAKU, ZE_SZLAKU_LOKACJI, ZE_SZLAKU_LUDU, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZDOBYCZ, ZNIZKA_RZEMIOSLA, ZNIZKA_SZLAKOW, ZNIZKA_WOJNY, ZOSTAJE, ZWROT, kosztOsadnikow,
   type Boss, type Jednostka, type Kierunek, type Lup, type Rodzaj,
 } from './zasady';
 
@@ -58,7 +59,7 @@ export interface Wyprawa {
 export interface Szlak { targ: number; z: number; do: number; droga: Punkt[]; dlugosc: number; daje: number }
 export type Zdarzenie =
   | { typ: 'gotowe'; budynek: number } | { typ: 'ulepszona' | 'zalozona' | 'glod' | 'umocniona'; osada: number } | { typ: 'wyszkolony'; osada: number; jednostka: Jednostka } | { typ: 'wyszli'; wyprawa: number }
-  | { typ: 'koniec'; wygral: number } | ZdarzenieTerenu | ZdarzenieWojny;
+  | { typ: 'koniec'; wygral: number } | ZdarzenieTerenu | ZdarzenieWojny | ZdarzenieLudu;
 
 export type Rozkaz =
   | { typ: 'buduj'; osada: number; rodzaj: Rodzaj; x: number; z: number; obrot: number }
@@ -98,6 +99,8 @@ export class Stan {
   /** Lokacje, stada i ludzie poza osadami. */
   readonly kraina: Kraina;
   readonly wojna: Wojna;
+  /** Ludy, które mieszkają na mapie i mają własne zdanie o graczach. */
+  readonly ludy: Ludy;
   /** Zgliszcza zburzonych osad. */
   zgliszcza: (Punkt & { poziom: number })[] = [];
   /** Kto wygrał; null, dopóki na mapie jest więcej niż jeden gracz. */
@@ -120,6 +123,7 @@ export class Stan {
     const miejsca = rozstaw(teren, this.osady.slice(0, 2).map((o) => this.dojscia(o).koszt));
     for (const m of miejsca) this.wytnij(m.x, m.z, przeswit(m.typ));
     this.kraina = new Kraina(this, () => this.nast++, miejsca);
+    this.ludy = new Ludy(this);
   }
 
   // ───────── Odczyt ─────────
@@ -144,7 +148,7 @@ export class Stan {
   }
   /** Żołnierze tej osady, także ci w drodze i na służbie w lokacjach. */
   wojskaOsady(o: Osada): number { return ile(o.wojsko) + this.kraina.poza(o.id).wojownicy; }
-  miejscWojownikow(o: Osada): number { return STRAZ[o.poziom] + this.gotowe(o.id, 'koszary').length * W_KOSZARACH; }
+  miejscWojownikow(o: Osada): number { return Math.round(STRAZ[o.poziom] * ((o.kierunek && WIECEJ_WOJSKA[o.kierunek]) || 1)) + this.gotowe(o.id, 'koszary').length * W_KOSZARACH; }
   /** Co ile sekund przybywa ktoś w tej osadzie. */
   tempo(o: Osada): number {
     const wolniej = 1 + WOLNIEJ_NA_OSADE * (this.osadyGracza(o.gracz).length - 1);
@@ -165,11 +169,13 @@ export class Stan {
     if (j === 'zbrojny') return this.kraina.ma(o.gracz, 'zelazo');
     if (j === 'konny') return this.kraina.ma(o.gracz, 'konie');
     if (j === 'lowca') return this.gracze[o.gracz].pokonal;
+    if (j === 'mlotnik') return this.ludy.sojusz(o.gracz, 'gwarkowie');
+    if (j === 'mglarz') return this.ludy.sojusz(o.gracz, 'mglarze');
     return j !== 'taran' || this.gotowe(o.id, 'warsztat').length > 0;
   }
-  kosztOsady(o: Osada): { ludzie: number; material: number; zywnosc: number } {
-    const k = kosztOsadnikow(this.ileOsad(o.gracz)), z = o.kierunek === 'szlaki' ? ZNIZKA_SZLAKOW[o.poziom - 1] : 1;
-    return { ludzie: Math.ceil(k.ludzie * z), material: Math.round(k.material * z), zywnosc: Math.round(k.zywnosc * z) };
+  kosztOsady(o: Osada, gdzie?: Punkt): { ludzie: number; material: number; zywnosc: number } {
+    const k = kosztOsadnikow(this.ileOsad(o.gracz)), z = o.kierunek === 'szlaki' ? ZNIZKA_SZLAKOW[o.poziom - 1] : 1, ruiny = gdzie && this.ludy.ruiny(gdzie) ? RUINY.taniej : 1;
+    return { ludzie: Math.ceil(k.ludzie * z), material: Math.round(k.material * z * ruiny), zywnosc: Math.round(k.zywnosc * z) };
   }
   dojscia(o: Osada): Dojscia {
     let d = this.dojsciaZ.get(o.id);
@@ -272,7 +278,7 @@ export class Stan {
       const k = this.kosztJednostki(o, r.jednostka);
       return gracz.material < k ? `Brakuje materiałów: ${Math.ceil(k - gracz.material)}` : null;
     }
-    const k = this.kosztOsady(o);
+    const k = this.kosztOsady(o, r);
     if (!o.poziom) return 'Najpierw rozbuduj obóz w osadę';
     if (o.ludzie < k.ludzie + ZOSTAJE) return `Potrzeba ${k.ludzie + ZOSTAJE} mieszkańców: ${k.ludzie} pójdzie, ${ZOSTAJE} zostanie`;
     if (gracz.material < k.material) return `Brakuje materiałów: ${Math.ceil(k.material - gracz.material)}`;
@@ -316,7 +322,7 @@ export class Stan {
       if (odl(q, p) < (q.gracz === g ? ODSTEP : ODSTEP_OBCY)) return q.gracz === g ? 'Za blisko Twojej osady' : 'Za blisko osady rywala';
     }
     if (this.kraina.zajete(x, z, 8)) return 'Za blisko lokacji';
-    return this.kraina.pilnowane(g, p) ?? this.teren.przeszkoda(x, z, 6, 2.4);
+    return this.kraina.pilnowane(g, p) ?? this.teren.przeszkoda(x, z, OSADA_PLAC.r, OSADA_PLAC.spadek);
   }
   /** Czy po rozebraniu tych schodów któryś budynek zostałby bez dojścia. */
   private odetnie(b: Budynek): boolean {
@@ -371,7 +377,7 @@ export class Stan {
       const { praca } = MURY[o.mur + 1];
       o.umacnia = { praca, razem: praca };
     } else {
-      const k = this.kosztOsady(o), wojsko = wez(o.wojsko, this.eskorta(o, r.x, r.z)), droga = this.teren.droga(this.dojscia(o), r.x, r.z);
+      const k = this.kosztOsady(o, r), wojsko = wez(o.wojsko, this.eskorta(o, r.x, r.z)), droga = this.teren.droga(this.dojscia(o), r.x, r.z);
       gracz.material -= k.material; gracz.zywnosc -= k.zywnosc; o.ludzie -= k.ludzie; odejmij(o.wojsko, wojsko);
       const id = this.nast++;
       this.wyprawy.push({ id, gracz: g, z: o.id, ludzie: k.ludzie, wojsko, droga, dlugosc: dlugosc(droga), przeszla: 0, cel: { x: r.x, z: r.z } });
@@ -413,7 +419,7 @@ export class Stan {
 
   /** Każdy targ łączy się z osadami i obsadzonymi lokacjami, najpierw z tymi, które dają najwięcej; jednego miejsca nie obsługują dwa targi. */
   wytyczSzlaki(g: number): void {
-    if (!this.kraina) return;
+    if (!this.ludy) return;
     this.szlaki = this.szlaki.filter((s) => this.osada(s.z).gracz !== g);
     const zajete = new Set<string>(), para = (a: number, b: number) => (this.osady.some((o) => o.id === b) ? `${Math.min(a, b)}|${Math.max(a, b)}` : `${b}`);
     for (const o of this.osadyGracza(g)) {
@@ -423,6 +429,7 @@ export class Stan {
       const cele = [
         ...this.osadyGracza(g).filter((q) => q !== o).map((q) => ({ id: q.id, x: q.x, z: q.z + PROMIEN_DWORU[0] + 2, daje: ZE_SZLAKU * (q.biom !== o.biom ? INNY_BIOM : 1) })),
         ...this.kraina.lokacje.filter((l) => l.zaloga?.gracz === g && l.budowa === 0).map((l) => ({ id: l.id, x: l.x, z: l.z, daje: ZE_SZLAKU_LOKACJI })),
+        ...this.ludy.lista.filter((l) => this.ludy.umowa(g, l)).map(({ miejsce: l }) => ({ id: l.id, x: l.x, z: l.z, daje: ZE_SZLAKU_LUDU })),
       ].filter((c) => !zajete.has(para(o.id, c.id))).map((c) => ({ ...c, k: d.koszt[this.teren.najblizsze(c.x, c.z)] }))
         .filter((c) => Number.isFinite(c.k)).sort((a, b) => b.daje - a.daje || a.k - b.k).slice(0, SZLAKOW[o.poziom - 1]);
       for (const c of cele) {
@@ -454,6 +461,7 @@ export class Stan {
       const targ = this.budynek(s.targ)!, g = this.gracze[this.osada(s.z).gracz];
       g.bilans.zywnosc += s.daje * targ.wydajnosc; g.bilans.material += s.daje * targ.wydajnosc;
     }
+    this.ludy.krok();
     for (const g of this.gracze) {
       const gospodarze = this.osadyGracza(g.id);
       g.bilans.zywnosc *= g.zbiera; g.bilans.material *= g.zbiera;

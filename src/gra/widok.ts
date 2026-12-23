@@ -4,8 +4,10 @@ import { pole, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
 import type { Scena } from '../mapa/scena';
 import { opis, przeswit, type Lokacja } from './lokacje';
+import { opisLudu, rozmiar, type Lud } from './ludy';
 import { DYM, FACHY, MODELE, modelBudynku, modelDworu, schody as modelSchodow, type Fach } from './modele';
 import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
+import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
 import { ROZMIAR, TROFEUM, WALCZACY, jestJednostka } from './modeleWalki';
 import { mur } from './mury';
 import { PROMIEN_DWORU, type Osada, type Stan } from './stan';
@@ -27,6 +29,7 @@ interface Ludek {
   osada: number; fach: Fach | Ktokolwiek; /** Budynek, w którym pracuje; 0, gdy wolny. */ praca: number;
   x: number; z: number; kat: number; droga: Punkt[]; przeszedl: number; razem: number; czeka: number; wPracy: boolean; nr: number;
 }
+type Wymien = (id: string, klucz: string, x: number, z: number, r: number, zrob: () => Postawiony, cien?: number) => void;
 interface Postawiony { klucz: string; rzeczy: THREE.Object3D[]; y: number; smigla?: THREE.InstancedMesh; dym: THREE.Vector3[] }
 
 /** Wykute w zboczu albo porzucone na ziemi: nie potrzebują podmurówki. */
@@ -135,7 +138,7 @@ export class Widok {
   /** Doprowadza mapę do zgodności ze stanem; robi coś tylko wtedy, gdy zmieniło się coś widocznego. */
   odswiez(): void {
     const { s, scena } = this, jest = new Set<string>(), zmiany: { x: number; z: number; r: number }[] = [];
-    const wymien = (id: string, klucz: string, x: number, z: number, r: number, zrob: () => Postawiony, cien = r + 6) => {
+    const wymien: Wymien = (id, klucz, x, z, r, zrob, cien = r + 6) => {
       jest.add(id);
       const byl = this.stoi.get(id);
       if (byl?.klucz === klucz) return;
@@ -166,7 +169,9 @@ export class Widok {
       });
     }
     for (const l of s.kraina.lokacje) {
-      const op = opis(l), znalezisko = op.rodzaj === 'znalezisko', wBudowie = !!l.budowa, model = modelLokacji(l.typ, znalezisko ? !l.pusta : op.rodzaj === 'stado' ? l.budowa !== null : op.rodzaj === 'legowisko' ? !l.pusta : l.budowa === 0);
+      const op = opis(l);
+      if (op.rodzaj === 'lud') { this.osadaLudu(s.ludy.lud(l.id)!, wymien); continue; }
+      const znalezisko = op.rodzaj === 'znalezisko', wBudowie = !!l.budowa, model = modelLokacji(l.typ, znalezisko ? !l.pusta : op.rodzaj === 'stado' ? l.budowa !== null : op.rodzaj === 'legowisko' ? !l.pusta : l.budowa === 0);
       if (!model) continue;
       const obrot = this.obrotLokacji(l), r = op.rodzaj === 'stado' ? 1 : op.r, etap = wBudowie ? 1 + Math.floor((1 - l.budowa! / op.praca) * 3) : 4, klucz = `${model}|${op.rodzaj === 'stado' ? etap : wBudowie}|${l.zaloga?.gracz ?? ''}`;
       wymien(`l${l.id}`, klucz, l.x, l.z, op.r, () => {
@@ -210,6 +215,48 @@ export class Widok {
     if (zmiany.length > 6 || zmiany.some((q) => !q.r)) scena.ustawPore(scena.pora);
     else for (const q of zmiany) scena.cienieW(q.x, q.z, q.r + 6);
   }
+  /** Osada ludu: każdy dom stoi na swoim kawałku ziemi, a z dobrobytem przybywa kolejnych. */
+  private osadaLudu(l: Lud, wymien: Wymien): void {
+    const { s } = this, m = l.miejsce, gracz = m.zaloga?.gracz ?? l.sojusznik, barwa = m.zaloga ? BARWY[m.zaloga.gracz] : BARWA_LUDU[l.typ], obrot = this.obrotLokacji(m), stoi = this.uklad(l);
+    if (m.pusta) {
+      if (s.osady.some((o) => Math.hypot(o.x - m.x, o.z - m.z) < 20)) return;
+      for (const [i, q] of stoi.slice(0, 4).entries()) wymien(`l${m.id}r${i}`, 'z', q.x, q.z, 2.6, () => { const p = this.postaw('zgliszcza', q.x, q.z, 2.6, i * 1.7, 0, 1, undefined, 9); return { klucz: 'z', ...p, dym: i ? [] : this.kominy('', q.x, p.y, q.z, 0, [[0.8, 0.6, 0.5]]) }; });
+      return;
+    }
+    for (const [i, q] of stoi.entries()) {
+      if (q.od > rozmiar(l)) continue;
+      const klucz = `${q.co}|${barwa}`;
+      wymien(`l${m.id}${i ? `d${i}` : ''}`, klucz, q.x, q.z, q.r, () => { const p = this.postaw(q.co, q.x, q.z, q.r, q.kat, 0, 1, barwa, 1.1); return { klucz, ...p, dym: this.kominy('', q.x, p.y, q.z, q.kat, DYM_LUDOW[q.co] ?? []) }; });
+    }
+    // Chorągiew sojusznika albo tego, komu płacą hołd
+    if (gracz !== null) wymien(`l${m.id}f`, `${gracz}`, m.x + Math.cos(obrot + 0.5) * 5, m.z + Math.sin(obrot + 0.5) * 5, 0.4, () => ({ klucz: `${gracz}`, dym: [], ...this.postaw('maszt', m.x + Math.cos(obrot + 0.5) * 5, m.z + Math.sin(obrot + 0.5) * 5, 0.3, obrot, gracz) }));
+    if (!opisLudu(l).mur || m.zaloga) return;
+    const caly = l.mur > opisLudu(l).mur * 0.35, n = 17, yS = s.teren.swiat.wys(m.x, m.z), kawalki: { x: number; y: number; z: number; kat: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = obrot + ((i + 0.5) / n) * 6.2832, x = m.x + Math.cos(a) * 9.6, z = m.z + Math.sin(a) * 9.6, y = s.teren.swiat.wys(x, z);
+      if (i > 0 && i < n - 1 && Math.abs(y - yS) < 3.5 && s.teren.woda(x, z) <= 0) kawalki.push({ x, y, z, kat: a });
+    }
+    if (kawalki.length) wymien(`l${m.id}m`, `${caly}`, m.x, m.z, -1, () => { for (const k of kawalki) { this.scena.przerzedz(k.x, k.z, 2.2); this.scena.oczysc(k.x, k.z, 0.8); } return { klucz: `${caly}`, y: 0, dym: [], rzeczy: [this.wiele(caly ? 'murek1' : 'murek0', kawalki, barwa)] }; }, 15);
+  }
+  private readonly uklady = new Map<number, { co: string; r: number; od: number; x: number; z: number; kat: number }[]>();
+  /** Rozstawia domy dookoła placu tam, gdzie ziemia jest dość równa; od przodu zostaje wejście. */
+  private uklad(l: Lud): { co: string; r: number; od: number; x: number; z: number; kat: number }[] {
+    const m = l.miejsce, { teren } = this.s, gotowy = this.uklady.get(m.id), obrot = this.obrotLokacji(m);
+    if (gotowy) return gotowy;
+    const [dom, ...reszta] = OSADA_LUDU[l.typ], out = [{ ...dom, x: m.x, z: m.z, kat: obrot }], y0 = teren.swiat.wys(m.x, m.z);
+    for (const [i, q] of reszta.entries()) {
+      let best: Punkt | null = null, naj = 9;
+      for (let k = 0; k < 90; k++) {
+        const a = obrot + k * 2.39996 + i, d = 5.7 + hash(k, i, m.id) * 2.6, x = m.x + Math.cos(a) * d, z = m.z + Math.sin(a) * d, [dol, gora] = teren.zakres(x, z, q.r * 0.8), wprost = Math.abs(Math.atan2(Math.sin(a - obrot), Math.cos(a - obrot)));
+        if (wprost < 0.42 || teren.woda(x, z) > 0 || gora - dol > 2.3 || Math.abs((dol + gora) / 2 - y0) > 3.4 || out.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + q.r - 0.1)) continue;
+        const w = (gora - dol) * 2 + hash(k, i, 77);
+        if (w < naj) { naj = w; best = { x, z }; }
+      }
+      if (best) out.push({ ...q, ...best, kat: OBROT_DWORU + (hash(i, 5, m.id) - 0.5) * 1.5 });
+    }
+    this.uklady.set(m.id, out);
+    return out;
+  }
   private zdejmij(p: Postawiony): void {
     this.grupa.remove(...p.rzeczy);
     for (const m of p.rzeczy) if (m.userData.wlasne) { (m as THREE.InstancedMesh).geometry.dispose(); (m as THREE.InstancedMesh).dispose(); }
@@ -242,6 +289,7 @@ export class Widok {
       const swieci = q.budowa === 0 && q.zaloga ? { smolarnia: 7, popielarnia: 7, wapiennik: 8, kopalnia: 6, straznica: 12, zielarka: 6 }[q.typ as string] ?? 9 : q.typ === 'tulacze' && !q.pusta ? 7 : 0;
       if (swieci) l.push({ x: q.x, z: q.z, y: this.s.teren.swiat.wys(q.x, q.z) + (q.typ === 'straznica' ? 5 : 1.4), r: swieci, kol: [0.85, 0.36, 0.08] });
     }
+    for (const { typ, miejsce: q } of this.s.ludy.lista) if (!q.pusta) l.push({ x: q.x, z: q.z, y: this.s.teren.swiat.wys(q.x, q.z) + 2.4, r: 12, kol: typ === 'mglarze' ? [0.2, 0.62, 0.52] : [0.9, 0.42, 0.1] });
     this.scena.ustawSwiatla(l);
   }
 
@@ -250,6 +298,7 @@ export class Widok {
   private murSieZmienil(): boolean {
     let n = 0;
     for (const o of this.s.osady) if (o.mur) n = n * 2 + (o.murZycie < this.s.zycieMuru(o) * 0.35 ? 1 : 2);
+    for (const l of this.s.ludy.lista) n = n * 2 + (l.mur < opisLudu(l).mur * 0.35 ? 1 : 2);
     const inny = n !== this.stanMurow; this.stanMurow = n;
     return inny;
   }

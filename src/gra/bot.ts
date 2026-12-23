@@ -2,6 +2,7 @@
 import { BIOMOW, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
 import { Dowodca } from './dowodca';
+import { Dyplomata } from './dyplomata';
 import { opis, type Lokacja } from './lokacje';
 import { DZIEDZINIEC, type Osada, type Stan } from './stan';
 import { ile } from './walka';
@@ -14,6 +15,8 @@ export interface Plan {
   styl: 'rozwoj' | 'spam' | 'jedna';
   /** Czy wysyła ludzi do lokacji; `false` służy tylko do porównań. */
   teren?: boolean;
+  /** Czy rozmawia z ludami i walczy z nimi; `false` służy tylko do porównań. */
+  ludy?: boolean;
   /** Od której minuty wolno mu napadać na osady i lokacje rywala. */
   atakOd?: number;
 }
@@ -30,7 +33,11 @@ export class Bot {
   /** Kiedy ostatnio szukał miejsca na schody w danej osadzie. */
   private readonly szukal = new Map<number, number>();
   private readonly dowodca: Dowodca;
-  constructor(private readonly gracz: number, private readonly plan: Plan) { this.dowodca = new Dowodca(gracz, (plan.atakOd ?? 9) * 60); }
+  private readonly dyplomata: Dyplomata;
+  constructor(private readonly gracz: number, private readonly plan: Plan) {
+    this.dowodca = new Dowodca(gracz, (plan.atakOd ?? 9) * 60, plan.ludy !== false);
+    this.dyplomata = new Dyplomata(gracz);
+  }
 
   krok(s: Stan): void {
     if (s.czas - this.ostatnio < 1 || s.wygral !== null || !s.osadyGracza(this.gracz).length) return;
@@ -53,6 +60,7 @@ export class Bot {
     if (glodno && s.czas % 15 < 1) { const b = kopie.find((q) => !q.wstrzymany); if (b) s.rozkaz(this.gracz, { typ: 'wstrzymaj', budynek: b.id }); }
     else if (stoi && g.material < 120) s.rozkaz(this.gracz, { typ: 'wstrzymaj', budynek: stoi.id });
     if (wyprawy && !najpierw) odloz += this.wTeren(s, osady, g.material - odloz);
+    if (this.plan.ludy !== false) odloz += this.dyplomata.krok(s, osady, g.material - odloz);
     odloz += this.dowodca.krok(s, osady, g.material - odloz);
     for (const o of osady) this.buduj(s, o, g.material - odloz);
   }
@@ -184,7 +192,7 @@ export class Bot {
     if (s.gracze[this.gracz].material < k.material) return k.material;
     const nast = this.plan.kierunki[Math.min(osady.length, this.plan.kierunki.length - 1)];
     const wartosc = (biom: number) => (nast === 'zywnosc' ? ZIEMIA[biom].pole : nast === 'rzemioslo' ? ZIEMIA[biom].skala : 1);
-    const cel = [...s.teren.swiat.osady, ...s.teren.swiat.miejsca]
+    const cel = [...s.teren.swiat.osady, ...s.teren.swiat.miejsca, ...s.ludy.podOsade()]
       .filter((p) => p.biom < BIOMOW && !s.czemuNie(this.gracz, { typ: 'osadnicy', osada: o.id, x: p.x, z: p.z }))
       .map((p) => ({ p, w: s.dojscia(o).koszt[s.teren.najblizsze(p.x, p.z)] / wartosc(p.biom) })).sort((a, b) => a.w - b.w)[0];
     if (cel) s.rozkaz(this.gracz, { typ: 'osadnicy', osada: o.id, x: cel.p.x, z: cel.p.z });
