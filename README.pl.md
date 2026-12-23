@@ -45,4 +45,4 @@ npm run balance -- 13,22 75 rozwoj:zwr/rozwoj:szr   # mapy, minuty, plany
 
 ## O autorze
 
-**Michał Bursztyn**, student informatyki technicznej na Politechnice Wrocławskiej. Gra powstaje z pomocą narzędzi AI (Claude Code).
+**Michał Bursztyn**, student informatyki technicznej na Politechnice Wrocławskiej.

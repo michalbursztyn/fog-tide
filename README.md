@@ -67,4 +67,4 @@ Peoples of the wilds and alliances, then tuning whole matches, then playing agai
 
 ## About
 
-Made by **Michał Bursztyn**, Computer Engineering student at Wrocław University of Science and Technology, with the help of AI tools (Claude Code).
+Made by **Michał Bursztyn**, Computer Engineering student at Wrocław University of Science and Technology.
