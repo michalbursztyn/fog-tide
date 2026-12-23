@@ -135,7 +135,7 @@ Multiplayer for 2–4 players: run `graj-multiplayer.bat` (or `npm run multiplay
 
 ## About
 
-Made by **Michał Bursztyn**, Computer Engineering student at Wrocław University of Science and Technology. I built it with the help of AI tools (Claude Code, Codex). My main project is [Imprezograf](https://github.com/michalbursztyn/imprezograf), a shared photo album for parties with a live show on the TV.
+Made by **Michał Bursztyn**, Computer Engineering student at Wrocław University of Science and Technology. My main project is [Imprezograf](https://github.com/michalbursztyn/imprezograf), a shared photo album for parties with a live show on the TV.
 
 This repository is a public snapshot of the last tested playable version (27 October 2026). The development history is kept in a private repository.
 

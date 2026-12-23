@@ -139,7 +139,7 @@ W multiplayerze czas biegnie dla wszystkich jednakowo: nikt nie pauzuje i nie zm
 
 ## O autorze
 
-Autor: **Michał Bursztyn**, student informatyki technicznej na Politechnice Wrocławskiej. Przy tworzeniu gry korzystam z narzędzi AI (Claude Code, Codex). Mój główny projekt to [Imprezograf](https://github.com/michalbursztyn/imprezograf), wspólny album ze zdjęciami z imprezy z pokazem na żywo na telewizorze.
+Autor: **Michał Bursztyn**, student informatyki technicznej na Politechnice Wrocławskiej. Mój główny projekt to [Imprezograf](https://github.com/michalbursztyn/imprezograf), wspólny album ze zdjęciami z imprezy z pokazem na żywo na telewizorze.
 
 To repozytorium jest publiczną kopią ostatniej sprawdzonej grywalnej wersji (27 października 2026). Historia prac jest w prywatnym repozytorium.
 
