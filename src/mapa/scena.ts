@@ -1,0 +1,122 @@
+import * as THREE from 'three';
+import { BRYLY } from './bryly';
+import { atlas } from './duszki';
+import { U, cienRzeczy, drobiny, malowanie, mgla, naEkran, obraz, rzecz, teren, trawa, woda } from './material';
+import { rozsyp } from './rozsyp';
+import { G, N, lin, type Swiat } from './swiat';
+import { hash, ramp } from './szum';
+
+const half = THREE.DataUtils.toHalfFloat, DALEKO = 620, BLISKO = 1;
+type RGB = [number, number, number];
+interface Pora { nazwa: string; kat: RGB; slonce: RGB; niebo: RGB; dol: RGB; chmury: number; swiec: number; haze: RGB; hz: number; mgSl: RGB; mgCi: RGB; mgGl: RGB; cienie: RGB; swiatla: RGB; eksp: number; nas: number }
+export const PORY: Pora[] = [
+  { nazwa: 'Pochmurno', kat: [-0.5, 0.78, 0.2], slonce: [1.05, 1.02, 0.95], niebo: [0.78, 0.88, 0.97], dol: [0.34, 0.33, 0.30], chmury: 0.75, swiec: 0.45, haze: [0.20, 0.235, 0.25], hz: 0.017, mgSl: [0.24, 0.24, 0.235], mgCi: [0.24, 0.275, 0.29], mgGl: [0.055, 0.068, 0.075], cienie: [0.95, 1.0, 1.03], swiatla: [1.02, 1.0, 0.95], eksp: 0.95, nas: 0.70 },
+  { nazwa: 'Niskie słońce', kat: [-0.80, 0.46, 0.16], slonce: [2.65, 1.86, 1.12], niebo: [0.34, 0.43, 0.54], dol: [0.21, 0.19, 0.165], chmury: 0.6, swiec: 0.5, haze: [0.135, 0.128, 0.125], hz: 0.015, mgSl: [0.34, 0.245, 0.165], mgCi: [0.105, 0.12, 0.14], mgGl: [0.028, 0.032, 0.040], cienie: [0.90, 0.98, 1.08], swiatla: [1.05, 0.99, 0.90], eksp: 0.92, nas: 0.70 },
+  { nazwa: 'Noc', kat: [0.55, 0.66, -0.12], slonce: [0.40, 0.56, 0.84], niebo: [0.115, 0.165, 0.27], dol: [0.05, 0.06, 0.09], chmury: 0.5, swiec: 1.25, haze: [0.022, 0.034, 0.055], hz: 0.017, mgSl: [0.09, 0.125, 0.18], mgCi: [0.032, 0.046, 0.072], mgGl: [0.010, 0.014, 0.024], cienie: [0.92, 1.0, 1.12], swiatla: [0.98, 1.0, 1.04], eksp: 1.25, nas: 0.76 },
+];
+const v3 = (a: RGB) => new THREE.Vector3(...a);
+
+export class Scena {
+  renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera = new THREE.OrthographicCamera(-1, 1, 1, -1, BLISKO, DALEKO);
+  cel = { x: 128, z: 128, widok: 60, obrot: -0.5, nachyl: 0.68 }; jest = { ...this.cel, y: 6 }; swiat!: Swiat; mglaCel = 0.6; mglaJest = 0.6; pora = 1; k = 3; ile = { sztuk: 0, traw: 0 };
+  private grupa = new THREE.Group(); private trawy: THREE.Mesh[] = []; private znaczniki = new THREE.Group(); private sRT!: THREE.WebGLRenderTarget; private fRT!: THREE.WebGLRenderTarget; private oRT!: THREE.WebGLRenderTarget; private cRT: THREE.WebGLRenderTarget; private gRT: THREE.WebGLRenderTarget;
+  private quad: THREE.Mesh; private qs = new THREE.Scene(); private qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private pyl!: THREE.Points; private box = { value: new THREE.Vector4(128, 128, 0, 60) }; private ph: number[] = [0, 0];
+  private F = { tDepth: { value: null as THREE.Texture | null }, uInv: { value: new THREE.Matrix4() }, uFwd: { value: new THREE.Vector3() }, uMgSl: { value: new THREE.Vector3() }, uMgCi: { value: new THREE.Vector3() }, uMgGl: { value: new THREE.Vector3() }, uMgla: { value: 0.6 } };
+  private O = { tScene: { value: null as THREE.Texture | null }, tFog: { value: null as THREE.Texture | null }, tDepth: this.F.tDepth, uInv: this.F.uInv, uPx: { value: new THREE.Vector2() }, uHaze: { value: new THREE.Vector3() }, uCienie: { value: new THREE.Vector3() }, uSwiatla: { value: new THREE.Vector3() }, uZakres: { value: DALEKO - BLISKO }, uEksp: { value: 1 }, uNas: { value: 0.9 }, uTy: { value: 6 }, uHz: { value: 0.015 } };
+  private E = { t: { value: null as THREE.Texture | null }, uE: { value: new THREE.Vector2() }, uR: { value: new THREE.Vector2() }, uO: { value: new THREE.Vector2() }, uSkala: { value: 3 } };
+  private mM = mgla(this.F); private mO = obraz(this.O); private mE = naEkran(this.E); private mat = { teren: teren(), kol: rzecz(true), stoi: rzecz(false), cien: cienRzeczy(), trawa: trawa(), woda: woda(), gleba: new THREE.MeshBasicMaterial() }; private geo = new Map<string, THREE.BufferGeometry>();
+  constructor(public canvas: HTMLCanvasElement) {
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' })); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.setClearColor(0x000000, 0);
+    U.tAtlas.value = atlas(); this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mM); this.quad.frustumCulled = false; this.qs.add(this.quad); this.scene.add(this.grupa, this.znaczniki);
+    const dt = new THREE.DepthTexture(4096, 4096); dt.type = THREE.UnsignedIntType; dt.minFilter = dt.magFilter = THREE.NearestFilter; this.cRT = new THREE.WebGLRenderTarget(4096, 4096, { depthTexture: dt, format: THREE.RedFormat }); U.tShadow.value = dt;
+    this.gRT = new THREE.WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.NearestFilter }); U.tGround.value = this.gRT.texture;
+    const n = 1500, a = new Float32Array(n * 4); for (let i = 0; i < n * 4; i++) a[i] = hash(i, 5, 5); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aR', new THREE.BufferAttribute(a, 4)); const p = new THREE.Points(g, drobiny(this.box)); p.frustumCulled = false; p.userData.bezCienia = true; this.scene.add(p); this.pyl = p;
+    this.rozmiar(); addEventListener('resize', () => this.rozmiar());
+  }
+  rozmiar(): void {
+    const d = Math.min(2, devicePixelRatio), W = Math.round(innerWidth * d), H = Math.round(innerHeight * d); this.renderer.setPixelRatio(1); this.renderer.setSize(W, H, false); this.k = Math.max(2, Math.round(H / 340)); const w = Math.ceil(W / this.k) + 2, h = Math.ceil(H / this.k) + 2;
+    for (const t of [this.sRT, this.fRT, this.oRT]) { t?.depthTexture?.dispose(); t?.dispose(); } const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } as const, dt = new THREE.DepthTexture(w, h); dt.type = THREE.UnsignedIntType;
+    this.sRT = new THREE.WebGLRenderTarget(w, h, { ...near, type: THREE.HalfFloatType, depthTexture: dt }); this.fRT = new THREE.WebGLRenderTarget(w, h, { ...near, type: THREE.HalfFloatType, depthBuffer: false }); this.oRT = new THREE.WebGLRenderTarget(w, h, { ...near, depthBuffer: false });
+    this.F.tDepth.value = dt; this.O.tScene.value = this.sRT.texture; this.O.tFog.value = this.fRT.texture; this.O.uPx.value.set(1 / w, 1 / h); this.E.t.value = this.oRT.texture; this.E.uE.value.set(W, H); this.E.uR.value.set(w, h); this.E.uSkala.value = this.k; this.ph = [w, h];
+  }
+
+  ustaw(w: Swiat): void {
+    this.swiat = w; for (const gr of [this.grupa, this.znaczniki]) { gr.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); if (m instanceof THREE.InstancedMesh) m.dispose(); }); gr.clear(); } this.trawy = [];
+    const R = rozsyp(w); this.tekstury(w, R); this.ziemia(w); this.wody(w); this.rzeczy(R); this.trawnik(R); this.oznacz(w); this.quadPass(malowanie(new THREE.Vector3(w.znaki[5].x, w.znaki[5].z, 0)), this.gRT); this.ustawPore(this.pora);
+  }
+  private tekstury(w: Swiat, R: ReturnType<typeof rozsyp>): void {
+    const S = 512, H = new Uint16Array(S * S * 2), hf = new Float32Array(S * S), M = new Uint8Array(S * S * 4), li = new Float32Array(S * S); for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const h = w.wys((x + 0.5) / 2, (z + 0.5) / 2); hf[z * S + x] = h; H[(z * S + x) * 2] = half(h); H[(z * S + x) * 2 + 1] = half(Math.max(h, w.wodaH[z * G + x])); }
+    for (const q of R.sciolka) { const r = q.r * 2; for (let z = Math.max(0, (q.z * 2 - r) | 0); z < Math.min(S, q.z * 2 + r); z++) for (let x = Math.max(0, (q.x * 2 - r) | 0); x < Math.min(S, q.x * 2 + r); x++) { const d = Math.hypot(x + 0.5 - q.x * 2, z + 0.5 - q.z * 2) / r; if (d < 1) li[z * S + x] += q.sila * (1 - d * d) * 0.85; } }
+    const B = 7, sat = new Float64Array((S + 1) * (S + 1)); for (let z = 0; z < S; z++) { let s = 0; for (let x = 0; x < S; x++) { s += hf[z * S + x]; sat[(z + 1) * (S + 1) + x + 1] = sat[z * (S + 1) + x + 1] + s; } }
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const i = z * S + x, a = Math.max(0, x - B), b = Math.min(S, x + B + 1), c = Math.max(0, z - B), d = Math.min(S, z + B + 1), sr = (sat[d * (S + 1) + b] - sat[c * (S + 1) + b] - sat[d * (S + 1) + a] + sat[c * (S + 1) + a]) / ((b - a) * (d - c)), wd = w.wodaH[z * G + x], sc = Math.min(1, li[i]); M[i * 4] = sc * 255; M[i * 4 + 1] = Math.min(1, lin(w.szlak, (x + 0.5) / 2, (z + 0.5) / 2) * 1.5) * 255; M[i * 4 + 2] = wd > -50 ? ramp(0.75, 0.05, hf[i] - wd) * 255 : 0; M[i * 4 + 3] = Math.max(0.42, 1 - Math.max(0, sr - hf[i]) * 0.2) * (1 - sc * 0.22) * 255; }
+    const gl = new Uint16Array(N * N * 4), gf = new Float32Array(N * N * 4); for (const q of R.swiatla) for (let z = Math.max(0, (q.z - q.r) | 0); z < Math.min(N, q.z + q.r); z++) for (let x = Math.max(0, (q.x - q.r) | 0); x < Math.min(N, q.x + q.r); x++) { const d = Math.hypot(x + 0.5 - q.x, z + 0.5 - q.z) / q.r; if (d < 1) { const v = (1 - d * d) ** 2, i = (z * N + x) * 4; for (let c = 0; c < 3; c++) gf[i + c] += q.kol[c] * v; gf[i + 3] = q.y / 40; } } for (let i = 0; i < gl.length; i++) gl[i] = half(gf[i]);
+    const T = (u: { value: THREE.Texture | null }, d: BufferSource, n: number, f: THREE.PixelFormat, t: THREE.TextureDataType, flt: THREE.MagnificationTextureFilter) => { u.value?.dispose(); const x = new THREE.DataTexture(d as never, n, n, f, t); x.minFilter = x.magFilter = flt; x.unpackAlignment = 1; x.needsUpdate = true; u.value = x; };
+    const bi = new Uint8Array(N * N * 4); w.biom.forEach((b, i) => (bi[i * 4] = b)); T(U.tBiom, bi, N, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.NearestFilter); T(U.tH, H, S, THREE.RGFormat, THREE.HalfFloatType, THREE.LinearFilter); T(U.tMask, M, S, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter); T(U.tGlow, gl, N, THREE.RGBAFormat, THREE.HalfFloatType, THREE.LinearFilter);
+  }
+  private ziemia(w: Swiat): void {
+    const h = w.h, H = (x: number, z: number) => h[Math.min(G - 1, Math.max(0, z)) * G + Math.min(G - 1, Math.max(0, x))], Q = 64;
+    for (let cz = 0; cz < 8; cz++) for (let cx = 0; cx < 8; cx++) {
+      const p = new Float32Array((Q + 1) ** 2 * 3), n = new Float32Array((Q + 1) ** 2 * 3), ix = new Uint16Array(Q * Q * 6); let k = 0;
+      for (let z = 0; z <= Q; z++) for (let x = 0; x <= Q; x++) { const X = cx * Q + x, Z = cz * Q + z, i = (z * (Q + 1) + x) * 3, a = H(X - 1, Z) - H(X + 1, Z), b = H(X, Z - 1) - H(X, Z + 1), l = Math.hypot(a, 2, b); p[i] = X / 2; p[i + 1] = H(X, Z); p[i + 2] = Z / 2; n[i] = a / l; n[i + 1] = 2 / l; n[i + 2] = b / l; }
+      for (let z = 0; z < Q; z++) for (let x = 0; x < Q; x++) { const a = z * (Q + 1) + x, b = a + 1, c = a + Q + 1, d = c + 1; ix.set(Math.abs(p[a * 3 + 1] - p[d * 3 + 1]) < Math.abs(p[b * 3 + 1] - p[c * 3 + 1]) ? [a, c, d, a, d, b] : [a, c, b, b, c, d], k); k += 6; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(new THREE.BufferAttribute(ix, 1)); const m = new THREE.Mesh(g, this.mat.teren); m.userData.cien = this.mat.gleba; this.grupa.add(m);
+    }
+    const sp: number[] = [], sn: number[] = [], D = -16, bok = (x: (i: number) => number, z: (i: number) => number, nx: number, nz: number, odw: boolean) => { for (let i = 0; i < G - 1; i++) { const a = [x(i) / 2, H(x(i), z(i)), z(i) / 2], b = [x(i + 1) / 2, H(x(i + 1), z(i + 1)), z(i + 1) / 2], c = [a[0], D, a[2]], d = [b[0], D, b[2]]; sp.push(...(odw ? [...a, ...b, ...c, ...b, ...d, ...c] : [...a, ...c, ...b, ...b, ...c, ...d])); for (let q = 0; q < 6; q++) sn.push(nx, 0, nz); } };
+    bok((i) => i, () => G - 1, 0, 1, false); bok((i) => i, () => 0, 0, -1, true); bok(() => G - 1, (i) => i, 1, 0, true); bok(() => 0, (i) => i, -1, 0, false); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3)); const m = new THREE.Mesh(g, this.mat.teren); m.userData.cien = this.mat.gleba; this.grupa.add(m);
+  }
+  private wody(w: Swiat): void {
+    const id = new Int32Array(G * G).fill(-1), p: number[] = [], f: number[] = [], ix: number[] = []; const v = (x: number, z: number) => { const i = z * G + x; if (id[i] < 0) { id[i] = p.length / 3; const X = x / 2, Z = z / 2; p.push(X, w.wodaH[i], Z); let a = 0, b = 0; const r = lin(w.rzeka, X, Z); if (r < 7) { let bd = 1e9, bk = 0; w.nurt.forEach((q, k) => { const d = (q.x - X) ** 2 + (q.z - Z) ** 2; if (d < bd) { bd = d; bk = k; } }); const s = w.nurt[Math.max(0, bk - 2)], e = w.nurt[Math.min(w.nurt.length - 1, bk + 2)], l = Math.hypot(e.x - s.x, e.z - s.z) || 1, sl = ramp(7, 4, r); a = ((e.x - s.x) / l) * sl; b = ((e.z - s.z) / l) * sl; } f.push(a, b); } return id[i]; };
+    for (let z = 0; z < G - 1; z++) for (let x = 0; x < G - 1; x++) { const q = [z * G + x, z * G + x + 1, (z + 1) * G + x, (z + 1) * G + x + 1]; if (q.some((i) => w.wodaH[i] < -50) || !q.some((i) => w.h[i] < w.wodaH[i] + 0.05)) continue; const a = v(x, z), b = v(x + 1, z), c = v(x, z + 1), d = v(x + 1, z + 1); ix.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aBieg', new THREE.Float32BufferAttribute(f, 2)); g.setIndex(ix); const m = new THREE.Mesh(g, this.mat.woda); m.userData.bezCienia = true; m.frustumCulled = false; this.grupa.add(m);
+  }
+  private rzeczy(R: ReturnType<typeof rozsyp>): void {
+    const K = 4, KR = N / K, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(); let n = 0;
+    for (const [id, lista] of R.sztuki) {
+      const wzory = BRYLY[id], kos = new Map<string, typeof lista>(); lista.forEach((s, i) => { const k = `${Math.floor(hash(i, 41, this.swiat.seed) * wzory.length)}|${(s.x / KR) | 0}|${(s.z / KR) | 0}`; (kos.get(k) ?? kos.set(k, []).get(k)!).push(s); }); n += lista.length;
+      for (const [k, sz] of kos) {
+        const w = Number(k.split('|')[0]), klucz = `${id}/${w}`; let g0 = this.geo.get(klucz); if (!g0) { g0 = wzory[w]().geometria(); g0.computeBoundingSphere(); g0.boundingSphere!.radius += 1.5; this.geo.set(klucz, g0); }
+        const g = new THREE.BufferGeometry(); for (const a of ['position', 'normal', 'aCol', 'aCard', 'aInfo']) g.setAttribute(a, g0.getAttribute(a)); g.boundingSphere = g0.boundingSphere; const t = new Float32Array(sz.length * 3), cap = new Float32Array(sz.length * 4), m = new THREE.InstancedMesh(g, sz[0].tint !== '#ffffff' && sz[0].tint !== '#fff' ? this.mat.kol : this.mat.stoi, sz.length);
+        sz.forEach((s, i) => { q.setFromAxisAngle(up, -s.obr); m.setMatrixAt(i, m4.compose(new THREE.Vector3(s.x, s.y, s.z), q, new THREE.Vector3(s.s, s.sy, s.s))); c.set(s.tint); t.set([c.r * s.jas, c.g * s.jas, c.b * s.jas], i * 3); c.set(s.cap); cap.set([c.r, c.g, c.b, s.ile], i * 4); });
+        g.setAttribute('aTint', new THREE.InstancedBufferAttribute(t, 3)); g.setAttribute('aCap', new THREE.InstancedBufferAttribute(cap, 4)); m.computeBoundingSphere(); m.userData.cien = this.mat.cien; this.grupa.add(m);
+      }
+    }
+    this.ile.sztuk = n;
+  }
+  private trawnik(R: ReturnType<typeof rozsyp>): void {
+    const K = 8, KR = N / K, kos: (typeof R.trawa)[] = Array.from({ length: K * K }, () => []), c = new THREE.Color(); for (const t of R.trawa) kos[((t.z / KR) | 0) * K + ((t.x / KR) | 0)].push(t); this.ile.traw = R.trawa.length;
+    kos.forEach((l, i) => { if (!l.length) return; const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = l.length; const p = new Float32Array(l.length * 3), t = new Float32Array(l.length * 3), d = new Float32Array(l.length * 4); let y = 0; l.forEach((s, k) => { p.set([s.x, s.y, s.z], k * 3); c.set(s.tint); t.set([c.r, c.g, c.b], k * 3); d.set([s.w, s.h, s.kafel, s.jas], k * 4); y += s.y / l.length; }); g.setAttribute('aPos', new THREE.InstancedBufferAttribute(p, 3)); g.setAttribute('aTint', new THREE.InstancedBufferAttribute(t, 3)); g.setAttribute('aD', new THREE.InstancedBufferAttribute(d, 4)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(((i % K) + 0.5) * KR, y, (((i / K) | 0) + 0.5) * KR), KR * 0.71 + 14); const m = new THREE.Mesh(g, this.mat.trawa); m.userData.bezCienia = true; this.trawy.push(m); this.grupa.add(m); });
+  }
+  /** Znaczniki do widoku poziomów: obręcze to miejsca pod lokacje, jasne pasy to podejścia. */
+  private oznacz(w: Swiat): void {
+    const mk = (kol: string) => new THREE.MeshBasicMaterial({ color: kol, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }), a = mk('#e8dcc0'), b = mk('#ffb347');
+    for (const p of [...w.miejsca, ...w.znaki]) { const m = new THREE.Mesh(new THREE.RingGeometry(p.r - 0.55, p.r, 40).rotateX(-Math.PI / 2), w.znaki.includes(p) ? b : a); m.position.set(p.x, w.wys(p.x, p.z) + 0.4, p.z); this.znaczniki.add(m); }
+    for (const p of w.podejscia) { const g = new THREE.BufferGeometry(), v: number[] = [], n = 8; for (let i = 0; i < n; i++) for (const [t, s] of [[i, -1], [i, 1], [i + 1, -1], [i + 1, -1], [i, 1], [i + 1, 1]]) { const l = (t / n - 0.5) * p.dl, x = p.x + p.nx * l - p.nz * s * 0.8, z = p.z + p.nz * l + p.nx * s * 0.8; v.push(x, w.wys(x, z) + 0.3, z); } g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); this.znaczniki.add(new THREE.Mesh(g, a)); }
+    this.znaczniki.traverse((o) => (o.userData.bezCienia = true));
+  }
+
+  ustawPore(i: number): void {
+    this.pora = i; const p = PORY[i], d = v3(p.kat).normalize(); U.uSunDir.value.copy(d); U.uSunCol.value.set(...p.slonce); U.uSkyCol.value.set(...p.niebo); U.uGndCol.value.set(...p.dol); U.uChmury.value = p.chmury; U.uSwiec.value = p.swiec; this.O.uHaze.value.set(...p.haze); this.O.uHz.value = p.hz; this.O.uCienie.value.set(...p.cienie); this.O.uSwiatla.value.set(...p.swiatla); this.O.uEksp.value = p.eksp; this.O.uNas.value = p.nas; this.F.uMgSl.value.set(...p.mgSl); this.F.uMgCi.value.set(...p.mgCi); this.F.uMgGl.value.set(...p.mgGl); this.cienie(d);
+  }
+  /** Cienie liczone raz na porę dnia, od razu dla całej mapy. */
+  private cienie(d: THREE.Vector3): void {
+    const c = new THREE.OrthographicCamera(), o = new THREE.Vector3(128, 8, 128), min = new THREE.Vector3(1e9, 1e9, 1e9), max = min.clone().negate(), q = new THREE.Vector3(); c.position.copy(o).addScaledVector(d, 300); c.lookAt(o); c.updateMatrixWorld(); for (const x of [0, N]) for (const y of [-4, 46]) for (const z of [0, N]) { q.set(x, y, z).applyMatrix4(c.matrixWorldInverse); min.min(q); max.max(q); }
+    c.left = min.x; c.right = max.x; c.bottom = min.y; c.top = max.y; c.near = -max.z; c.far = -min.z; c.updateProjectionMatrix(); U.uSunRight.value.setFromMatrixColumn(c.matrixWorld, 0); U.uSunUp.value.setFromMatrixColumn(c.matrixWorld, 1); U.uSunM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    const zm: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [], uk: THREE.Object3D[] = []; this.scene.traverse((x) => { const m = x as THREE.Mesh; if (x.userData.bezCienia) { if (x.visible) { uk.push(x); x.visible = false; } } else if (x.userData.cien) { zm.push([m, m.material]); m.material = x.userData.cien; } });
+    U.tShadow.value = null; this.renderer.setRenderTarget(this.cRT); this.renderer.clear(); this.renderer.render(this.scene, c); this.renderer.setRenderTarget(null); U.tShadow.value = this.cRT.depthTexture; zm.forEach(([m, a]) => (m.material = a)); uk.forEach((x) => (x.visible = true));
+  }
+  private quadPass(m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget | null): void { this.quad.material = m; this.renderer.setRenderTarget(t); this.renderer.render(this.qs, this.qc); }
+
+  /** Ile świata mieści się w jednym pikselu ekranu. */
+  get skalaEkranu(): number { return this.jest.widok / innerHeight; }
+  skocz(): void { Object.assign(this.jest, this.cel); this.jest.y = this.grunt(); this.mglaJest = this.mglaCel; }
+  private grunt(): number { const w = this.swiat, j = this.jest; let s = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) s += w.wys(j.x + a * 7, j.z + b * 7) / 9; return s; }
+  klatka(dt: number): void {
+    const j = this.jest, c = this.cel, k = 1 - Math.exp(-dt * 6.5), r = this.renderer, [w, h] = this.ph; U.uTime.value += dt; for (const q of ['x', 'z', 'widok', 'obrot', 'nachyl'] as const) { j[q] += (c[q] - j[q]) * k; if (Math.abs(c[q] - j[q]) < 1e-4) j[q] = c[q]; } j.y += (this.grunt() - j.y) * (1 - Math.exp(-dt * 2.2)); this.mglaJest += (this.mglaCel - this.mglaJest) * (1 - Math.exp(-dt * 3));
+    const cp = Math.cos(j.nachyl), fwd = new THREE.Vector3(-Math.sin(j.obrot) * cp, -Math.sin(j.nachyl), -Math.cos(j.obrot) * cp), cel = new THREE.Vector3(j.x, j.y, j.z), cam = this.camera; cam.position.copy(cel).addScaledVector(fwd, -300); cam.lookAt(cel); cam.updateMatrixWorld();
+    const rt = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), tx = j.widok / (h - 2), a = cel.dot(rt) / tx, b = cel.dot(up) / tx, ra = Math.round(a), rb = Math.round(b);
+    cam.position.addScaledVector(rt, (ra - a) * tx).addScaledVector(up, (rb - b) * tx); cam.updateMatrixWorld(); cam.left = (-w * tx) / 2; cam.right = (w * tx) / 2; cam.top = (h * tx) / 2; cam.bottom = (-h * tx) / 2; cam.updateProjectionMatrix(); this.E.uO.value.set(a - ra, b - rb);
+    U.uRight.value.copy(rt); U.uUp.value.copy(up); U.uTexel.value = tx; this.pyl.visible = tx < 0.36; this.F.uFwd.value.copy(fwd); this.F.uInv.value.copy(cam.matrixWorld).multiply(cam.projectionMatrixInverse); this.F.uMgla.value = this.mglaJest; this.O.uTy.value = j.y; this.box.value.set(j.x, j.z, 0, Math.min(150, j.widok * 1.6));
+    const blisko = tx < 0.62; for (const t of this.trawy) t.visible = blisko; this.znaczniki.visible = U.uPoz.value > 0.5; r.info.reset();
+    r.setRenderTarget(this.sRT); r.clear(); r.render(this.scene, cam); this.quadPass(this.mM, this.fRT); this.quadPass(this.mO, this.oRT); this.quadPass(this.mE, null);
+  }
+}

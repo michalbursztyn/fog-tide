@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Przypływ: mapa</title></head>
+<body><canvas id="c"></canvas><div id="laduje">Buduję mapę…</div>
+<header id="opis"><h1 id="nazwa"></h1><p id="co"></p><p id="pasuje"></p></header>
+<aside id="opcje">
+  <div class="seg" id="pory" role="group" aria-label="Pora dnia"></div>
+  <label id="mg"><span>Mgła: <b id="mglaOpis"></b></span><input id="mgla" type="range" min="-2" max="27" step="0.1" value="0.6"></label>
+  <div class="seg"><button id="cala">Cała mapa</button><button id="poziomy">Poziomy</button><button id="uklad" title="Losuje inną mapę z tych samych zasad">Inny układ</button></div>
+  <div id="legenda" hidden><span><i style="--k:#39597a"></i>dno</span><span><i style="--k:#3f7d57"></i>nizina</span><span><i style="--k:#a08a35"></i>taras</span><span><i style="--k:#a4532b"></i>płaskowyż</span><span><i style="--k:#bdb7b0"></i>turnia</span><p>Pasy to podejścia, obręcze to wolne miejsca pod lokacje.</p></div>
+</aside>
+<nav id="biomy" aria-label="Biomy"></nav>
+<p id="pomoc">Przeciągnij, aby przesunąć · kółko przybliża · prawy przycisk obraca · 1–7 biomy · H chowa napisy</p><div id="stopka"><span id="nr"></span> · <span id="fps"></span></div>
+<script type="module" src="/src/mapa/main.ts"></script></body></html>
