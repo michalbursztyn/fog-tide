@@ -21,7 +21,7 @@ export class Scena {
   cel = { x: N / 2, z: N / 2, widok: 60, obrot: -0.5, nachyl: 0.68 }; jest = { ...this.cel, y: 6 }; swiat!: Swiat; mglaCel = 0.6; mglaJest = 0.6; pora = 1; k = 3; ile = { sztuk: 0, traw: 0 };
   private grupa = new THREE.Group(); private trawy: THREE.Mesh[] = []; private znaczniki = new THREE.Group(); private sRT!: THREE.WebGLRenderTarget; private fRT!: THREE.WebGLRenderTarget; private oRT!: THREE.WebGLRenderTarget; private cRT: THREE.WebGLRenderTarget; private gRT: THREE.WebGLRenderTarget;
   private quad: THREE.Mesh; private qs = new THREE.Scene(); private qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private pyl!: THREE.Points; private box = { value: new THREE.Vector4(N / 2, N / 2, 0, 60) }; private ph: number[] = [0, 0];
-  private F = { tDepth: { value: null as THREE.Texture | null }, uInv: { value: new THREE.Matrix4() }, uFwd: { value: new THREE.Vector3() }, uMgSl: { value: new THREE.Vector3() }, uMgCi: { value: new THREE.Vector3() }, uMgGl: { value: new THREE.Vector3() }, uMgla: { value: 0.6 } };
+  private F = { tDepth: { value: null as THREE.Texture | null }, uInv: { value: new THREE.Matrix4() }, uFwd: { value: new THREE.Vector3() }, uMgSl: { value: new THREE.Vector3() }, uMgCi: { value: new THREE.Vector3() }, uMgGl: { value: new THREE.Vector3() }, uMgla: { value: 0.6 }, uOpar: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 1, -99)) } };
   private O = { tScene: { value: null as THREE.Texture | null }, tFog: { value: null as THREE.Texture | null }, tDepth: this.F.tDepth, uInv: this.F.uInv, uPx: { value: new THREE.Vector2() }, uHaze: { value: new THREE.Vector3() }, uCienie: { value: new THREE.Vector3() }, uSwiatla: { value: new THREE.Vector3() }, uZakres: { value: DALEKO - BLISKO }, uEksp: { value: 1 }, uNas: { value: 0.9 }, uTy: { value: 6 }, uHz: { value: 0.015 } };
   private E = { t: { value: null as THREE.Texture | null }, uE: { value: new THREE.Vector2() }, uR: { value: new THREE.Vector2() }, uO: { value: new THREE.Vector2() }, uSkala: { value: 3 } };
   private mM = mgla(this.F); private mO = obraz(this.O); private mE = naEkran(this.E); readonly mat = { teren: teren(), kol: rzecz(true), stoi: rzecz(false), cien: cienRzeczy(), trawa: trawa(), woda: woda(), gleba: new THREE.MeshBasicMaterial() }; private geo = new Map<string, THREE.BufferGeometry>();
@@ -37,7 +37,7 @@ export class Scena {
     this.rozmiar(); addEventListener('resize', () => this.rozmiar());
   }
   rozmiar(): void {
-    const d = Math.min(2, devicePixelRatio), W = Math.round(innerWidth * d), H = Math.round(innerHeight * d); this.renderer.setPixelRatio(1); this.renderer.setSize(W, H, false); this.k = Math.max(2, Math.round(H / 340)); const w = Math.ceil(W / this.k) + 2, h = Math.ceil(H / this.k) + 2;
+    const d = Math.min(2, devicePixelRatio), W = Math.round(innerWidth * d), H = Math.round(innerHeight * d); this.renderer.setPixelRatio(1); this.renderer.setSize(W, H, false); this.k = Math.max(2, Math.round(H / 460)); const w = Math.ceil(W / this.k) + 2, h = Math.ceil(H / this.k) + 2;
     for (const t of [this.sRT, this.fRT, this.oRT]) { t?.depthTexture?.dispose(); t?.dispose(); } const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } as const, dt = new THREE.DepthTexture(w, h); dt.type = THREE.UnsignedIntType;
     this.sRT = new THREE.WebGLRenderTarget(w, h, { ...near, type: THREE.HalfFloatType, depthTexture: dt }); this.fRT = new THREE.WebGLRenderTarget(w, h, { ...near, type: THREE.HalfFloatType, depthBuffer: false }); this.oRT = new THREE.WebGLRenderTarget(w, h, { ...near, depthBuffer: false });
     this.F.tDepth.value = dt; this.O.tScene.value = this.sRT.texture; this.O.tFog.value = this.fRT.texture; this.O.uPx.value.set(1 / w, 1 / h); this.E.t.value = this.oRT.texture; this.E.uE.value.set(W, H); this.E.uR.value.set(w, h); this.E.uSkala.value = this.k; this.ph = [w, h];
@@ -143,6 +143,9 @@ export class Scena {
     this.renderer.setRenderTarget(this.cRT); this.renderer.clear(); this.renderer.render(this.scene, c); this.renderer.setRenderTarget(null); c.clearViewOffset(); U.tShadow.value = this.cRT.depthTexture; zm.forEach(([m, a]) => (m.material = a)); uk.forEach((x) => (x.visible = true));
   }
   private quadPass(m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget | null): void { this.quad.material = m; this.renderer.setRenderTarget(t); this.renderer.render(this.qs, this.qc); }
+
+  /** Miejsca, w których mgła podnosi się sama: środek, promień i wysokość nad ziemią. Najwyżej cztery naraz. */
+  opary(l: { x: number; z: number; r: number; h: number }[]): void { this.F.uOpar.value.forEach((v, i) => { const q = l[i]; if (q) v.set(q.x, q.z, q.r, this.swiat.wys(q.x, q.z) + q.h); else v.set(0, 0, 1, -99); }); }
 
   /** Ile świata mieści się w jednym pikselu ekranu. */
   get skalaEkranu(): number { return this.jest.widok / innerHeight; }

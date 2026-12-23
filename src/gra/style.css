@@ -29,13 +29,25 @@ button:disabled{cursor:default;color:var(--dim)}
 #dalej{max-width:410px;padding:9px 14px;background:var(--night);border-radius:6px;border-left:3px solid var(--mark)}
 #dalej:empty{display:none}
 
+#skarby .moc{color:var(--mark)}
+#alarmy{display:grid;gap:4px;max-width:410px}#alarmy:empty{display:none}
+#alarmy p{padding:8px 14px;background:var(--night);border-radius:6px;border-left:3px solid var(--zle)}
+#alarmy p b{color:var(--zle)}#alarmy .dobrze{border-color:var(--ok)}#alarmy .dobrze b{color:var(--ok)}
+
 #podpisy{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 #podpisy span{position:absolute;left:0;top:0;padding:2px 9px 3px;background:var(--night);border-bottom:3px solid var(--k);border-radius:4px;font-size:13px;white-space:nowrap}
-#dalej button{color:var(--mark);padding:0 4px;text-decoration:underline;text-underline-offset:3px}
+#dalej button,#alarmy button{color:var(--mark);padding:0 4px;text-decoration:underline;text-underline-offset:3px}
 #znaki{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 #znaki button{position:absolute;left:0;top:0;width:25px;height:25px;padding:3px;border-radius:50%;background:rgba(17,18,17,.8);border:1.5px solid rgba(233,226,208,.4);pointer-events:auto}
 #znaki button:hover{border-color:var(--mark);background:#0d0f0f}
 #znaki .trzyma{border:2.5px solid var(--k);padding:2px}#znaki .ida{border-style:dashed;border-color:var(--mark)}
+#znaki .wielkie{border-color:var(--mark)}#znaki .wielkie svg{stroke:#f0cf8e}
+#znaki .legowisko{border-color:rgba(224,132,102,.75)}#znaki .legowisko svg{stroke:#f0b9a4}
+#znaki .bitwa{background:#7d2a1c;border-color:#f0b9a4;animation:bije 1s ease-in-out infinite alternate}#znaki .bitwa svg{stroke:#fff}
+#znaki .boss{width:33px;height:33px;background:#3a1712;border-color:var(--zle)}
+#znaki .trzyma{border-color:var(--k)}
+@keyframes bije{to{box-shadow:0 0 0 4px rgba(224,132,102,.35)}}
+@media (prefers-reduced-motion:reduce){#znaki .bitwa{animation:none}}
 #znaki svg{display:block;width:100%;fill:none;stroke:#e9e2d0;stroke-width:1.15;stroke-linejoin:round;stroke-linecap:round}
 .wybor{display:flex;flex-wrap:wrap;gap:4px}
 .wybor button{padding:5px 10px;border-radius:4px;background:rgba(233,226,208,.08);color:var(--dim)}
@@ -44,6 +56,14 @@ button:disabled{cursor:default;color:var(--dim)}
 .licznik span{flex:1}.licznik b{min-width:26px;text-align:center;color:var(--ink);font-variant-numeric:tabular-nums}
 .licznik button{width:30px;height:30px;border-radius:4px;background:rgba(233,226,208,.08);color:var(--ink);font-size:18px;line-height:1}
 .licznik button:disabled{color:rgba(233,226,208,.25)}
+.wojsko .licznik{margin-top:6px}.wojsko .licznik:first-child{margin-top:10px}.wojsko .licznik b{min-width:62px}.wojsko .wybor{margin-top:6px}
+.wybor small{margin-left:5px;color:var(--mark)}
+#panel .prognoza{margin-top:10px;padding:7px 11px;border-radius:5px;background:rgba(169,201,122,.11);color:var(--dim)}
+#panel .prognoza.minus{background:rgba(224,132,102,.12)}#panel .prognoza.plus b{color:var(--ok)}#panel .prognoza.minus b{color:var(--zle)}
+#panel h3.minus{color:var(--zle)}
+.akcja.jednostka{position:relative;padding:7px 12px 7px 44px;margin-top:4px}
+.jednostka>b{position:absolute;left:12px;top:7px;min-width:20px;font:600 21px/1.1 Corm,serif;font-variant-numeric:lining-nums;color:#f1e6cc}
+.jednostka em{float:right;font-style:normal;color:var(--dim);font-variant-numeric:tabular-nums}.jednostka i{font-style:normal;color:var(--mark)}
 #gora{position:fixed;right:16px;top:16px;display:grid;gap:6px;width:292px}
 .seg{display:flex;padding:3px;background:var(--night);border-radius:6px}
 .seg button{flex:1;padding:6px 7px;border-radius:4px;color:var(--dim);white-space:nowrap}
@@ -65,11 +85,13 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 #panel .x:hover{color:var(--ink)}
 .akcja{display:block;width:100%;margin-top:8px;padding:9px 12px;text-align:left;border-radius:5px;background:rgba(233,226,208,.08)}
 .akcja:hover:not(:disabled){background:rgba(217,162,76,.2)}
+.akcja.jednostka{margin-top:4px}
 .akcja small{display:block;color:var(--dim);font-weight:600;font-size:13px;line-height:1.35;margin-top:2px}
 .akcja .czemu{color:var(--zle)}
 .pasek{height:6px;margin-top:9px;background:rgba(233,226,208,.13);border-radius:3px;overflow:hidden}
 .pasek i{display:block;height:100%;background:var(--mark)}
 
+#budowa:empty{display:none}
 #budowa{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);display:flex;gap:3px;padding:4px;background:var(--night);border-radius:7px;max-width:calc(100vw - 24px);overflow-x:auto;scrollbar-width:none}
 #budowa button{position:relative;min-width:92px;padding:8px 26px 7px 11px;border-radius:4px;text-align:left;line-height:1.25;white-space:nowrap}
 #budowa button:hover{background:rgba(233,226,208,.08)}
@@ -94,3 +116,9 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
   #osady{display:none}#panel{left:8px;right:8px;top:auto;bottom:128px;width:auto;max-height:46vh}
 }
 #panel p.minus{color:var(--zle)}
+
+#ekran{position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:rgba(9,10,10,.55);padding:16px;overflow:auto}
+#ekran>div{width:min(430px,100%);padding:24px 26px 22px;background:rgba(17,18,17,.97);border-radius:8px}
+#ekran h2{font:600 42px/1 Corm,serif;color:#f1e6cc}#ekran p{margin-top:8px;color:var(--dim)}#ekran h3{font-size:14px;margin:18px 0 2px}
+#ekran dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin-top:16px;font-variant-numeric:tabular-nums}#ekran dt{color:var(--dim)}#ekran dd{margin:0}
+#ekran .on small{color:inherit}#ekran .dol{display:flex;gap:8px;margin-top:10px}#ekran .dol .akcja{text-align:center}#ekran .glowna{background:var(--mark);color:#1a1409}#ekran .glowna:hover{background:#e8b566}

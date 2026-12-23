@@ -389,21 +389,20 @@ function klab(): Budowla {
 // ───────── Ludzie i wozy ─────────
 /** Trochę więksi niż w rzeczywistości, żeby było ich widać z daleka. */
 function czlowiek(fach: Fach): Budowla {
-  const b = new Budowla(1), ubior: Record<Fach, V> = { wolny: hex('#6d5a45'), rolnik: hex('#8b7a4a'), drwal: hex('#4d5a3a'), kamieniarz: hex('#66625c'), rzemieslnik: hex('#6b4030'), osadnik: hex('#7a6248'), wojownik: KOL.zelazo };
-  const c = ubior[fach], woj = fach === 'wojownik';
+  const b = new Budowla(1), ubior: Record<Fach, V> = { wolny: hex('#6d5a45'), rolnik: hex('#8b7a4a'), drwal: hex('#4d5a3a'), kamieniarz: hex('#66625c'), rzemieslnik: hex('#6b4030'), osadnik: hex('#7a6248') };
+  const c = ubior[fach];
   b.cienPod(0, 0, 0.5); for (const z of [-0.14, 0.14]) b.blok(0, 0, z, 0.2, 0.55, 0.2, KOL.belka);
-  b.blok(0, 0.5, 0, 0.42, 0.72, 0.6, woj ? GRACZ : c, { zwez: 0.8, tryb: woj ? 1 : 0 }); for (const z of [-0.34, 0.34]) b.blok(0.05, 0.6, z, 0.17, 0.55, 0.16, razy(c, 0.85));
+  b.blok(0, 0.5, 0, 0.42, 0.72, 0.6, c, { zwez: 0.8 }); for (const z of [-0.34, 0.34]) b.blok(0.05, 0.6, z, 0.17, 0.55, 0.16, razy(c, 0.85));
   b.blok(0, 1.22, 0, 0.36, 0.36, 0.36, KOL.skora);
   if (fach === 'rolnik') b.daszek(0, 1.5, 0, 0.42, 0.25, KOL.slomka, 6, 0).drag([0.25, 0.2, 0.42], [0.25, 1.7, 0.42], 0.045, KOL.jasna);
   else if (fach === 'drwal') b.blok(0, 1.52, 0, 0.36, 0.14, 0.38, hex('#6a3226')).drag([0.2, 0.7, 0.42], [-0.25, 1.6, 0.42], 0.045, KOL.jasna).blok(-0.25, 1.5, 0.42, 0.28, 0.2, 0.08, KOL.zelazo);
   else if (fach === 'kamieniarz') b.blok(0, 1.52, 0, 0.38, 0.12, 0.38, KOL.plotno).drag([0.2, 0.7, 0.42], [-0.2, 1.6, 0.42], 0.045, KOL.jasna).drag([-0.45, 1.5, 0.42], [0.05, 1.7, 0.42], 0.05, KOL.zelazo);
-  else if (woj) b.daszek(0, 1.5, 0, 0.3, 0.32, KOL.zelazo, 6, 0).drag([0.22, 0.1, 0.45], [0.22, 2.3, 0.45], 0.045, KOL.jasna).blok(0.22, 2.25, 0.45, 0.08, 0.3, 0.12, hex('#8f959a')).blok(0.26, 0.6, -0.4, 0.12, 0.6, 0.5, GRACZ, { tryb: 1 });
   else if (fach === 'osadnik') b.blok(-0.36, 0.65, 0, 0.35, 0.65, 0.5, KOL.plotno).blok(0, 1.5, 0, 0.4, 0.14, 0.4, c);
   else b.blok(0, 1.52, 0, 0.38, 0.12, 0.38, razy(c, fach === 'rzemieslnik' ? 1.2 : 0.7));
   return b;
 }
-export type Fach = 'wolny' | 'rolnik' | 'drwal' | 'kamieniarz' | 'rzemieslnik' | 'osadnik' | 'wojownik';
-export const FACHY: Fach[] = ['wolny', 'rolnik', 'drwal', 'kamieniarz', 'rzemieslnik', 'osadnik', 'wojownik'];
+export type Fach = 'wolny' | 'rolnik' | 'drwal' | 'kamieniarz' | 'rzemieslnik' | 'osadnik';
+export const FACHY: Fach[] = ['wolny', 'rolnik', 'drwal', 'kamieniarz', 'rzemieslnik', 'osadnik'];
 function woz(): Budowla {
   const b = new Budowla(141); b.cienPod(-1, 0, 1.4).cienPod(1.6, 0, 1).blok(-1, 0.5, 0, 2.4, 0.18, 1.3, KOL.deska); for (const z of [-0.65, 0.65]) b.blok(-1, 0.68, z, 2.4, 0.4, 0.1, KOL.jasna).kolo(-1.7, 0.45, z * 1.15, 0.48).kolo(-0.3, 0.45, z * 1.15, 0.48);
   b.skrzynia(-1.5, 0, 0.8, 0.2, 0.68).blok(-0.6, 0.68, 0.1, 0.7, 0.6, 0.7, GRACZ, { tryb: 1, zwez: 0.75 });
@@ -420,6 +419,7 @@ export const modelDworu = (k: Kierunek | null, poziom: number) => (poziom && k ?
 export function modelBudynku(r: Rodzaj, poziom: number, id: number, wapno = false): string {
   if (r === 'chata') return `chata${poziom}/${id % 3}${wapno ? 'w' : ''}`;
   if (r === 'pole') return `pole/${id % 3}`;
+  if (r === 'wieza') return `wieza${poziom === 2 ? 2 : 1}`;
   return r === 'drwal' || r === 'kamieniolom' ? `${r}${poziom}` : r;
 }
 export const MODELE: Record<string, () => Bryla> = {

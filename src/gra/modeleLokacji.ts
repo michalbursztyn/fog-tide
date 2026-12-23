@@ -3,7 +3,7 @@ import { Bryla, hex, type V } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { hash } from '../mapa/szum';
 import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, razy } from './modele';
-import type { Skarb, TypLokacji } from './zasady';
+import { LOKACJE, type Skarb, type TypLokacji } from './zasady';
 
 const K = {
   glina: hex('#6b4a34'), popiol: hex('#5f5b56'), wapno: hex('#c3bcaa'), skala: hex('#565550'), ruda: hex('#6a4335'), mech: hex('#4b5230'), darn: hex('#4d5130'),
@@ -217,6 +217,8 @@ const maszt = (): Budowla => new Budowla(421).flaga(0, -0.2, 0, 4.6, 1.9, 1.3) a
 export function modelLokacji(typ: TypLokacji, gotowa: boolean): string {
   if (typ === 'sarny') return '';
   if (typ === 'tury' || typ === 'tabun') return gotowa ? 'zagroda' : '';
+  if (typ === 'boss') return '';
+  if (LOKACJE[typ].moc) return `posterunek${gotowa ? 1 : 0}`;
   return `l_${typ}${gotowa ? 1 : 0}`;
 }
 export const ZWIERZETA = ['sarna', 'tur', 'kon'] as const;

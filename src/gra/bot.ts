@@ -1,9 +1,11 @@
 // Bot gra tymi samymi rozkazami co człowiek i nie widzi niczego więcej. Prowadzi rywala, a w testach pilnuje balansu.
 import { BIOMOW, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
+import { Dowodca } from './dowodca';
 import { opis, type Lokacja } from './lokacje';
 import { DZIEDZINIEC, type Osada, type Stan } from './stan';
-import { BUDYNKI, KIERUNKI, NAJMNIEJ_LUDZI, POZIOMY_OSADY, ZIEMIA, ZOSTAJE, type Kierunek, type Rodzaj } from './zasady';
+import { ile } from './walka';
+import { BUDYNKI, KIERUNKI, NAJMNIEJ_LUDZI, POZIOMY_OSADY, WIEZ, ZIEMIA, ZOSTAJE, type Kierunek, type Rodzaj } from './zasady';
 
 export interface Plan {
   /** Kierunek kolejnych osad; ostatni powtarza się dla dalszych. */
@@ -12,16 +14,26 @@ export interface Plan {
   styl: 'rozwoj' | 'spam' | 'jedna';
   /** Czy wysyła ludzi do lokacji; `false` służy tylko do porównań. */
   teren?: boolean;
+  /** Od której minuty wolno mu napadać na osady i lokacje rywala. */
+  atakOd?: number;
 }
+
+/** Poziomy rywala: ile zbiera w porównaniu z człowiekiem i od której minuty napada. Reszta zasad jest zawsze ta sama. */
+export const RYWALE = [
+  { nazwa: 'Spokojny', opis: 'Zbiera o 25% mniej niż Ty i napada późno', zbiera: 0.75, atakOd: 16 },
+  { nazwa: 'Zwykły', opis: 'Ma dokładnie te same zasady co Ty', zbiera: 1, atakOd: 9 },
+  { nazwa: 'Zawzięty', opis: 'Zbiera o 25% więcej niż Ty i napada, gdy tylko może', zbiera: 1.25, atakOd: 6 },
+];
 
 export class Bot {
   private ostatnio = -1;
   /** Kiedy ostatnio szukał miejsca na schody w danej osadzie. */
   private readonly szukal = new Map<number, number>();
-  constructor(private readonly gracz: number, private readonly plan: Plan, private readonly co = 1) {}
+  private readonly dowodca: Dowodca;
+  constructor(private readonly gracz: number, private readonly plan: Plan) { this.dowodca = new Dowodca(gracz, (plan.atakOd ?? 9) * 60); }
 
   krok(s: Stan): void {
-    if (s.czas - this.ostatnio < this.co) return;
+    if (s.czas - this.ostatnio < 1 || s.wygral !== null || !s.osadyGracza(this.gracz).length) return;
     this.ostatnio = s.czas;
     const osady = s.osadyGracza(this.gracz), g = s.gracze[this.gracz];
     // Na przemian: skarb, potem następna osada, żeby jedno nie głodziło drugiego
@@ -41,8 +53,8 @@ export class Bot {
     if (glodno && s.czas % 15 < 1) { const b = kopie.find((q) => !q.wstrzymany); if (b) s.rozkaz(this.gracz, { typ: 'wstrzymaj', budynek: b.id }); }
     else if (stoi && g.material < 120) s.rozkaz(this.gracz, { typ: 'wstrzymaj', budynek: stoi.id });
     if (wyprawy && !najpierw) odloz += this.wTeren(s, osady, g.material - odloz);
+    odloz += this.dowodca.krok(s, osady, g.material - odloz);
     for (const o of osady) this.buduj(s, o, g.material - odloz);
-    for (const o of osady) if (o.kierunek === 'wojna' && o.wojownicy + s.kraina.poza(o.id).wojownicy < s.miejscWojownikow(o) && o.wolni > 2 && g.bilans.zywnosc > 2) s.rozkaz(this.gracz, { typ: 'szkol', osada: o.id });
   }
 
   /** Wyprawy do lokacji. Zwraca materiały, które trzeba odłożyć na następną odbudowę. */
@@ -53,7 +65,7 @@ export class Bot {
     const skad = (l: Lokacja, ile: number, warunek: (o: Osada) => boolean = () => true) => osady
       .filter((o) => o.wolni >= ile && o.ludzie - ile >= NAJMNIEJ_LUDZI && warunek(o))
       .map((o) => ({ o, k: s.dojscia(o).koszt[s.teren.najblizsze(l.x, l.z)] })).sort((a, b) => a.k - b.k)[0];
-    const wojownicy = (o: Osada, ile: number) => { if (o.wojownicy < ile && !o.szkoli.ile) s.rozkaz(g, { typ: 'szkol', osada: o.id }); };
+    const wojownicy = (o: Osada, ilu: number) => { if (ile(o.wojsko) < ilu && !o.szkoli.kolejka.length) s.rozkaz(g, { typ: 'szkol', osada: o.id, jednostka: 'wojownik' }); };
     if (wDrodze.length < osady.length + 1) {
       const cel = kraina.lokacje.filter((l) => opis(l).rodzaj === 'znalezisko' && !l.pusta && !kraina.idzie(g, l.id) && !kraina.pilnowane(g, l))
         .map((l) => ({ l, z: skad(l, opis(l).ludzie) })).filter((c) => c.z && c.z.k < 260).sort((a, b) => a.z.k - b.z.k)[0];
@@ -66,24 +78,18 @@ export class Bot {
     if (!osady.some((o) => o.poziom && this.specjalny(s, o))) return 0;
     // Skarby po kolei od najbliższego; każdego wystarczy jedno źródło
     const trzyma = (l: Lokacja) => l.zaloga?.gracz === g, chce = kraina.lokacje
-      .filter((l) => { const { skarb } = opis(l); return skarb && !trzyma(l) && !kraina.lokacje.some((q) => opis(q).skarb === skarb && trzyma(q)) && !kraina.idzie(g, l.id); })
+      .filter((l) => { const { skarb } = opis(l); return skarb && !trzyma(l) && !l.zaloga && !kraina.lokacje.some((q) => opis(q).skarb === skarb && trzyma(q)) && !kraina.idzie(g, l.id); })
       .map((l) => ({ l, z: skad(l, opis(l).ludzie + 1, (o) => opis(l).rodzaj !== 'stado' || l.budowa !== null || o.kierunek === 'zywnosc') }))
       .filter((c) => c.z && c.z.k < 330).sort((a, b) => a.z.k - b.z.k);
     for (const { l, z } of chce) {
       const p = kraina.potrzeba(z.o, l, 'zajmij');
-      if (l.zaloga && p.wojownicy > z.o.wojownicy - (z.o.kierunek === 'wojna' ? 0 : 1) && z.o.kierunek !== 'wojna') continue;
-      if (p.wojownicy > Math.max(3, s.miejscWojownikow(z.o))) continue;
+      if (p.min > Math.max(3, s.miejscWojownikow(z.o))) continue;
       if (wolno < p.material) return p.material;
-      if (s.rozkaz(g, { typ: 'zajmij', osada: z.o.id, lokacja: l.id, wojownicy: 0 })) wojownicy(z.o, p.wojownicy);
+      if (s.rozkaz(g, { typ: 'zajmij', osada: z.o.id, lokacja: l.id, wojsko: {} })) wojownicy(z.o, p.min);
       return 0;
     }
     const wieza = kraina.lokacje.find((l) => l.typ === 'straznica' && !l.zaloga && !kraina.idzie(g, l.id)), o = wieza && osady.filter((q) => q.poziom).map((q) => ({ q, k: s.dojscia(q).koszt[s.teren.najblizsze(wieza.x, wieza.z)] })).sort((a, b) => a.k - b.k)[0];
-    if (wieza && o && o.k < 200 && wolno > 220 && s.rozkaz(g, { typ: 'zajmij', osada: o.q.id, lokacja: wieza.id, wojownicy: 0 })) wojownicy(o.q, 2);
-    // Nadmiar wojowników idzie pilnować tego, co już jest zajęte
-    for (const q of osady) if (q.kierunek === 'wojna' && q.wojownicy > 5) {
-      const slaba = kraina.lokacje.filter((l) => trzyma(l) && l.zaloga!.wojownicy < 3 && !kraina.idzie(g, l.id)).sort((a, b) => a.zaloga!.wojownicy - b.zaloga!.wojownicy || a.id - b.id)[0];
-      if (slaba) s.rozkaz(g, { typ: 'zajmij', osada: q.id, lokacja: slaba.id, wojownicy: 2 });
-    }
+    if (wieza && o && o.k < 200 && wolno > 220 && s.rozkaz(g, { typ: 'zajmij', osada: o.q.id, lokacja: wieza.id, wojsko: {} })) wojownicy(o.q, 2);
     return 0;
   }
 
@@ -106,13 +112,16 @@ export class Bot {
     if (o.kierunek && !this.specjalny(s, o)) kolej.push(KIERUNKI[o.kierunek].budynek);
     // Miejsce rośnie do progu ulepszenia, a dopiero potem dalej
     if (ciasno && (!nast || o.ulepsza || s.miejsc(o) < nast.ludzie + 2 || this.plan.styl === 'spam')) kolej.push('chata');
-    if (o.kierunek === 'wojna' && o.poziom && !glod && s.miejscWojownikow(o) <= o.wojownicy + 1 && s.gotowe(o.id, 'koszary').length < o.poziom) kolej.push('koszary');
+    if (o.kierunek === 'wojna' && o.poziom && !glod && s.miejscWojownikow(o) <= s.wojskaOsady(o) + 1 && moje.filter((b) => b.rodzaj === 'koszary').length < o.poziom + (g.material > 500 ? 1 : 0)) kolej.push('koszary');
+    // Pierwsza wieża po kilku minutach, kolejne, gdy jest z czego
+    const wiez = moje.filter((b) => b.rodzaj === 'wieza').length;
+    if (o.poziom && rece >= 1 && wiez < WIEZ[o.poziom] && s.czas > 360 && (wiez < 1 || (g.material > 350 && s.czas > 720))) kolej.push('wieza');
     if (!glod && rece >= 3 && (o.poziom || o.ulepsza)) kolej.push(...(rece >= 5 ? (['kamieniolom', 'drwal', 'pole'] as const) : (['drwal', 'pole'] as const)));
     if (rece >= 1 && this.schody(s, o, wolno)) return;
     for (const rodzaj of kolej) {
       // Na jedzenie i pierwsze domy bot wydaje także to, co odłożył
       const pilne = (rodzaj === 'pole' && glod && g.zywnosc < 60) || (!o.poziom && (rodzaj === 'chata' || zMaterialow < 1)), mam = pilne ? g.material : wolno;
-      const p = this.miejsce(s, o, rodzaj);
+      const p = this.szukaj(s, o, rodzaj);
       if (p && mam < s.kosztBudynku(o, rodzaj)) return;
       if (p && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj, x: p.x, z: p.z, obrot: Math.atan2(o.z - p.z, o.x - p.x) })) return;
     }
@@ -140,6 +149,15 @@ export class Bot {
     return !!best && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj: 'schody', x: best.x, z: best.z, obrot: 0 });
   }
 
+  /** Pamięta wynik szukania: znalezione miejsce, dopóki jest wolne, a brak miejsca przez kilkanaście sekund. */
+  private readonly znalezione = new Map<string, { p: Punkt | null; do: number }>();
+  private szukaj(s: Stan, o: Osada, rodzaj: Rodzaj): Punkt | null {
+    const klucz = `${o.id}${rodzaj}${o.poziom}`, bylo = this.znalezione.get(klucz);
+    if (bylo && s.czas < bylo.do && (!bylo.p || !s.czemuNieTu(o, rodzaj, bylo.p.x, bylo.p.z))) return bylo.p;
+    const p = this.miejsce(s, o, rodzaj);
+    this.znalezione.set(klucz, { p, do: s.czas + (p ? 6 : 14) });
+    return p;
+  }
   /** Najlepsze miejsce w zasięgu osady: najpierw wydajność, potem bliskość środka. */
   private miejsce(s: Stan, o: Osada, rodzaj: Rodzaj): Punkt | null {
     const R = POZIOMY_OSADY[o.poziom].teren, op = BUDYNKI[rodzaj], od = DZIEDZINIEC + op.r;
@@ -148,7 +166,7 @@ export class Bot {
       const a = i * 2.39996 + o.id, d = od + 0.5 + (R - od - 0.6) * Math.sqrt((i + hash(i, o.id, 5)) / 90), x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
       if (s.czemuNieTu(o, rodzaj, x, z)) continue;
       const blisko = d / R;
-      const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z).ile - Math.abs(blisko - 0.65) * 0.3
+      const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'wieza' ? (s.wyzej(o, x, z) > 0 ? 1 : 0) - Math.abs(blisko - 0.75) : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z).ile - Math.abs(blisko - 0.65) * 0.3
         : op.kierunek ? s.budynkiOsady(o.id).filter((b) => (rodzaj === 'mlyn' ? b.rodzaj === 'pole' : b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom') && Math.hypot(b.x - x, b.z - z) < (op.zasieg ?? 0)).length + (rodzaj === 'mlyn' && s.wyzej(o, x, z) > 0 ? 1.5 : 0) - blisko * 0.3
           : s.ocena(o, rodzaj, x, z).ile - blisko * 0.05;
       if (w > naj) { naj = w; best = { x, z }; }
