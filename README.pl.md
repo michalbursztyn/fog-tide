@@ -1,0 +1,48 @@
+<h1 align="center">Przypływ Mgły 3D</h1>
+
+<p align="center">
+  Strategia czasu rzeczywistego w przeglądarce: zasiedlasz dziką krainę, budujesz miasta na jej urwiskach i tarasach, budzisz to, co śpi we mgle, i masz zostać ostatni na mapie.
+</p>
+
+<p align="center"><a href="README.md">English version</a></p>
+
+![Oblężenie: niebieska armia przebiła palisadę](docs/screenshots/siege.jpg)
+
+> **Gra w trakcie tworzenia.** Ta gałąź to nowa wersja [Przypływu Mgły](https://github.com/michalbursztyn/fog-tide/tree/main), napisana od zera w 3D. Wersja 2D z multiplayerem przez internet zostaje na `main`. Gra działa w przeglądarce na komputerze, z myszą.
+
+## O grze
+
+- **Jedna zasada zwycięstwa:** wygrywa ostatni gracz, który ma osadę. Partie rozgrywane przez boty trwają około 40 minut.
+- **Miasta dopasowane do terenu.** Mapa ma osiem biomów na pięciu poziomach. Osada może zająć kilka tarasów połączonych schodami. Pola dają więcej poniżej głównego budynku, a wieże biją mocniej powyżej niego.
+- **Cztery kierunki:** Żywność, Rzemiosło, Wojna i Szlaki. Każdy zmienia główny budynek i to, co osada potrafi. Osad może być dowolnie dużo, ale każda następna kosztuje więcej i spowalnia rozwój wszystkich.
+- **Miejsca, dla których warto wyjść z domu:** ruiny do odbudowy, siedem skarbów zmieniających gospodarkę, stada do oswojenia i po jednym wielkim miejscu w każdym dzikim biomie.
+- **Walka, która coś daje.** Bestie pilnują legowisk i zostawiają łup. Łucznicy wymagają wieży, zbrojni żelaza, konni koni, a łowcy pokonanego legowiska.
+- **Z mgły wychodzą bossy.** Budzi je ten, kto pierwszy zajmie wielkie miejsce. Boss zbiera siły i rusza na osadę, a po pokonaniu zostawia trofeum na całą partię.
+- **Bez ukrytych szans.** Przed każdą walką gra pokazuje wynik, policzony tym samym kodem, który potem rozegra bitwę.
+
+| | |
+| --- | --- |
+| ![Boss zbiera siły we mgle](docs/screenshots/boss.jpg) | ![Osada za murem](docs/screenshots/town.jpg) |
+
+## Jak to jest zrobione
+
+- **Symulacja nic nie wie o grafice.** Działa w stałych krokach po 0,25 s, bez losowości i bez DOM. Te same rozkazy dają zawsze tę samą partię.
+- **Jedno wejście.** Gracz, rywal i skrypty balansu wysyłają te same rozkazy. `czemuNie(rozkaz)` zwraca powód odmowy, a gra pokazuje dokładnie to zdanie.
+- **Wszystkie liczby w jednym pliku,** `src/gra/zasady.ts`, więc opis na ekranie nie rozjedzie się z obliczeniami.
+- **Balans jest mierzony.** `scripts/` rozgrywa całe partie botów bez grafiki, z obu stron każdej mapy.
+- **Wszystko powstaje w kodzie,** bez plików graficznych, a gotowa gra to jeden plik HTML, który działa też bez internetu.
+
+## Uruchomienie
+
+Potrzebny jest Node.js 24 lub nowszy.
+
+```bash
+npm ci
+npm run dev        # http://localhost:5199
+npm run build      # jeden plik: dist/index.html
+npm run balance -- 13,22 75 rozwoj:zwr/rozwoj:szr   # mapy, minuty, plany
+```
+
+## O autorze
+
+**Michał Bursztyn**, student informatyki technicznej na Politechnice Wrocławskiej. Gra powstaje z pomocą narzędzi AI (Claude Code).
