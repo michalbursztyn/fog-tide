@@ -132,3 +132,18 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 .przychylnosc u{position:absolute;top:-3px;width:2px;height:15px;background:var(--mark)}
 #panel .szczebel{margin-top:8px;padding-left:10px;border-left:3px solid var(--line)}#panel .szczebel b{color:var(--dim)}
 #panel .szczebel.jest{border-color:var(--ok)}#panel .szczebel.jest b{color:var(--ok)}
+#ekran>div.koniec{width:min(660px,100%)}
+#ekran .koniec dl{grid-template-columns:1fr auto 1fr auto;gap:4px 22px}
+#ekran .maly{font-size:13px;margin-top:2px}
+.wykres{position:relative;margin-top:8px;outline-offset:4px}.wykres svg{display:block;width:100%;overflow:visible}
+.wykres text{fill:var(--dim);font:600 11.5px Nun,sans-serif;font-variant-numeric:tabular-nums}.wykres .kto{fill:var(--ink);font-size:13px}
+.wykres .osie line{stroke:rgba(233,226,208,.12)}.wykres polyline{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.wykres circle{stroke:#111211;stroke-width:2}.wykres .wlos{stroke:rgba(233,226,208,.5)}
+.dymekwykresu{position:absolute;top:4px;padding:7px 11px;background:#1b1d1b;border:1px solid var(--line);border-radius:5px;pointer-events:none;font-size:13px;max-width:230px}
+.dymekwykresu time{color:var(--dim)}#ekran .dymekwykresu p{margin:2px 0 0}.dymekwykresu p b{color:var(--ink)}.dymekwykresu i{display:inline-block;width:12px;height:2px;margin-right:6px;vertical-align:middle}#ekran .dymekwykresu .wtedy{color:var(--ink)}
+.wpisy{list-style:none;padding:0;margin-top:8px;max-height:112px;overflow:auto;scrollbar-width:thin;scrollbar-color:#555 transparent;font-size:13px;color:var(--dim)}
+.wpisy time{display:inline-block;width:44px;font-variant-numeric:tabular-nums}.wpisy i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
+#ekran details{margin-top:8px;color:var(--dim);font-size:13px}#ekran summary{cursor:pointer}#ekran table{margin-top:4px;font-variant-numeric:tabular-nums}#ekran td,#ekran th{padding:1px 22px 1px 0;text-align:left}
+.akcja .tu{color:var(--ok)}
+#ekran .koniec .rywale{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media (max-width:620px){#ekran .koniec .rywale{grid-template-columns:1fr;gap:0}#ekran .koniec dl{grid-template-columns:1fr auto}}

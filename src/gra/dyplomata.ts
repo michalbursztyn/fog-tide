@@ -25,7 +25,7 @@ export class Dyplomata {
     else if (lubia >= UMOWA && op.wymiana[0] <= zapas * 0.4 && (op.daje === 'zywnosc' ? zywnosc < 120 : wolno < 60)) sprawa = 'wymiana';
     // Na sojusz warto przez chwilę oszczędzać, ale dopiero wtedy, gdy osada już sama się utrzyma
     if (!sprawa) { const cena = s.ludy.dar(g, l).material ?? 0; return cena && cena <= 130 && lubia < SOJUSZ && s.czas > 300 && osady.some((o) => o.poziom && o.wolni >= POSLOW) ? cena + 40 : 0; }
-    const dal = (o: Osada) => s.dojscia(o).koszt[s.teren.najblizsze(l.miejsce.x, l.miejsce.z)] * (sprawa === 'dar' && o.kierunek === 'szlaki' ? 0.5 : 1);
+    const dal = (o: Osada) => s.daleko(o, l.miejsce.x, l.miejsce.z) * (sprawa === 'dar' && o.kierunek === 'szlaki' ? 0.5 : 1);
     for (const o of osady.filter((q) => q.wolni >= POSLOW).sort((a, b) => dal(a) - dal(b))) if (!s.rozkaz(g, { typ: 'posel', osada: o.id, lokacja: l.miejsce.id, sprawa })) return 0;
     return 0;
   }

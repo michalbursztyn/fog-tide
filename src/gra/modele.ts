@@ -2,7 +2,7 @@
 import { Bryla, hex, type V } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { dice, hash } from '../mapa/szum';
-import type { Kierunek, Rodzaj } from './zasady';
+import type { Kierunek, Odnoga, Rodzaj } from './zasady';
 
 export const razy = (c: V, k: number): V => [c[0] * k, c[1] * k, c[2] * k];
 export const KOL = {
@@ -413,8 +413,8 @@ function woz(): Budowla {
   return b;
 }
 
-/** Nazwa modelu głównego budynku; obóz nie ma jeszcze kierunku. */
-export const modelDworu = (k: Kierunek | null, poziom: number) => (poziom && k ? `${k}${poziom}` : 'oboz');
+/** Nazwa modelu głównego budynku: obóz nie ma jeszcze kierunku, a każdy gród ma model swojej odnogi. */
+export const modelDworu = (k: Kierunek | null, poziom: number, odnoga: Odnoga | null = null, padlMur = false) => (odnoga ? (odnoga === 'twierdza' && padlMur ? 'twierdzaRuina' : odnoga) : poziom && k ? `${k}${poziom}` : 'oboz');
 /** Nazwa modelu zwykłego budynku: chaty, drwale i kamieniołomy zmieniają się z poziomem osady, a wapno bieli chaty. */
 export function modelBudynku(r: Rodzaj, poziom: number, id: number, wapno = false): string {
   if (r === 'chata') return `chata${poziom}/${id % 3}${wapno ? 'w' : ''}`;

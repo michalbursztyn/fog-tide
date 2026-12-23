@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "balance": "tsx scripts/partie.ts"
+    "balance": "tsx scripts/partie.ts",
+    "balance:all": "tsx scripts/balans.ts"
   },
   "dependencies": {
     "@types/three": "^0.188.0",

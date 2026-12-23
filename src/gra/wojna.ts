@@ -5,7 +5,7 @@ import { LUD, opisLudu } from './ludy';
 import type { Osada, Stan } from './stan';
 import { ile, kto, przewidz, rodzaje, runda, strona, type Prognoza, type Starcie, type Strona, type Wojsko } from './walka';
 import {
-  BOSS, BOSSY, BUDYNKI, DWOR, KRATER_ATAK, NAPRAWA, OBRONA_STRAZNICY, OBRONA_ZA_POZIOM, PRADAB_ZYCIE, TIK, WIEZA_BIJE, WIEZA_WYZEJ, type Boss, type Ktokolwiek, type Lup,
+  BOSS, BOSSY, BUDYNKI, DWOR, GHUL_Z, KRATER_ATAK, NAPRAWA, OBRONA_STRAZNICY, OBRONA_ZA_POZIOM, PRADAB_ZYCIE, TIK, WIEZA_BIJE, WIEZA_WYZEJ, type Boss, type Ktokolwiek, type Lup,
 } from './zasady';
 
 export interface Bitwa {
@@ -16,9 +16,12 @@ export interface Bitwa {
 export interface ZdarzenieWojny {
   typ: 'wojna'; co: 'idzie' | 'walka' | 'mur' | 'wynik' | 'zburzona' | 'budzi' | 'rusza' | 'padl' | 'spladrowal' | 'podkopany';
   /** Kto to zrobił i komu; `MGLA` to bestie albo boss, `LUD` to mieszkańcy, którzy nie są niczyi. */
-  kto: number; na: number; miejsce: number; oddzial?: number;
+  kto: number; na: number; miejsce: number; oddzial?: number; /** Runął drugi mur twierdzy, a nie pierwszy. */ drugi?: boolean;
   wygrana?: boolean; polegli?: [Wojsko, Wojsko]; lup?: Lup; boss?: Boss; nazwa?: string; gdzie?: Punkt;
 }
+
+/** Kto po śmierci może wstać jako ghul. */
+const czlowiek = (k: Ktokolwiek): boolean => ['wojownik', 'lucznik', 'zbrojny', 'konny', 'lowca', 'mlotnik', 'mglarz'].includes(k);
 
 export class Wojna {
   bitwy: Bitwa[] = [];
@@ -53,11 +56,11 @@ export class Wojna {
     let out: Starcie;
     if (o) {
       const pomoc = s.kraina.oddzialy.filter((q) => q.miejsce === miejsce && q.cel === 'wesprzyj' && q.faza === 'czeka');
-      out = { atak, obrona: this.strona(o.gracz, [o.wojsko, ...pomoc.map((q) => q.wojsko)]), mur: o.murZycie, dwor: o.dwor, strzaly: this.strzaly(o), czas: 0 };
+      out = { atak, obrona: this.strona(o.gracz, [o.wojsko, ...pomoc.map((q) => q.wojsko)]), mur: o.murZycie, drugiMur: o.drugiMur, dwor: o.dwor, strzaly: this.strzaly(o), czas: 0 };
     } else if (l) {
       const lud = l.zaloga ? undefined : s.ludy.lud(l.id);
       const obrona = l.zaloga ? this.strona(l.zaloga.gracz, [l.zaloga.wojsko], this.premiaMiejsca(l)) : lud ? strona([l.bestie]) : this.strona(MGLA, [l.bestie], l.moc);
-      out = { atak, obrona, mur: lud?.mur ?? 0, dwor: lud?.dwor ?? 0, strzaly: lud ? opisLudu(lud).strzaly : 0, czas: 0 };
+      out = { atak, obrona, mur: lud?.mur ?? 0, drugiMur: 0, dwor: lud?.dwor ?? 0, strzaly: lud ? opisLudu(lud).strzaly : 0, czas: 0 };
     } else return null;
     if (b && b.kto === g) { out.czas = b.czas; [out.atak.rany, out.obrona.rany] = b.rany; }
     return out;
@@ -90,10 +93,12 @@ export class Wojna {
         if (b.murStal && !st.mur) { b.murStal = false; s.wersja++; s.zdarzenia.push({ typ: 'wojna', co: 'mur', kto: b.kto, na: LUD, miejsce: b.miejsce }); }
       }
       if (o) {
-        o.murZycie = st.mur; o.dwor = st.dwor;
+        const drugiStal = o.drugiMur > 0;
+        o.murZycie = st.mur; o.drugiMur = st.drugiMur; o.dwor = st.dwor;
         if (b.murStal && !st.mur) { b.murStal = false; s.wersja++; s.zdarzenia.push({ typ: 'wojna', co: 'mur', kto: b.kto, na: b.na, miejsce: o.id }); }
+        if (drugiStal && !st.drugiMur) { s.wersja++; s.zdarzenia.push({ typ: 'wojna', co: 'mur', drugi: true, kto: b.kto, na: b.na, miejsce: o.id }); }
         // Boss nie burzy osady: gdy nie ma już kto jej bronić, bierze swoje i odchodzi
-        if (b.kto === MGLA && ile(st.atak.grupy[0]) && !st.mur && !st.obrona.grupy.some(ile)) { this.spladruj(o); this.koniec(b, true); continue; }
+        if (b.kto === MGLA && ile(st.atak.grupy[0]) && !st.mur && !st.drugiMur && !st.obrona.grupy.some(ile)) { this.spladruj(o); this.koniec(b, true); continue; }
       }
       const kto_ = kto(st);
       if (kto_) this.koniec(b, kto_ === 'atak');
@@ -101,6 +106,7 @@ export class Wojna {
     for (const o of s.osady) if (!this.bitwa(o.id)) {
       o.murZycie = Math.min(s.zycieMuru(o), o.murZycie + (o.mur ? NAPRAWA * TIK : 0));
       o.dwor = Math.min(DWOR.zycie[o.poziom], o.dwor + NAPRAWA * TIK);
+      o.drugiMur = Math.min(s.zycieDrugiegoMuru(o), o.drugiMur + NAPRAWA * TIK);
     }
     for (const l of s.kraina.lokacje) if (l.zbiera && !l.pusta && !this.bitwa(l.id) && (l.zbiera = Math.max(0, l.zbiera - TIK)) === 0) this.wyrusza(l);
   }
@@ -115,6 +121,7 @@ export class Wojna {
     this.wracaja(b.na, b.polegli[1], o?.id ?? l?.zaloga?.osada);
     const boss = rodzaje(b.polegli[b.kto === MGLA ? 0 : 1]).find((k): k is Boss => (BOSSY as Ktokolwiek[]).includes(k));
     if (boss) this.padl(boss, b.kto === MGLA ? b.na : b.kto, b.miejsce, nasi[0]);
+    this.wstaja(b, wygrana, nasi, o, l);
     if (!wygrana) { for (const q of nasi) kraina.zawroc(q); return; }
     if (o) {
       if (b.kto === MGLA) for (const q of nasi) kraina.usun(q);
@@ -129,6 +136,13 @@ export class Wojna {
     if (l.typ !== 'boss') s.ludy.czyn(b.kto, 'legowisko', l.id);
     if (nasi[0]) nasi[0].lup = { ...l.lup };
     for (const q of nasi) kraina.zawroc(q);
+  }
+  /** Zwycięzca, który ma ghule, dostaje następne: co trzeci poległy wróg wstaje i idzie z nimi. Bestii i machin to nie dotyczy. */
+  private wstaja(b: Bitwa, wygrana: boolean, nasi: Oddzial[], o?: Osada, l?: Lokacja): void {
+    const grupy = wygrana ? nasi.map((q) => q.wojsko) : [o?.wojsko ?? l?.zaloga?.wojsko ?? {}], zGhulem = grupy.find((w) => w.ghulOswojony);
+    if (!zGhulem) return;
+    const ludzi = rodzaje(b.polegli[wygrana ? 1 : 0]).filter(czlowiek).reduce((n, k) => n + b.polegli[wygrana ? 1 : 0][k]!, 0);
+    zGhulem.ghulOswojony! += Math.min(zGhulem.ghulOswojony!, Math.floor(ludzi / GHUL_Z));
   }
   private wracaja(g: number, polegli: Wojsko, osada?: number): void {
     if (g < 0 || !this.s.kraina.ma(g, 'wierzba')) return;

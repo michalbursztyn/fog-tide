@@ -7,22 +7,24 @@ import { N, NAZWY, UKLADY_GRY, stworz, type Punkt, type Swiat } from '../mapa/sw
 import { hash } from '../mapa/szum';
 import { Bot, RYWALE, type Plan } from './bot';
 import { ruszaj, zaplanuj, type Napasc } from './dowodca';
-import { MGLA, opis, type Lokacja, type ZdarzenieTerenu } from './lokacje';
+import { MGLA, opis, oswoi, type Oddzial, type Lokacja, type ZdarzenieTerenu } from './lokacje';
+import { Kronika } from './kronika';
 import { opisLudu, type Pomoc, type Sprawa, type ZdarzenieLudu } from './ludy';
 import { modelDworu } from './modele';
+import './modeleOdnog';
 import { BARWA_LUDU } from './modeleLudow';
 import { akcja, liczba, mala, minuty, odmiana, opisLupu, osob, pasekPracy, proc, sklad, wrogow, zolnierzy } from './napisy';
 import { cele, idacy, panelLokacji, skad } from './panelLokacji';
 import { oCoProsza, panelLudu, pomocLudow, posel, skadPosel } from './panelLudu';
 import { NIC, atak, obrona, pomoc, skadAtak, szkolenie, umocnienia, wybrane as wybraneWojsko, zabrani, zagrozenie, type Wybor } from './panelWojny';
-import { PROMIEN_DWORU, Stan, type Budynek, type Osada } from './stan';
+import { PROMIEN_DWORU, Stan, obrotBudynku, type Budynek, type Osada, type Zdarzenie } from './stan';
 import { Teren, dlugosc, naDrodze } from './teren';
 import { dodaj, ile, przewidz, rodzaje, type Wojsko } from './walka';
 import { BARWY, Widok } from './widok';
 import type { ZdarzenieWojny } from './wojna';
 import {
-  BUDYNKI, DRZEW_NA_DRWALA, JEDNOSTKI, KIERUNKI, KIERUNKOW, MOCE, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, RODZAJE,
-  SKARBOW, SKARBY, SZLAKOW, TIK, TROFEA, WIELKIE, WIEZA_BIJE, WIEZA_WYZEJ, WIEZ, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZOSTAJE, type Jednostka, type Kierunek, type Rodzaj,
+  BUDYNKI, DRZEW_NA_DRWALA, JEDNOSTKI, KIERUNKI, KIERUNKOW, KOMPANIA, KURS, MOCE, ODNOG, ODNOGI, WYKOP, odnogi, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, RODZAJE,
+  SKARBOW, SKARBY, SZLAKOW, TIK, TROFEA, WIELKIE, WIEZA_BIJE, WIEZA_WYZEJ, WIEZ, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZOSTAJE, type Jednostka, type Kierunek, type Odnoga, type Rodzaj,
 } from './zasady';
 
 const JA = 0;
@@ -43,7 +45,7 @@ let wyslij: Wybor = NIC;
 let napasc: Napasc | null = null;
 let trudnosc = 1;
 const ZERO = { zburzone: 0, stracone: 0, bossy: 0, polegli: 0, pokonani: 0 };
-let wynik = { ...ZERO };
+let wynik = { ...ZERO }, kronika = new Kronika();
 let obrot = 0, mysz = { x: 0, y: 0, nad: false };
 
 function nowaGra(nr: number): void {
@@ -58,7 +60,7 @@ function nowaGra(nr: number): void {
   stan.gracze[1].zbiera = RYWALE[trudnosc].zbiera;
   widok = new Widok(scena, stan);
   if (!predkosc) predkosc = przedPauza;
-  tryb = null; wybrane = null; reszta = 0; wyslij = NIC; napasc = null; wynik = { ...ZERO }; radaDo = 0;
+  tryb = null; wybrane = null; reszta = 0; wyslij = NIC; napasc = null; wynik = { ...ZERO }; kronika = new Kronika(); radaDo = 0;
   $('#ekran').hidden = true;
   const p = swiat.starty[JA];
   Object.assign(scena.cel, { x: p.x, z: p.z, widok: 62, obrot: -0.5, nachyl: 0.7 });
@@ -102,10 +104,14 @@ const zaIle = (q: { dlugosc: number; przeszla: number; gracz: number }) => (q.dl
 /** Wszystko, co teraz grozi graczowi, i jego własne bitwy. Zostaje na ekranie, dopóki trwa. */
 function alarmy(): void {
   const { kraina, wojna } = stan, out: string[] = [], pokazO = (id: number) => (stan.osady.some((o) => o.id === id) ? `<button data-o="${id}">Pokaż</button>` : `<button data-l="${id}">Pokaż</button>`);
+  if (stan.poddaje !== null && stan.poddaje !== JA) out.push('<p class="dobrze"><b>Rywal prosi o pokój.</b> Nie ma już sił, żeby wygrać. <button data-pokoj="1">Przyjmij i wygraj</button> <button data-pokoj="0">Walcz dalej</button></p>');
+  const stoja = kraina.oddzialy.filter((q) => q.gracz === JA && q.faza === 'oboz');
+  if (stoja.length) out.push(oboz(stoja));
   for (const b of wojna.bitwy) if (b.kto === JA || b.na === JA) {
     const st = wojna.starcie(b.miejsce), p = st && przewidz(st), dobrze = !!p && p.wygrana === (b.kto === JA);
     out.push(`<p class="${dobrze ? 'dobrze' : ''}"><b>${wojna.nazwa(b.miejsce)}: bitwa.</b> ${dobrze ? 'Wygrywasz.' : b.kto === JA ? 'Przegrywasz, możesz się wycofać.' : 'Przegrywasz, przyślij pomoc.'} ${pokazO(b.miejsce)}</p>`);
   }
+  if (kraina.oddzialy.some((q) => q.gracz !== JA && q.faza === 'oboz')) out.push('<p><b>Wojsko rywala stoi na zgliszczach.</b> Za chwilę wróci do siebie albo ruszy na kolejną osadę.</p>');
   for (const q of kraina.oddzialy) {
     if (q.gracz === JA || q.faza !== 'tam' || !ile(q.wojsko)) continue;
     const o = stan.osady.find((p) => p.id === q.miejsce), l = kraina.lokacja(q.miejsce), [k] = rodzaje(q.wojsko);
@@ -116,9 +122,17 @@ function alarmy(): void {
   wpisz($('#alarmy'), out.slice(0, 4).join(''));
 }
 
+/** Zwycięskie wojsko czeka na zgliszczach: dokąd może iść dalej i z jakim skutkiem. */
+function oboz(stoja: Oddzial[]): string {
+  const wojsko: Wojsko = {}, p = naDrodze(stoja[0].droga, stoja[0].dlugosc);
+  for (const q of stoja) dodaj(wojsko, q.wojsko);
+  const cele = stan.osady.filter((o) => o.gracz !== JA).map((o) => ({ o, k: stan.daleko(o, p.x, p.z), w: stan.wojna.prognoza(JA, wojsko, o.id) })).filter((q) => Number.isFinite(q.k)).sort((a, b) => Number(!!b.w?.wygrana) - Number(!!a.w?.wygrana) || a.k - b.k).slice(0, 2);
+  return `<p class="dobrze"><b>${zolnierzy(ile(wojsko))} na zgliszczach.</b> Wrócą za ${minuty(stoja[0].praca)}, chyba że pójdą dalej: ${cele.map(({ o, w }) => `<button data-dalej="${o.id}">${o.nazwa}</button> (${w?.wygrana ? `wygrasz, stracisz ${w.straty[0]}` : 'przegrasz'})`).join(', ')}. <button data-dalej="0">Wracajcie</button></p>`;
+}
+
 /** Najbliższa lokacja, która spełnia warunek i do której da się teraz kogoś wysłać. */
 function wPoblizu(warunek: (l: Lokacja) => boolean): Lokacja | undefined {
-  const o = stan.osadyGracza(JA)[0], dal = (l: Lokacja) => stan.dojscia(o).koszt[stan.teren.najblizsze(l.x, l.z)];
+  const o = stan.osadyGracza(JA)[0], dal = (l: Lokacja) => stan.daleko(o, l.x, l.z);
   return stan.kraina.lokacje.filter((l) => warunek(l) && !stan.kraina.idzie(JA, l.id) && !stan.kraina.pilnowane(JA, l)).sort((a, b) => dal(a) - dal(b))[0];
 }
 const pokaz = (l: Lokacja) => ` <button data-l="${l.id}">Pokaż</button>`;
@@ -142,6 +156,10 @@ function rada(): string {
   if (!o.poziom && !o.ulepsza && stan.mieszkancy(o) >= p1.ludzie) return 'Kliknij główny budynek i wybierz kierunek osady. Każdy daje co innego i inaczej wygląda.';
   if (ciasno) return `${ciasno.nazwa}: brakuje miejsca dla nowych ludzi. Postaw chatę.`;
   if (!o.poziom) return o.ulepsza ? 'Wolni ludzie rozbudowują główny budynek.' : `Rozrastaj się: do rozbudowy obozu potrzeba ${p1.ludzie} mieszkańców i ${p1.koszt} materiałów.`;
+  const doGrodu = os.find((q) => q.poziom === 1 && !q.ulepsza && odnogi(q.kierunek!).some((d) => !stan.czemuNie(JA, { typ: 'ulepsz', osada: q.id, odnoga: d })));
+  if (doGrodu) return `${doGrodu.nazwa} może zostać grodem. Wybierz, kim będzie: każda odnoga daje coś, czego nie ma żadna inna. <button data-o="${doGrodu.id}">Pokaż</button>`;
+  const bezPrzystani = os.find((q) => q.odnoga === 'rybacy' && !b.some((c) => c.osada === q.id && c.rodzaj === 'przystan'));
+  if (bezPrzystani) return `${bezPrzystani.nazwa}: postaw nad wodą przystań. Dwie osoby wyżywią z niej więcej ludzi niż trzy z pola.`;
   const lud = radaLudu(o);
   if (lud) return lud;
   const bez = os.find((q) => q.kierunek && !stan.budynkiOsady(q.id).some((c) => c.rodzaj === KIERUNKI[q.kierunek!].budynek));
@@ -175,7 +193,7 @@ function radaWojenna(os: Osada[]): string {
   if (!moje) return `${z.nazwa}: wyszkol pierwszych żołnierzy. Bez nich nie obronisz osady ani nie zajmiesz strażnicy.`;
   const walczy = stan.kraina.oddzialy.some((q) => q.gracz === JA && ile(q.wojsko));
   if (n > 2 && !walczy) {
-    const dal = (l: Lokacja) => stan.dojscia(z).koszt[stan.teren.najblizsze(l.x, l.z)];
+    const dal = (l: Lokacja) => stan.daleko(z, l.x, l.z);
     const jama = stan.kraina.lokacje.filter((l) => opis(l).rodzaj === 'legowisko' && !l.pusta && l.typ !== 'boss' && Number.isFinite(dal(l))).map((l) => ({ l, p: stan.wojna.prognoza(JA, z.wojsko, l.id) })).filter((q) => q.p?.wygrana && q.p.straty[0] <= n * 0.4).sort((a, b) => dal(a.l) - dal(b.l))[0];
     if (jama) return `${z.nazwa} ma dość wojska, żeby zdobyć: ${opis(jama.l).nazwa}. Łup: ${opisLupu(jama.l.lup)}.${stan.gracze[JA].pokonal ? '' : ' Potem możesz szkolić łowców bestii.'}${pokaz(jama.l)}`;
   }
@@ -197,41 +215,75 @@ function radaWojenna(os: Osada[]): string {
 // ───────── Pasek budowy ─────────
 /** Budynek zawsze należy do najbliższej własnej osady, więc nie trzeba jej wcześniej wybierać. */
 function osadaDla(p: Punkt): Osada { return stan.osadyGracza(JA).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]; }
-const KOLEJ: Rodzaj[] = ['chata', 'pole', 'drwal', 'kamieniolom', 'schody', 'wieza', 'mlyn', 'warsztat', 'koszary', 'targ'];
+const KOLEJ: Rodzaj[] = ['chata', 'pole', 'drwal', 'kamieniolom', 'schody', 'wieza', 'mlyn', 'warsztat', 'koszary', 'targ', 'przystan'];
+const KLAWISZ = (r: Rodzaj): string => '1234567890P'[KOLEJ.indexOf(r)];
 if (KOLEJ.length !== RODZAJE.length) throw new Error('Pasek budowy nie zna wszystkich budynków');
 function pasek(): void {
   if (!stan.osadyGracza(JA).length) { wpisz($('#budowa'), ''); return; }
-  const o = osadaDla(scena.cel), g = stan.gracze[JA], kierunki = new Set(stan.osadyGracza(JA).map((q) => q.kierunek));
-  wpisz($('#budowa'), KOLEJ.filter((r) => !BUDYNKI[r].kierunek || kierunki.has(BUDYNKI[r].kierunek!)).map((r) => {
-    const op = BUDYNKI[r], k = stan.kosztBudynku(o, r), zly = op.kierunek && o.kierunek !== op.kierunek ? 'inny kierunek' : r === 'wieza' && !WIEZ[o.poziom] ? 'od poziomu Osada' : '', nie = zly || g.material < k;
-    return `<button data-r="${r}" class="${tryb?.typ === 'buduj' && tryb.rodzaj === r ? 'on' : ''} ${nie ? 'nie' : ''} ${op.kierunek ? 'inny' : ''}">${op.nazwa}<kbd>${(KOLEJ.indexOf(r) + 1) % 10}</kbd><small>${zly || `${k} mat.${op.ludzie ? `, ${stan.rak(JA, r)} os.` : ''}`}</small></button>`;
+  const o = osadaDla(scena.cel), g = stan.gracze[JA], kierunki = new Set(stan.osadyGracza(JA).map((q) => q.kierunek)), odn = new Set(stan.osadyGracza(JA).map((q) => q.odnoga));
+  wpisz($('#budowa'), KOLEJ.filter((r) => (!BUDYNKI[r].kierunek || kierunki.has(BUDYNKI[r].kierunek!)) && (!BUDYNKI[r].odnoga || odn.has(BUDYNKI[r].odnoga!))).map((r) => {
+    const op = BUDYNKI[r], k = stan.kosztBudynku(o, r), zly = op.kierunek && o.kierunek !== op.kierunek ? 'inny kierunek' : op.odnoga && o.odnoga !== op.odnoga ? `gród: ${ODNOGI[op.odnoga].nazwa}` : r === 'wieza' && !WIEZ[o.poziom] ? 'od poziomu Osada' : '', nie = zly || g.material < k;
+    return `<button data-r="${r}" class="${tryb?.typ === 'buduj' && tryb.rodzaj === r ? 'on' : ''} ${nie ? 'nie' : ''} ${op.kierunek || op.odnoga ? 'inny' : ''}">${op.nazwa}<kbd>${KLAWISZ(r)}</kbd><small>${zly || `${k} mat.${op.ludzie ? `, ${stan.rak(JA, r)} os.` : ''}`}</small></button>`;
   }).join(''));
 }
 function opisBudynku(r: Rodzaj): string {
   const op = BUDYNKI[r], ile = Stan.zMinuty(r);
-  return `<b>${op.nazwa}</b><p>${op.opis}${ile ? ` Pełna praca: ${ile} na minutę.` : ''}${op.ludzie ? ` Do pracy: ${osob(stan.rak(JA, r))}.` : ''}${op.kierunek ? ` Tylko w osadzie o kierunku ${KIERUNKI[op.kierunek].nazwa}.` : ''}</p>`;
+  return `<b>${op.nazwa}</b><p>${op.opis}${ile ? ` Pełna praca: ${ile} na minutę.` : ''}${op.ludzie ? ` Do pracy: ${osob(stan.rak(JA, r))}.` : ''}${op.kierunek ? ` Tylko w osadzie o kierunku ${KIERUNKI[op.kierunek].nazwa}.` : ''}${op.odnoga ? ` Tylko w grodzie z odnogą ${ODNOGI[op.odnoga].nazwa}.` : ''}</p>`;
 }
 
 // ───────── Panel osady i budynku ─────────
+/** Nazwa głównego budynku: najpierw kierunku, a w grodzie jego odnogi. */
+const nazwaDworu = (o: Osada): string => (o.odnoga ? ODNOGI[o.odnoga].dwor : o.kierunek ? KIERUNKI[o.kierunek].dwor : POZIOMY_OSADY[o.poziom].nazwa);
+/** Co odnoga da akurat w tym miejscu, żeby wybór nie był zgadywaniem. */
+function tuOdnoga(o: Osada, q: Odnoga): string {
+  if (q === 'rybacy') { const n = stan.miejscNadWoda(o); return n ? `Tutaj zmieści się ${odmiana(n, 'przystań', 'przystanie', 'przystani')}.` : ''; }
+  if (q === 'hodowcy') return `Tutaj tur kosztuje ${stan.kosztJednostki(o, 'turBojowy').zywnosc} żywności.`;
+  if (q === 'kopacze') return `Tutaj znajdują coś co ${stan.coIleWykop(o)} s.`;
+  if (q === 'ciesle') return `Tutaj katapulta kosztuje ${stan.kosztJednostki(o, 'katapulta').material} materiałów.`;
+  if (q === 'pogromcy') { const j = oswoi(o.biom); return `Tutaj oswoją ${JEDNOSTKI[j].nazwa[1].replace('oswojone ', '')}, każdy za ${stan.kosztJednostki(o, j).zywnosc} żywności.`; }
+  if (q === 'twierdza') return `Tutaj drugi mur wytrzyma ${stan.zycieDrugiegoMuru({ ...o, odnoga: 'twierdza' })}.`;
+  if (q === 'kupcy') return `Teraz za ${KURS.bierze} dają ${stan.kurs(JA)}.`;
+  const n = stan.osadyGracza(JA).length - 1 + stan.kraina.lokacje.filter((l) => l.zaloga?.gracz === JA && l.budowa === 0).length;
+  return n ? `Teraz mają ${odmiana(n, 'wyjście', 'wyjścia', 'wyjść')} z mgły poza tą osadą.` : 'Teraz nie masz jeszcze żadnego miejsca, z którego mogliby wyjść.';
+}
+/** Przyciski, które ma tylko gród z daną odnogą. */
+function odnogaGrodu(o: Osada): string {
+  const q = o.odnoga!;
+  let h = `<h3>${ODNOGI[q].nazwa}</h3>`;
+  if (q === 'kopacze') {
+    h += `<div class="wybor">${(['zapasy', 'bron'] as const).map((c) => `<button data-a="kop" data-co="${c}" class="${o.kopie === c ? 'on' : ''}">${c === 'zapasy' ? 'Szukają materiałów' : 'Szukają broni'}</button>`).join('')}</div>${pasekPracy(1 - o.znajdzie / stan.coIleWykop(o))}`;
+    return `${h}<p>${o.kopie === 'zapasy' ? `Za ${Math.ceil(o.znajdzie)} s znajdą ${WYKOP.material} materiałów.` : `Za ${Math.ceil(o.znajdzie)} s ${WYKOP.zbroi} mieszkańców zostanie zbrojnymi. Gdy brakuje na to ludzi albo miejsca dla wojska, przyniosą materiały.`}</p>`;
+  }
+  if (q === 'kupcy') {
+    const r = (po: 'zywnosc' | 'material' | 'kompania') => stan.czemuNie(JA, { typ: 'handluj', osada: o.id, po }), n = stan.kurs(JA);
+    h += `<p>Twoje osady leżą w ${odmiana(stan.krain(JA), 'krainie', 'krainach', 'krainach')}. Każda następna kraina poprawia kurs o ${KURS.zaKraine}.</p>`;
+    h += akcja('handluj', `Kup ${n} żywności`, `Za ${KURS.bierze} materiałów.`, r('zywnosc'), 'data-co="zywnosc"') + akcja('handluj', `Kup ${n} materiałów`, `Za ${KURS.bierze} żywności.`, r('material'), 'data-co="material"');
+    return h + akcja('handluj', 'Najmij kompanię', `${sklad(KOMPANIA.wojsko)}, od razu gotowi do walki. Koszt: ${KOMPANIA.material} materiałów i ${KOMPANIA.zywnosc} żywności.`, r('kompania'), 'data-co="kompania"');
+  }
+  return `${h}<p>${ODNOGI[q].daje}.</p>`;
+}
 function panelOsady(o: Osada): string {
   const p = POZIOMY_OSADY[o.poziom], nast = POZIOMY_OSADY[o.poziom + 1], k = o.kierunek ? KIERUNKI[o.kierunek] : null, moja = o.gracz === JA;
-  const tytul = k ? k.dwor[o.poziom - 1] : p.nazwa;
-  let h = `<button class="x" data-a="zamknij" aria-label="Zamknij">×</button><h2>${o.nazwa}</h2><p>${tytul}, poziom ${o.poziom + 1} z 3${k ? `, kierunek ${k.nazwa}` : ''}. ${NAZWY[o.biom]}.${moja ? '' : ' Osada rywala.'}</p>`;
+  let h = `<button class="x" data-a="zamknij" aria-label="Zamknij">×</button><h2>${o.nazwa}</h2><p>${nazwaDworu(o)}, poziom ${o.poziom + 1} z 3${k ? `, kierunek ${k.nazwa}` : ''}. ${NAZWY[o.biom]}.${moja ? '' : ' Osada rywala.'}</p>`;
   if (!moja) return h + atak(stan, JA, o, wyslij, napasc?.cel === o.id ? napasc : undefined) + pomocLudow(stan, JA, o);
   h += zagrozenie(stan, o, wyslij) + pomocLudow(stan, JA, o);
   const poza = stan.kraina.poza(o.id), przybedzie = stan.mieszkancy(o) >= stan.miejsc(o) ? 'brak miejsca' : `za ${Math.ceil(o.przybedzie)} s`;
-  // Przy wyborze kierunku liczby idą w jedną linię, żeby wszystkie cztery kierunki były widoczne naraz
-  if (nast && !o.kierunek && !o.ulepsza) h += `<p>Mieszkańcy: <b>${stan.mieszkancy(o)} z ${stan.miejsc(o)}</b>, bez pracy <b>${o.wolni}</b>, następny: <b>${przybedzie}</b>.</p>`;
+  // Przy wyborze kierunku liczby idą w jedną linię, żeby wszystkie możliwości były widoczne naraz
+  if (nast && !o.ulepsza && (!o.kierunek || stan.mieszkancy(o) >= nast.ludzie)) h += `<p>Mieszkańcy: <b>${stan.mieszkancy(o)} z ${stan.miejsc(o)}</b>, bez pracy <b>${o.wolni}</b>, następny: <b>${przybedzie}</b>.</p>`;
   else h += `<dl><dt>Mieszkańcy</dt><dd>${stan.mieszkancy(o)} z ${stan.miejsc(o)}</dd><dt>Bez pracy</dt><dd>${o.wolni}</dd>${poza.ludzie + poza.wojownicy ? `<dt>Poza osadą</dt><dd>${[poza.ludzie && osob(poza.ludzie), poza.wojownicy && zolnierzy(poza.wojownicy)].filter(Boolean).join(', ')}</dd>` : ''}<dt>Następny przybędzie</dt><dd>${przybedzie}</dd>${o.poziom ? obrona(stan, o) : ''}</dl>`;
   if (k) h += `<p><b>${k.daje[o.poziom - 1]}.</b> ${k.stale}</p>`;
+  if (o.odnoga) h += odnogaGrodu(o);
   if (o.ulepsza) {
-    h += `<h3>Rozbudowa: ${KIERUNKI[o.ulepsza.kierunek].dwor[o.poziom]}</h3>${pasekPracy(1 - o.ulepsza.praca / o.ulepsza.razem)}<p>Budują wolni mieszkańcy. Im więcej ich jest, tym szybciej.</p>`;
+    h += `<h3>Rozbudowa: ${o.ulepsza.odnoga ? ODNOGI[o.ulepsza.odnoga].dwor : KIERUNKI[o.ulepsza.kierunek].dwor}</h3>${pasekPracy(1 - o.ulepsza.praca / o.ulepsza.razem)}<p>Budują wolni mieszkańcy. Im więcej ich jest, tym szybciej.</p>`;
   } else if (nast && !o.kierunek) {
     const zle = stan.czemuNie(JA, { typ: 'ulepsz', osada: o.id, kierunek: 'zywnosc' });
     h += `<h3>Wybierz kierunek</h3><p>Koszt: ${stan.kosztUlepszenia(o)} materiałów, potrzeba ${nast.ludzie} mieszkańców. ${zle ? `<span class="minus">${zle}.</span>` : 'Wybór jest na stałe, ale każda osada wybiera osobno.'}</p>`;
-    h += KIERUNKOW.map((q) => akcja('ulepsz', `${KIERUNKI[q].nazwa}: ${KIERUNKI[q].dwor[0]}`, `${KIERUNKI[q].daje[0]}. ${KIERUNKI[q].stale} ${BUDYNKI[KIERUNKI[q].budynek].nazwa}: ${BUDYNKI[KIERUNKI[q].budynek].opis[0].toLowerCase()}${BUDYNKI[KIERUNKI[q].budynek].opis.slice(1)}`, null, `data-k="${q}"`)).join('');
+    h += KIERUNKOW.map((q) => akcja('ulepsz', `${KIERUNKI[q].nazwa}: ${KIERUNKI[q].dwor}`, `${KIERUNKI[q].daje[0]}. ${KIERUNKI[q].stale} ${BUDYNKI[KIERUNKI[q].budynek].nazwa}: ${BUDYNKI[KIERUNKI[q].budynek].opis[0].toLowerCase()}${BUDYNKI[KIERUNKI[q].budynek].opis.slice(1)}`, null, `data-k="${q}"`)).join('');
   } else if (nast) {
-    h += akcja('ulepsz', `Rozbuduj: ${k!.dwor[1]}`, `${stan.kosztUlepszenia(o)} materiałów, ${nast.ludzie} mieszkańców. ${k!.daje[1]}. Chaty mieszczą ${nast.chata} osób zamiast ${p.chata}.`, stan.czemuNie(JA, { typ: 'ulepsz', osada: o.id }));
+    // Oba grody kosztują tyle samo, więc wspólny powód odmowy wystarczy napisać raz
+    const dwie = odnogi(o.kierunek!), zle = dwie.map((q) => stan.czemuNie(JA, { typ: 'ulepsz', osada: o.id, odnoga: q })), wspolny = zle[0] === zle[1] ? zle[0] : null;
+    h += `<h3>Rozbuduj w gród i wybierz odnogę</h3><p>Koszt: ${stan.kosztUlepszenia(o)} materiałów, potrzeba ${nast.ludzie} mieszkańców. ${k!.daje[1]}. Chaty mieszczą ${nast.chata} osób zamiast ${p.chata}. ${wspolny ? `<span class="minus">${wspolny}.</span>` : 'Wybór jest na stałe.'}</p>`;
+    h += dwie.map((q, i) => akcja('ulepsz', ODNOGI[q].nazwa, `${ODNOGI[q].daje}.<span class="tu"> ${tuOdnoga(o, q)}</span>`, wspolny ? null : zle[i], `data-q="${q}"`)).join('');
   }
   if (o.poziom) {
     h += szkolenie(stan, o) + umocnienia(stan, o);
@@ -261,6 +313,7 @@ function powody(o: Osada, r: Rodzaj, p: Punkt, q: ReturnType<Stan['ocena']>): st
   if (r === 'drwal') w.push(['Drzewa w zasięgu', `${Math.floor(q.drzew)} z ${DRZEW_NA_DRWALA}`]);
   if (r === 'kamieniolom') { w.push(['Skała', proc(z.skala)]); if (q.dzieli) w.push(['Dzieli skałę z innym kamieniołomem', proc(1 / (1 + q.dzieli))]); }
   if ((r === 'drwal' || r === 'kamieniolom') && q.premia) w.push(['Warsztat w zasięgu', `+${proc(q.premia)}`]);
+  if (r === 'przystan') w.push(q.dzieli ? ['Dzieli ryby z innymi przystaniami', proc(1 / (1 + q.dzieli))] : ['Ryby', 'cała zatoka dla siebie']);
   if (r === 'mlyn') w.push([stan.wyzej(o, p.x, p.z) > 0 ? 'Stoi wyżej niż główny budynek' : 'Stoi nisko', `pola +${proc(stan.wyzej(o, p.x, p.z) > 0 ? PREMIA_MLYNA_WYZEJ : PREMIA_WARSZTATU)}`]);
   if (r === 'wieza') { const wyzej = stan.wyzej(o, p.x, p.z) > 0; w.push(['Strzela z siłą', liczba(WIEZA_BIJE * (wyzej ? WIEZA_WYZEJ : 1))], wyzej ? ['Wyżej niż główny budynek', `+${proc(WIEZA_WYZEJ - 1)}`] : ['Na wyższym tarasie miałaby', liczba(WIEZA_BIJE * WIEZA_WYZEJ)]); }
   if (r === 'targ') w.push(['Szlaki', `${stan.szlaki.filter((s) => s.z === o.id).length} z ${SZLAKOW[Math.max(0, o.poziom - 1)]}`]);
@@ -275,7 +328,7 @@ function panel(): void {
 }
 function listaOsad(): void {
   const os = stan.osadyGracza(JA);
-  wpisz($('#osady'), os.length < 2 ? '' : os.map((o) => `<button data-o="${o.id}">${o.nazwa}<small>${o.kierunek ? KIERUNKI[o.kierunek].nazwa : 'Obóz'}, ${stan.mieszkancy(o)} os.${ile(o.wojsko) ? `, ${ile(o.wojsko)} woj.` : ''}</small></button>`).join(''));
+  wpisz($('#osady'), os.length < 2 ? '' : os.map((o) => `<button data-o="${o.id}">${o.nazwa}<small>${o.odnoga ? ODNOGI[o.odnoga].nazwa : o.kierunek ? KIERUNKI[o.kierunek].nazwa : 'Obóz'}, ${stan.mieszkancy(o)} os.${ile(o.wojsko) ? `, ${ile(o.wojsko)} woj.` : ''}</small></button>`).join(''));
 }
 /** Podpisy osad, gdy widok jest na tyle daleki, że budynków prawie nie widać. */
 function podpisy(): void {
@@ -343,7 +396,7 @@ function odswiezPanele(wszystko = false): void {
 }
 
 // ───────── Podgląd na mapie ─────────
-let nadKierunkiem: Kierunek | null = null, dworPodmieniony = 0;
+let nadKierunkiem: Kierunek | null = null, nadOdnoga: Odnoga | null = null, dworPodmieniony = 0;
 function kropki(): void {
   if (tryb?.typ !== 'buduj') {
     // Zaznaczona lokacja pokazuje drogę, którą pójdą ludzie
@@ -351,7 +404,7 @@ function kropki(): void {
     if (z) { widok.pokazDroge(stan.kraina.droga(z, obca!).droga); return; }
     const l = wybrane?.typ === 'lokacja' ? stan.kraina.lokacja(wybrane.id) : undefined, co = l && l.zaloga?.gracz !== JA && stan.osadyGracza(JA).length ? cele(l) : [];
     if (!l || !co.length) { widok.pokazMiejsca(null, null); return; }
-    widok.pokazDroge(stan.teren.droga(stan.dojscia(skad(stan, JA, l, co[co.length - 1], wyslij)), l.x, l.z));
+    widok.pokazDroge(stan.drogaZ(skad(stan, JA, l, co[co.length - 1], wyslij), l.x, l.z));
     return;
   }
   const o = osadaDla(scena.cel);
@@ -360,7 +413,7 @@ function kropki(): void {
 /** Rysuje zaznaczenie, stawiany budynek albo cel osadników i podpis przy kursorze. */
 function podglad(): void {
   const p = mysz.nad && tryb ? scena.punkt(mysz.x, mysz.y) : null;
-  const klucz = JSON.stringify([tryb, wybrane, nadKierunkiem, stan.wersja, obrot, p && [Math.round(p.x * 4), Math.round(p.z * 4)], Math.floor(stan.gracze[JA].material / 5)]);
+  const klucz = JSON.stringify([tryb, wybrane, nadKierunkiem, nadOdnoga, stan.wersja, obrot, p && [Math.round(p.x * 4), Math.round(p.z * 4)], Math.floor(stan.gracze[JA].material / 5)]);
   if (klucz === wersjaPodgladu) { if (!$('#dymek').hidden && tryb) dymekPrzyMyszy(); return; }
   wersjaPodgladu = klucz;
   widok.czyscPodglad();
@@ -369,7 +422,7 @@ function podglad(): void {
     $('#dymek').hidden = true;
     if (wybrane?.typ === 'osada') {
       const o = stan.osady.find((q) => q.id === wybrane!.id);
-      if (o) { widok.zaznacz(o.x, o.z, PROMIEN_DWORU[o.poziom] + 1.2, o.gracz === JA ? POZIOMY_OSADY[o.poziom].teren : 0); if (nadKierunkiem) { widok.podgladDworu(o, modelDworu(nadKierunkiem, 1)); dworPodmieniony = o.id; } }
+      if (o) { widok.zaznacz(o.x, o.z, PROMIEN_DWORU[o.poziom] + 1.2, o.gracz === JA ? POZIOMY_OSADY[o.poziom].teren : 0); if (nadKierunkiem || nadOdnoga) { widok.podgladDworu(o, nadOdnoga ?? modelDworu(nadKierunkiem, 1), nadOdnoga ? 2 : 1); dworPodmieniony = o.id; } }
     } else if (wybrane?.typ === 'lokacja') { const l = stan.kraina.lokacja(wybrane.id)!; if (zyje(l)) widok.zaznacz(l.x, l.z, opis(l).r + 0.8, l.typ === 'straznica' ? stan.kraina.zasieg(l) : 0); else { wybrane = null; odswiezPanele(true); }
     } else if (wybrane) { const b = stan.budynek(wybrane.id); if (b) widok.zaznacz(b.x, b.z, BUDYNKI[b.rodzaj].r + 0.6, b.rodzaj === 'kamieniolom' ? 0 : BUDYNKI[b.rodzaj].zasieg); else wybrane = null; }
     return;
@@ -380,12 +433,12 @@ function podglad(): void {
     if (!p) { $('#dymek').hidden = true; return; }
     const zle = stan.czemuNie(JA, { typ: 'osadnicy', osada: o.id, x: p.x, z: p.z }), z = ZIEMIA[swiat.biomAt(p.x, p.z)], e = stan.eskorta(o, p.x, p.z);
     widok.cel(p.x, p.z, 7, zle ? 'nie' : 'tak');
-    const czas = Number.isFinite(e) ? dlugosc(stan.teren.droga(stan.dojscia(o), p.x, p.z)) / stan.kraina.predkosc(JA) : 0;
-    dymek(`<b>${NAZWY[swiat.biomAt(p.x, p.z)]}</b><p>Pola ${proc(z.pole)}, kamieniołomy ${proc(z.skala)}.${czas ? ` Droga: ${minuty(czas)}.` : ''}${e && Number.isFinite(e) ? ` Eskorta: ${e}.` : ''}${stan.ludy.ruiny(p) ? ` Ruiny: wystarczy ${stan.kosztOsady(o, p).material} materiałów.` : ''}</p>${zle ? `<span class="minus">${zle}</span>` : '<span class="plus">Kliknij, żeby założyć tu osadę</span>'}`);
+    const czas = Number.isFinite(e) ? dlugosc(stan.drogaZ(o, p.x, p.z)) / stan.kraina.predkosc(JA) : 0, pasuja = ODNOG.filter((q) => ODNOGI[q].biomy.includes(swiat.biomAt(p.x, p.z)));
+    dymek(`<b>${NAZWY[swiat.biomAt(p.x, p.z)]}</b><p>Pola ${proc(z.pole)}, kamieniołomy ${proc(z.skala)}.${czas ? ` Droga: ${minuty(czas)}.` : ''}${e && Number.isFinite(e) ? ` Eskorta: ${e}.` : ''}${pasuja.length ? ` Tu najlepiej radzą sobie: ${pasuja.map((q) => mala(ODNOGI[q].nazwa)).join(', ')}.` : ''}${stan.ludy.ruiny(p) ? ` Ruiny: wystarczy ${stan.kosztOsady(o, p).material} materiałów.` : ''}</p>${zle ? `<span class="minus">${zle}</span>` : '<span class="plus">Kliknij, żeby założyć tu osadę</span>'}`);
     return;
   }
   if (!p) { $('#dymek').hidden = true; return; }
-  const o = osadaDla(p), r = tryb.rodzaj, kat = obrot + Math.atan2(o.z - p.z, o.x - p.x), zle = stan.czemuNie(JA, { typ: 'buduj', osada: o.id, rodzaj: r, x: p.x, z: p.z, obrot: kat });
+  const o = osadaDla(p), r = tryb.rodzaj, kat = obrot + obrotBudynku(stan, o, r, p), zle = stan.czemuNie(JA, { typ: 'buduj', osada: o.id, rodzaj: r, x: p.x, z: p.z, obrot: kat });
   widok.podgladBudynku(o, r, p.x, p.z, kat, !zle);
   const miejsce = stan.czemuNieTu(o, r, p.x, p.z), q = stan.ocena(o, r, p.x, p.z), ile = Stan.zMinuty(r);
   dymek(miejsce ? `<span class="minus">${miejsce}</span>` : `<b>${BUDYNKI[r].nazwa}${ile ? `: ${(ile * q.ile).toFixed(1).replace('.', ',')} na minutę` : ''}</b><dl>${powody(o, r, p, q).replace(/<dt>/g, '<p>').replace(/<\/dt><dd>/g, ': ').replace(/<\/dd>/g, '</p>')}</dl>${zle ? `<span class="minus">${zle}</span>` : ''}`);
@@ -425,7 +478,7 @@ function klik(x: number, y: number, wiele: boolean): void {
     if (zle) wiesc(zle, true); else ustawTryb(null);
     return;
   }
-  const o = osadaDla(p), zle = stan.rozkaz(JA, { typ: 'buduj', osada: o.id, rodzaj: tryb.rodzaj, x: p.x, z: p.z, obrot: obrot + Math.atan2(o.z - p.z, o.x - p.x) });
+  const o = osadaDla(p), zle = stan.rozkaz(JA, { typ: 'buduj', osada: o.id, rodzaj: tryb.rodzaj, x: p.x, z: p.z, obrot: obrot + obrotBudynku(stan, o, tryb.rodzaj, p) });
   if (zle) { wiesc(zle, true); return; }
   if (wiele) odswiezPanele(true); else ustawTryb(null);
 }
@@ -433,6 +486,7 @@ function wybierzBudynek(r: Rodzaj): void {
   if (!stan.osadyGracza(JA).length) return;
   if (tryb?.typ === 'buduj' && tryb.rodzaj === r) { ustawTryb(null); return; }
   const op = BUDYNKI[r];
+  if (op.odnoga && !stan.osadyGracza(JA).some((o) => o.odnoga === op.odnoga)) { wiesc(`${op.nazwa} wymaga grodu z odnogą ${ODNOGI[op.odnoga].nazwa}`, true); return; }
   if (op.kierunek && !stan.osadyGracza(JA).some((o) => o.kierunek === op.kierunek)) { wiesc(`${op.nazwa} wymaga osady o kierunku ${KIERUNKI[op.kierunek].nazwa}`, true); return; }
   ustawTryb({ typ: 'buduj', rodzaj: r });
 }
@@ -449,8 +503,15 @@ $('#budowa').addEventListener('pointerover', (e) => {
 });
 $('#budowa').addEventListener('pointerleave', () => { $('#dymek').hidden = true; wersjaPodgladu = ''; });
 $('#osady').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-o]'); if (b) wybierzOsade(Number(b.dataset.o), true); });
-$('#panel').addEventListener('pointerover', (e) => { nadKierunkiem = ((e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k as Kierunek) ?? null; });
-$('#panel').addEventListener('pointerleave', () => (nadKierunkiem = null));
+$('#panel').addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k],[data-q]'); nadKierunkiem = (b?.dataset.k as Kierunek) ?? null; nadOdnoga = (b?.dataset.q as Odnoga) ?? null; });
+$('#panel').addEventListener('pointerleave', () => { nadKierunkiem = null; nadOdnoga = null; });
+$('#alarmy').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dalej],[data-pokoj]');
+  if (!b) return;
+  if (b.dataset.pokoj) stan.rozkaz(JA, { typ: 'przyjmij', zgoda: b.dataset.pokoj === '1' });
+  else for (const q of stan.kraina.oddzialy.filter((p) => p.gracz === JA && p.faza === 'oboz')) { const zle = stan.rozkaz(JA, Number(b.dataset.dalej) ? { typ: 'dalej', oddzial: q.id, cel: Number(b.dataset.dalej) } : { typ: 'zawroc', oddzial: q.id }); if (zle) wiesc(zle, true); }
+  odswiezPanele(true);
+});
 /** Kto poszedłby teraz z otwartego panelu; od tego składu liczą się przyciski „+” i „−”. */
 function idzieTeraz(): { z: Osada; idzie: Wojsko } | null {
   if (!stan.osadyGracza(JA).length) return null;
@@ -512,7 +573,9 @@ $('#panel').addEventListener('click', (e) => {
     return;
   }
   if (a === 'osadnicy') { ustawTryb({ typ: 'osadnicy', osada: id }); if (scena.cel.widok < 150) scena.cel.widok = 150; return; }
-  else if (a === 'ulepsz') { zle = stan.rozkaz(JA, { typ: 'ulepsz', osada: id, kierunek: b.dataset.k as Kierunek | undefined }); if (!zle) nadKierunkiem = null; }
+  else if (a === 'ulepsz') { zle = stan.rozkaz(JA, { typ: 'ulepsz', osada: id, kierunek: b.dataset.k as Kierunek | undefined, odnoga: b.dataset.q as Odnoga | undefined }); if (!zle) { nadKierunkiem = null; nadOdnoga = null; } }
+  else if (a === 'kop') zle = b.classList.contains('on') ? null : stan.rozkaz(JA, { typ: 'kop', osada: id, czego: b.dataset.co as 'zapasy' | 'bron' });
+  else if (a === 'handluj') { for (let i = 0; i < (e.shiftKey && b.dataset.co !== 'kompania' ? 5 : 1) && !zle; i++) { zle = stan.rozkaz(JA, { typ: 'handluj', osada: id, po: b.dataset.co as 'zywnosc' | 'material' | 'kompania' }); if (zle && i) { zle = null; break; } } }
   else if (wybrane.typ === 'osada' && a) {
     // Z Shiftem od razu pięciu
     for (let i = 0; i < (a === 'szkol' && e.shiftKey ? 5 : 1) && !zle; i++) { zle = wojenne(a, stan.osada(id), b); if (zle && i) { zle = null; break; } }
@@ -562,7 +625,7 @@ function poziomy(): void { U.uPoz.value = U.uPoz.value ? 0 : 1; $('#poziomy').cl
 addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   klawisze.add(e.code);
-  const n = /^[0-9]$/.test(e.key) ? Number(e.key) || 10 : 0;
+  const n = e.code === 'KeyP' ? KOLEJ.length : /^[0-9]$/.test(e.key) ? Number(e.key) || 10 : 0;
   if (n && n <= KOLEJ.length) wybierzBudynek(KOLEJ[n - 1]);
   else if (e.code === 'Escape') { if (!$('#ekran').hidden) $('#ekran').hidden = true; else if (tryb) ustawTryb(null); else { wybrane = null; odswiezPanele(); } }
   else if (e.code === 'KeyR') obrot += Math.PI / 4;
@@ -580,10 +643,11 @@ $('#poziomy').onclick = poziomy;
 /** Wybór rywala przed nową grą albo wynik po skończonej. */
 function ekran(koniec: boolean): void {
   const wygrana = stan.wygral === JA, w = wynik;
-  const tytul = !koniec ? 'Nowa mapa' : wygrana ? 'Zwycięstwo' : 'Porażka', tekst = !koniec ? (stan.czas > 60 && stan.wygral === null ? 'Ta gra się skończy, nie da się do niej wrócić.' : 'Wygrywa ten, kto zostanie ostatni na mapie.') : wygrana ? 'Rywal nie ma już ani jednej osady.' : 'Twoja ostatnia osada została zburzona.';
-  const dane = koniec ? `<dl><dt>Czas gry</dt><dd>${minuty(stan.czas)}</dd><dt>Zburzone osady rywala</dt><dd>${w.zburzone}</dd><dt>Stracone osady</dt><dd>${w.stracone}</dd><dt>Pokonane bossy</dt><dd>${w.bossy}</dd><dt>Pokonani wrogowie</dt><dd>${w.pokonani}</dd><dt>Polegli żołnierze</dt><dd>${w.polegli}</dd></dl>` : '';
-  $('#ekran').innerHTML = `<div role="dialog" aria-label="${tytul}"><h2>${tytul}</h2><p>${tekst}</p>${dane}<h3>Rywal na następnej mapie</h3>${RYWALE.map((r, i) => `<button class="akcja ${i === trudnosc ? 'on' : ''}" data-rywal="${i}">${r.nazwa}<small>${r.opis}.</small></button>`).join('')}<div class="dol"><button class="akcja glowna" data-zacznij>Zacznij</button><button class="akcja" data-wroc>${koniec ? 'Popatrz na mapę' : 'Wróć do gry'}</button></div></div>`;
+  const tytul = !koniec ? 'Nowa mapa' : wygrana ? 'Zwycięstwo' : 'Porażka', tekst = !koniec ? (stan.czas > 60 && stan.wygral === null ? 'Ta gra się skończy, nie da się do niej wrócić.' : 'Wygrywa ten, kto zostanie ostatni na mapie.') : wygrana ? (stan.osadyGracza(1).length ? 'Rywal się poddał. Mgła cofa się na bagna, a kraina jest Twoja.' : 'Rywal nie ma już ani jednej osady. Mgła się cofa, a kraina jest Twoja.') : 'Twoja ostatnia osada została zburzona. Resztę zabierze mgła.';
+  const dane = koniec ? `<dl><dt>Czas gry</dt><dd>${minuty(stan.czas)}</dd><dt>Zburzone osady rywala</dt><dd>${w.zburzone}</dd><dt>Stracone osady</dt><dd>${w.stracone}</dd><dt>Pokonane bossy</dt><dd>${w.bossy}</dd><dt>Pokonani wrogowie</dt><dd>${w.pokonani}</dd><dt>Polegli żołnierze</dt><dd>${w.polegli}</dd></dl>${kronika.html()}` : '';
+  $('#ekran').innerHTML = `<div role="dialog" aria-label="${tytul}" class="${koniec ? 'koniec' : ''}"><h2>${tytul}</h2><p>${tekst}</p>${dane}<h3>Rywal na następnej mapie</h3><div class="rywale">${RYWALE.map((r, i) => `<button class="akcja ${i === trudnosc ? 'on' : ''}" data-rywal="${i}">${r.nazwa}<small>${r.opis}.</small></button>`).join('')}</div><div class="dol"><button class="akcja glowna" data-zacznij>Zacznij</button><button class="akcja" data-wroc>${koniec ? 'Popatrz na mapę' : 'Wróć do gry'}</button></div></div>`;
   $('#ekran').hidden = false;
+  if (koniec) kronika.ozyw(document.querySelector<HTMLElement>('[data-wykres]'));
 }
 $('#nowa').onclick = () => ekran(false);
 $('#ekran').onclick = (e) => {
@@ -618,7 +682,8 @@ function zWojny(z: ZdarzenieWojny): void {
     // O zburzonej osadzie mówi osobna wieść
     if (n) wiesc(`${n}: ${dobrze ? (moje ? 'wygrana' : 'atak odparty') : moje ? 'przegrana' : 'obrona padła'}. ${ile(nasi) ? `Polegli: ${sklad(nasi)}` : 'Nikt z Twoich nie zginął'}${ile(oni) ? `. Pokonani: ${ile(oni)}` : ''}`, !dobrze);
   }
-  if (z.co === 'mur' && (moje || nam)) wiesc(moje ? `${n}: mur runął, Twoi wchodzą do środka` : `${n}: mur runął`, nam);
+  if (z.co === 'mur' && z.drugi && (moje || nam)) wiesc(`${n}: runął drugi mur`, nam);
+  if (z.co === 'mur' && !z.drugi && (moje || nam)) wiesc(moje ? `${n}: mur runął, Twoi wchodzą do środka` : `${n}: mur runął`, nam);
   if (z.co === 'podkopany' && (moje || nam)) wiesc(`${n}: Gwarkowie podkopali mur`, nam);
   if (z.co === 'zburzona') {
     if (moje) wynik.zburzone++;
@@ -647,19 +712,36 @@ function zLudow(z: ZdarzenieLudu): void {
   if (z.co === 'podbity') wiesc(moje ? `${kto} pokonani i płacą hołd. W ich panelu możesz ich też złupić` : `Rywal podbił ${kogo}`, !moje);
   if (z.co === 'zlupiony') wiesc(moje ? `Osada ${kogo} złupiona. Wojsko niesie ${opisLupu(z.lup!)}` : `Rywal złupił osadę ${kogo}`, !moje);
 }
+const MGLA_OPADA = -3, MGLA_ZALEWA = 4;
+/** Najważniejsze chwile obu stron trafiają do kroniki. */
+function doKroniki(z: Zdarzenie): void {
+  const t = stan.czas;
+  if (z.typ === 'ulepszona') { const o = stan.osady.find((q) => q.id === z.osada); if (o?.odnoga) kronika.wpis(t, o.gracz, `${o.nazwa}: gród, ${mala(ODNOGI[o.odnoga].nazwa)}`); }
+  if (z.typ === 'wojna' && z.co === 'zburzona' && z.kto !== MGLA) kronika.wpis(t, z.na, `${z.nazwa ?? ''} zburzona`);
+  if (z.typ === 'wojna' && z.co === 'padl' && z.kto !== MGLA) kronika.wpis(t, z.kto, `Pokonany boss: ${JEDNOSTKI[z.boss!].nazwa[0]}`);
+  if (z.typ === 'lud' && z.co === 'sojusz') kronika.wpis(t, z.gracz, `Sojusz z ${opisLudu(stan.ludy.lud(z.lokacja)!).nazwa[2]}`);
+}
 function zdarzenia(): void {
   for (const z of stan.zdarzenia.splice(0)) {
+    doKroniki(z);
     if (z.typ === 'gotowe' || z.typ === 'wyszkolony') continue;
     if (z.typ === 'wojna') { zWojny(z); continue; }
     if (z.typ === 'lud') { zLudow(z); continue; }
-    if (z.typ === 'koniec') { napasc = null; wybrane = null; ustawTryb(null); ekran(true); continue; }
+    if (z.typ === 'koniec') {
+      napasc = null; wybrane = null; ustawTryb(null); kronika.koniec(stan);
+      // Mgła rozstrzyga ostatnia: przed zwycięzcą opada, pokonanego zalewa
+      scena.mglaCel = z.wygral === JA ? MGLA_OPADA : MGLA_ZALEWA;
+      ekran(true); continue;
+    }
+    if (z.typ === 'poddaje' || z.typ === 'odmowa') { if (z.typ === 'poddaje' && z.gracz !== JA) wiesc('Rywal prosi o pokój'); continue; }
     if (z.typ === 'teren') { zTerenu(z); continue; }
     if (z.typ === 'wyszli') { const w = stan.wyprawy.find((q) => q.id === z.wyprawa); if (w?.gracz === JA) wiesc(`Osadnicy ruszyli: ${odmiana(w.ludzie, 'osoba', 'osoby', 'osób')}`); continue; }
     const o = stan.osady.find((q) => q.id === z.osada);
     if (!o || !stan.czas) continue;
     if (o.gracz !== JA) { if (z.typ === 'zalozona') wiesc(`Rywal założył osadę: ${o.nazwa}, ${NAZWY[o.biom]}`); continue; }
     if (z.typ === 'zalozona') wiesc(`Nowa osada: ${o.nazwa}, ${NAZWY[o.biom]}`);
-    if (z.typ === 'ulepszona') wiesc(`${o.nazwa}: gotowe, ${KIERUNKI[o.kierunek!].dwor[o.poziom - 1]}`);
+    if (z.typ === 'ulepszona') wiesc(`${o.nazwa}: gotowe, ${nazwaDworu(o)}`);
+    if (z.typ === 'wykopane') wiesc(z.uzbrojeni ? `${o.nazwa}: kopacze znaleźli broń, nowi zbrojni: ${z.uzbrojeni}` : `${o.nazwa}: kopacze znaleźli ${opisLupu(z.lup!)}`);
     if (z.typ === 'umocniona') wiesc(`${o.nazwa}: ${o.mur === 2 ? 'kamienny mur stoi' : 'palisada stoi'}`);
     if (z.typ === 'glod') wiesc(`${o.nazwa}: ktoś odszedł z głodu`, true);
   }
@@ -669,7 +751,7 @@ let ost = performance.now(), odPaneli = 0, wersjaKropek = -1;
 function tik(): void {
   rywal.krok(stan);
   if (napasc && !ruszaj(stan, JA, napasc)) napasc = null;
-  stan.krok();
+  stan.krok(); kronika.krok(stan);
 }
 function petla(t: number): void {
   const dt = Math.min(0.1, (t - ost) / 1000); ost = t;

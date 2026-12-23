@@ -1,20 +1,22 @@
 // Bot gra tymi samymi rozkazami co człowiek i nie widzi niczego więcej. Prowadzi rywala, a w testach pilnuje balansu.
-import { BIOMOW, type Punkt } from '../mapa/swiat';
+import { BIOMOW, TOPIEL, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
 import { Dowodca } from './dowodca';
 import { Dyplomata } from './dyplomata';
 import { opis, type Lokacja } from './lokacje';
-import { DZIEDZINIEC, type Osada, type Stan } from './stan';
+import { DZIEDZINIEC, obrotBudynku, type Osada, type Stan } from './stan';
 import { ile } from './walka';
-import { BUDYNKI, KIERUNKI, NAJMNIEJ_LUDZI, POZIOMY_OSADY, WIEZ, ZIEMIA, ZOSTAJE, type Kierunek, type Rodzaj } from './zasady';
+import { BUDYNKI, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, ZIEMIA, ZOSTAJE, odnogi, type Kierunek, type Odnoga, type Rodzaj } from './zasady';
 
 export interface Plan {
-  /** Kierunek kolejnych osad; ostatni powtarza się dla dalszych. */
+  /** Kierunek kolejnych osad. Dalsze bot dobiera sam, a w stylu innym niż `rozwoj` powtarza ostatni. */
   kierunki: Kierunek[];
   /** `rozwoj` najpierw rozbudowuje to, co ma; `spam` wysyła osadników, gdy tylko może; `jedna` zostaje przy jednej osadzie. */
   styl: 'rozwoj' | 'spam' | 'jedna';
   /** Czy wysyła ludzi do lokacji; `false` służy tylko do porównań. */
   teren?: boolean;
+  /** Którą odnogę bierze każdy kierunek; bez wpisu bot dobiera ją do miejsca. Wpis służy do porównań. */
+  odnogi?: Partial<Record<Kierunek, Odnoga>>;
   /** Czy rozmawia z ludami i walczy z nimi; `false` służy tylko do porównań. */
   ludy?: boolean;
   /** Od której minuty wolno mu napadać na osady i lokacje rywala. */
@@ -42,7 +44,9 @@ export class Bot {
   krok(s: Stan): void {
     if (s.czas - this.ostatnio < 1 || s.wygral !== null || !s.osadyGracza(this.gracz).length) return;
     this.ostatnio = s.czas;
+    if (this.pokoj(s)) return;
     const osady = s.osadyGracza(this.gracz), g = s.gracze[this.gracz];
+    for (const o of osady) this.uzyjOdnogi(s, o);
     // Na przemian: skarb, potem następna osada, żeby jedno nie głodziło drugiego
     const wyprawy = this.plan.teren !== false && s.czas > 20, skarbow = s.kraina.lokacje.filter((l) => l.zaloga?.gracz === this.gracz).length, najpierw = wyprawy && skarbow < osady.length;
     let odloz = najpierw ? this.wTeren(s, osady, g.material) : 0;
@@ -50,8 +54,7 @@ export class Bot {
     for (const o of osady) {
       const nast = POZIOMY_OSADY[o.poziom + 1], warto = this.plan.styl !== 'spam' || !osady.some((q) => q.poziom || q.ulepsza);
       if (nast && !o.ulepsza && warto && s.mieszkancy(o) >= nast.ludzie - 3 && (o.poziom === 0 || this.specjalny(s, o))) {
-        const nr = osady.indexOf(o), kierunek = this.plan.kierunki[Math.min(nr, this.plan.kierunki.length - 1)];
-        if (s.rozkaz(this.gracz, { typ: 'ulepsz', osada: o.id, kierunek })) odloz += s.kosztUlepszenia(o);
+        if (s.rozkaz(this.gracz, { typ: 'ulepsz', osada: o.id, kierunek: this.kierunek(s, osady, osady.indexOf(o)), odnoga: o.poziom === 1 ? this.odnoga(s, o) : undefined })) odloz += s.kosztUlepszenia(o);
       }
     }
     // Materiałów w bród, a spiżarnia pusta: ludzie z jednego kamieniołomu idą na pola
@@ -65,6 +68,47 @@ export class Bot {
     for (const o of osady) this.buduj(s, o, g.material - odloz);
   }
 
+  /** Koniec wojny bez dobijania: kto nie ma już szans, ten to mówi, a zwycięski bot się zgadza. */
+  private pokoj(s: Stan): boolean {
+    const g = this.gracz;
+    if (s.poddaje !== null) return s.poddaje === g || !s.rozkaz(g, { typ: 'przyjmij', zgoda: true });
+    if (s.czas < s.gracze[g].podda || s.czas % 5 >= 1) return false;
+    const wrog = Math.max(...s.gracze.filter((q) => q.id !== g).map((q) => s.sila(q.id)));
+    return s.sila(g) < wrog * KAPITULACJA.sila && !s.rozkaz(g, { typ: 'poddaj' });
+  }
+  /** Kierunek osady o tym numerze. Gdy plan się kończy, bot dobiera to, czego mu brakuje. */
+  private kierunek(s: Stan, osady: Osada[], nr: number): Kierunek {
+    const { kierunki } = this.plan, g = s.gracze[this.gracz], ile = (k: Kierunek) => osady.filter((o) => o.kierunek === k).length;
+    if (nr < kierunki.length) return kierunki[nr];
+    if (this.plan.styl === 'rozwoj' && g.material > 250 && g.zywnosc < 220 && g.bilans.zywnosc < 45 && ile('zywnosc') < 3) return 'zywnosc';
+    return this.plan.styl === 'rozwoj' ? [...kierunki].reverse().sort((a, b) => ile(a) - ile(b))[0] : kierunki[kierunki.length - 1];
+  }
+  /** Kim ma być ten gród: najpierw to, do czego nadaje się kraina, potem to, czego gracz jeszcze nie ma. */
+  private odnoga(s: Stan, o: Osada): Odnoga {
+    const [a, b] = odnogi(o.kierunek!), zPlanu = this.plan.odnogi?.[o.kierunek!];
+    if (zPlanu && !s.czemuNieOdnoga(o, zPlanu)) return zPlanu;
+    const mam = new Set(s.osadyGracza(this.gracz).map((q) => q.odnoga)), g = s.gracze[this.gracz], warto = (q: Odnoga): number => {
+      if (s.czemuNieOdnoga(o, q)) return -9;
+      // Odrobina losu, żeby rywal nie grał na każdej mapie tak samo
+      const tu = ODNOGI[q].biomy.includes(o.biom) ? 1 : 0, nowa = (mam.has(q) ? 0 : 0.6) + hash(Math.round(o.x), Math.round(o.z), ODNOG.indexOf(q)) * 0.9;
+      if (q === 'rybacy') return Math.min(4, s.miejscNadWoda(o)) * 0.45 + tu * 0.5 + (ZIEMIA[o.biom].pole < 1 ? 0.8 : 0) + (g.bilans.zywnosc < 12 ? 0.6 : 0) + nowa;
+      // Drugi mur najbardziej przydaje się wysoko i blisko rywala
+      if (q === 'twierdza') return s.teren.poziom(o.x, o.z) * 0.35 + tu + (s.osady.some((r) => r.gracz !== o.gracz && Math.hypot(r.x - o.x, r.z - o.z) < 150) ? 1.2 : 0.5) + nowa;
+      if (q === 'latarnicy') return Math.min(4, s.osadyGracza(this.gracz).length + s.kraina.lokacje.filter((l) => l.zaloga?.gracz === this.gracz).length) * 0.35 + nowa;
+      if (q === 'kupcy') return s.krain(this.gracz) * 0.35 + nowa;
+      return 0.7 + tu + nowa;
+    };
+    return warto(a) >= warto(b) ? a : b;
+  }
+  private uzyjOdnogi(s: Stan, o: Osada): void {
+    const g = s.gracze[this.gracz], wolnych = s.miejscWojownikow(o) - s.wojskaOsady(o) - o.szkoli.kolejka.length;
+    if (o.odnoga === 'kopacze') s.rozkaz(this.gracz, { typ: 'kop', osada: o.id, czego: wolnych > 1 && o.ludzie > 14 && g.material > 120 ? 'bron' : 'zapasy' });
+    if (o.odnoga !== 'kupcy') return;
+    if (g.zywnosc < 70 && g.material > 260) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'zywnosc' });
+    else if (g.material < 160 && g.zywnosc > 260 + KURS.bierze) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'material' });
+    else if (g.material > KOMPANIA.material + 120 && g.zywnosc > KOMPANIA.zywnosc + 90) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'kompania' });
+  }
+
   /** Wyprawy do lokacji. Zwraca materiały, które trzeba odłożyć na następną odbudowę. */
   private wTeren(s: Stan, osady: Osada[], wolno: number): number {
     const { kraina } = s, g = this.gracz, stan = s.gracze[g];
@@ -72,7 +116,7 @@ export class Bot {
     /** Najbliższa osada, z której da się tam pójść, nie odrywając ludzi od pracy. */
     const skad = (l: Lokacja, ile: number, warunek: (o: Osada) => boolean = () => true) => osady
       .filter((o) => o.wolni >= ile && o.ludzie - ile >= NAJMNIEJ_LUDZI && warunek(o))
-      .map((o) => ({ o, k: s.dojscia(o).koszt[s.teren.najblizsze(l.x, l.z)] })).sort((a, b) => a.k - b.k)[0];
+      .map((o) => ({ o, k: s.daleko(o, l.x, l.z) })).sort((a, b) => a.k - b.k)[0];
     const wojownicy = (o: Osada, ilu: number) => { if (ile(o.wojsko) < ilu && !o.szkoli.kolejka.length) s.rozkaz(g, { typ: 'szkol', osada: o.id, jednostka: 'wojownik' }); };
     if (wDrodze.length < osady.length + 1) {
       const cel = kraina.lokacje.filter((l) => opis(l).rodzaj === 'znalezisko' && !l.pusta && !kraina.idzie(g, l.id) && !kraina.pilnowane(g, l))
@@ -96,7 +140,7 @@ export class Bot {
       if (s.rozkaz(g, { typ: 'zajmij', osada: z.o.id, lokacja: l.id, wojsko: {} })) wojownicy(z.o, p.min);
       return 0;
     }
-    const wieza = kraina.lokacje.find((l) => l.typ === 'straznica' && !l.zaloga && !kraina.idzie(g, l.id)), o = wieza && osady.filter((q) => q.poziom).map((q) => ({ q, k: s.dojscia(q).koszt[s.teren.najblizsze(wieza.x, wieza.z)] })).sort((a, b) => a.k - b.k)[0];
+    const wieza = kraina.lokacje.find((l) => l.typ === 'straznica' && !l.zaloga && !kraina.idzie(g, l.id)), o = wieza && osady.filter((q) => q.poziom).map((q) => ({ q, k: s.daleko(q, wieza.x, wieza.z) })).sort((a, b) => a.k - b.k)[0];
     if (wieza && o && o.k < 200 && wolno > 220 && s.rozkaz(g, { typ: 'zajmij', osada: o.q.id, lokacja: wieza.id, wojsko: {} })) wojownicy(o.q, 2);
     return 0;
   }
@@ -115,14 +159,18 @@ export class Bot {
     const zMaterialow = moje.filter((b) => b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom').length;
     const nast = POZIOMY_OSADY[o.poziom + 1], ciasno = s.mieszkancy(o) >= s.miejsc(o) - 2 && !wBudowie.some((b) => b.rodzaj === 'chata');
     const kolej: Rodzaj[] = [];
+    if (o.odnoga === 'rybacy' && rece >= 2 && g.zywnosc < 500) kolej.push('przystan');
     if (glod && rece >= 2) kolej.push('pole');
     if (rece >= 2 && g.material < 300 && zMaterialow < (o.poziom ? Math.ceil(o.ludzie / 9) : 1)) kolej.push('kamieniolom', 'drwal');
-    if (o.kierunek && !this.specjalny(s, o)) kolej.push(KIERUNKI[o.kierunek].budynek);
+    // Targ nic nie da, dopóki wozy nie mają dokąd jeździć
+    if (o.kierunek && !this.specjalny(s, o) && (o.kierunek !== 'szlaki' || s.osadyGracza(this.gracz).length > 1 || s.kraina.lokacje.some((l) => l.zaloga?.gracz === this.gracz))) kolej.push(KIERUNKI[o.kierunek].budynek);
+    // Zza muru najlepiej strzelać: pierwsza wieża staje zaraz po palisadzie
+    const wiez = moje.filter((b) => b.rodzaj === 'wieza').length;
+    if (o.mur && !wiez && rece >= 1 && !glod) kolej.push('wieza');
     // Miejsce rośnie do progu ulepszenia, a dopiero potem dalej
     if (ciasno && (!nast || o.ulepsza || s.miejsc(o) < nast.ludzie + 2 || this.plan.styl === 'spam')) kolej.push('chata');
     if (o.kierunek === 'wojna' && o.poziom && !glod && s.miejscWojownikow(o) <= s.wojskaOsady(o) + 1 && moje.filter((b) => b.rodzaj === 'koszary').length < o.poziom + (g.material > 500 ? 1 : 0)) kolej.push('koszary');
-    // Pierwsza wieża po kilku minutach, kolejne, gdy jest z czego
-    const wiez = moje.filter((b) => b.rodzaj === 'wieza').length;
+    // Bez muru wieża czeka na swoją kolej, a następne stają, gdy jest z czego
     if (o.poziom && rece >= 1 && wiez < WIEZ[o.poziom] && s.czas > 360 && (wiez < 1 || (g.material > 350 && s.czas > 720))) kolej.push('wieza');
     if (!glod && rece >= 3 && (o.poziom || o.ulepsza)) kolej.push(...(rece >= 5 ? (['kamieniolom', 'drwal', 'pole'] as const) : (['drwal', 'pole'] as const)));
     if (rece >= 1 && this.schody(s, o, wolno)) return;
@@ -131,7 +179,7 @@ export class Bot {
       const pilne = (rodzaj === 'pole' && glod && g.zywnosc < 60) || (!o.poziom && (rodzaj === 'chata' || zMaterialow < 1)), mam = pilne ? g.material : wolno;
       const p = this.szukaj(s, o, rodzaj);
       if (p && mam < s.kosztBudynku(o, rodzaj)) return;
-      if (p && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj, x: p.x, z: p.z, obrot: Math.atan2(o.z - p.z, o.x - p.x) })) return;
+      if (p && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj, x: p.x, z: p.z, obrot: obrotBudynku(s, o, rodzaj, p) })) return;
     }
   }
 
@@ -169,7 +217,7 @@ export class Bot {
   /** Najlepsze miejsce w zasięgu osady: najpierw wydajność, potem bliskość środka. */
   private miejsce(s: Stan, o: Osada, rodzaj: Rodzaj): Punkt | null {
     const R = POZIOMY_OSADY[o.poziom].teren, op = BUDYNKI[rodzaj], od = DZIEDZINIEC + op.r;
-    let best: Punkt | null = null, naj = rodzaj === 'drwal' || rodzaj === 'kamieniolom' ? 0.3 : -99;
+    let best: Punkt | null = null, naj = rodzaj === 'przystan' ? 0.7 : rodzaj === 'drwal' || rodzaj === 'kamieniolom' ? 0.3 : -99;
     for (let i = 0; i < 90; i++) {
       const a = i * 2.39996 + o.id, d = od + 0.5 + (R - od - 0.6) * Math.sqrt((i + hash(i, o.id, 5)) / 90), x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
       if (s.czemuNieTu(o, rodzaj, x, z)) continue;
@@ -186,15 +234,18 @@ export class Bot {
   private osadnicy(s: Stan, osady: Osada[]): number {
     if (this.plan.styl === 'jedna' || s.wyprawy.some((w) => w.gracz === this.gracz)) return 0;
     const zapas = this.plan.styl === 'spam' ? 0 : 5;
-    const gotowi = osady.filter((o) => o.poziom && (this.plan.styl === 'spam' || this.specjalny(s, o)) && o.ludzie >= s.kosztOsady(o).ludzie + ZOSTAJE + zapas);
+    const gotowi = osady.filter((o) => o.poziom && (this.plan.styl === 'spam' || o.kierunek === 'szlaki' || this.specjalny(s, o)) && o.ludzie >= s.kosztOsady(o).ludzie + ZOSTAJE + zapas);
     if (!gotowi.length || (this.plan.styl === 'rozwoj' && osady.some((o) => !o.poziom))) return 0;
     const o = gotowi.sort((a, b) => b.ludzie - a.ludzie)[0], k = s.kosztOsady(o);
     if (s.gracze[this.gracz].material < k.material) return k.material;
-    const nast = this.plan.kierunki[Math.min(osady.length, this.plan.kierunki.length - 1)];
-    const wartosc = (biom: number) => (nast === 'zywnosc' ? ZIEMIA[biom].pole : nast === 'rzemioslo' ? ZIEMIA[biom].skala : 1);
+    const nast = this.kierunek(s, osady, osady.length);
+    // Kraina liczy się podwójnie: przez ziemię i przez to, jaki gród kiedyś w niej stanie
+    const moje = new Set(osady.map((q) => q.biom)), pasuje = (biom: number) => odnogi(nast).some((q) => ODNOGI[q].biomy.includes(biom) && (q !== 'hodowcy' || PASTWISKA.includes(biom)));
+    // Nowa kraina to inny skarb, inna bestia i lepsze szlaki; nad wodą wyżywi się każdy
+    const wartosc = (biom: number) => (nast === 'zywnosc' ? Math.max(ZIEMIA[biom].pole, biom === TOPIEL ? 1.5 : 0) : nast === 'rzemioslo' ? ZIEMIA[biom].skala : 1) * (moje.has(biom) ? 1 : nast === 'szlaki' ? 1.5 : 1.2) * (pasuje(biom) ? 1.25 : 1);
     const cel = [...s.teren.swiat.osady, ...s.teren.swiat.miejsca, ...s.ludy.podOsade()]
       .filter((p) => p.biom < BIOMOW && !s.czemuNie(this.gracz, { typ: 'osadnicy', osada: o.id, x: p.x, z: p.z }))
-      .map((p) => ({ p, w: s.dojscia(o).koszt[s.teren.najblizsze(p.x, p.z)] / wartosc(p.biom) })).sort((a, b) => a.w - b.w)[0];
+      .map((p) => ({ p, w: s.daleko(o, p.x, p.z) / wartosc(p.biom) })).sort((a, b) => a.w - b.w)[0];
     if (cel) s.rozkaz(this.gracz, { typ: 'osadnicy', osada: o.id, x: cel.p.x, z: cel.p.z });
     return 0;
   }

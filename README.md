@@ -21,10 +21,12 @@
 - **One rule for winning:** the last player with a settlement wins. Matches between bots last about 40 minutes.
 - **Towns that follow the land.** The map has eight biomes on five terrain levels. A town can spread over several terraces joined by stairs. Fields yield more below the main building, towers hit harder above it.
 - **Four directions:** Food, Crafts, War and Trade. Each one changes the main building and what the town can do. There is no limit on settlements, but every next one costs more and slows down growth everywhere.
+- **Eight branches.** At the last level each direction splits in two, and each branch brings something nobody else has: fishing harbours, war aurochs, digging up old weapons, catapults that shoot over walls, tamed beasts, a second wall, exchange and a hired company, or passages through the fog. Most of them work best in particular lands.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.
 - **Fighting with a purpose.** Beasts guard their lairs and leave loot. Archers need a tower, armoured soldiers need iron, riders need horses, and hunters need a beaten lair.
 - **Two peoples to win over or to conquer.** The Gwarkowie are miners in a stone village; the Mglarze live on stilts in the swamp fog. Gifts and favours earn their trust, trust brings trade and then an alliance: they defend your towns, join your attacks, teach you a unit nobody else can train, dig under walls or blind enemy towers with fog. Beat them instead and you choose between a steady tribute and one big plunder that leaves only ruins.
 - **The fog brings bosses.** Whoever claims a great place first wakes one. It gathers strength and then marches on a town. Beating it leaves a trophy that lasts for the whole match.
+- **No mopping up.** An army that has razed a town can march straight on to the next one, and a side with no chance left asks for peace. At the end a chronicle shows the strength of both sides through the whole match.
 - **No hidden odds.** Before every fight the game shows the result, worked out with the same code that will run the battle.
 
 | | |
@@ -63,6 +65,7 @@ npm ci
 npm run dev        # http://localhost:5199
 npm run build      # one file: dist/index.html
 npm run balance -- 13,22 75 rozwoj:zwr/rozwoj:szr   # maps, minutes, plans
+npm run balance:all  # 64 matches in parallel and one summary
 ```
 
 Plans are written as a style and the directions of the next settlements: `z` Food, `r` Crafts, `w` War, `s` Trade.

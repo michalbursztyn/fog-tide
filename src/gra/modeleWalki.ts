@@ -5,6 +5,7 @@ import { T } from '../mapa/duszki';
 import { hash } from '../mapa/szum';
 import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, razy } from './modele';
 import { FIGURKI_LUDOW } from './modeleLudow';
+import { machina } from './modeleOdnog';
 import { JEDNOSTEK, type Boss, type Jednostka, type Ktokolwiek } from './zasady';
 
 const K = {
@@ -87,6 +88,20 @@ function taran(): Budowla {
   return b.czworo([-0.5, 1.68, 0.82], [0.5, 1.68, 0.82], [0.5, 2.3, 0.2], [-0.5, 2.3, 0.2], GRACZ, 1).czworo([0.5, 1.68, -0.82], [-0.5, 1.68, -0.82], [-0.5, 2.3, -0.2], [0.5, 2.3, -0.2], GRACZ, 1);
 }
 
+/** Tur w kropierzu i z okutym czołem: niski, szeroki, rogi wystają daleko przed niego. */
+function turBojowy(): Budowla {
+  const b = new Budowla(7), s = hex('#3a2b1f');
+  b.cienPod(-0.4, 0, 0.9).cienPod(0.6, 0, 0.9);
+  for (const x of [-0.72, 0.62]) for (const z of [-0.28, 0.28]) b.blok(x, 0, z, 0.26, 0.7, 0.24, razy(s, 0.7));
+  b.blok(0, 0.62, 0, 2, 0.9, 0.86, s).blok(-0.15, 0.5, 0, 1.4, 1.06, 0.95, GRACZ, { tryb: 1, zwez: 0.94 }).blok(0.55, 1.35, 0, 0.8, 0.42, 0.72, razy(s, 1.25), { zwez: 0.7 });
+  b.blok(1.25, 0.72, 0, 0.7, 0.55, 0.55, razy(s, 1.15)).blok(1.5, 0.8, 0, 0.3, 0.5, 0.62, K.stal, { zwez: 0.8 }).blok(1.66, 0.62, 0, 0.16, 0.26, 0.4, razy(s, 0.5));
+  for (const z of [-1, 1]) b.rura([[1.3, 1.2, z * 0.24], [1.45, 1.22, z * 0.75], [1.95, 1.5, z * 0.82]], [0.11, 0.1, 0.03], 5, () => K.kosc, 0, true);
+  return b.drag([-1, 1.4, 0], [-1.2, 0.5, 0], 0.06, KOL.belka);
+}
+const katapulta = (): Budowla => { const b = machina(new Budowla(8).cienPod(-0.9, 0, 1.2).cienPod(0.9, 0, 1.2), 0, 0, 1, true); return b.czworo([-0.6, 0.35, 0.92], [0.9, 0.35, 0.92], [0.9, 1.05, 0.84], [-0.6, 1.05, 0.84], GRACZ, 1).czworo([0.9, 0.35, -0.92], [-0.6, 0.35, -0.92], [-0.6, 1.05, -0.84], [0.9, 1.05, -0.84], GRACZ, 1); };
+/** Pocisk katapulty. */
+const pocisk = (): Budowla => { const b = new Budowla(9); b.glaz([0, 0, 0], [0.34, 0.3, 0.34], 9, () => K.skala, 1, 5); return b; };
+
 // ───────── Bestie ─────────
 /** Niski, z opuszczonym łbem i uniesionym karkiem. */
 function wilk(): Budowla {
@@ -121,6 +136,11 @@ function ghul(): Budowla {
   b.blok(0.74, 0.8, 0, 0.42, 0.34, 0.34, razy(c, 1.15), { zwez: 0.85 }).blok(0.92, 0.74, 0, 0.16, 0.12, 0.28, K.krew);
   return oczy(b, 0.92, 0.98, 0.1, 0.07, OKO);
 }
+/** Oswojona bestia nosi obrożę i derkę w barwach właściciela, a oczy świecą jej spokojniej. */
+const oswojona = (b: Budowla, szyja: V, g: number, grzbiet: V, dl: number, szer: number): Budowla => {
+  b.blok(szyja[0], szyja[1], 0, 0.17, g, g * 1.05, GRACZ, S).blok(szyja[0] + 0.12, szyja[1] - 0.08, 0, 0.1, 0.14, 0.14, K.zloto);
+  return b.blok(grzbiet[0], grzbiet[1], 0, dl, 0.3, szer, GRACZ, S).drag([szyja[0], szyja[1] + g * 0.5, g * 0.5], [grzbiet[0], grzbiet[1] + 0.2, szer * 0.5], 0.035, KOL.zelazo);
+};
 /** Pan lasu: pień z korzeni, czaszka jelenia i poroże szersze niż barki. */
 function leszy(): Budowla {
   const b = new Budowla(14), c = K.kora;
@@ -384,10 +404,14 @@ const strzala = (): Budowla => new Budowla(95).drag([-0.45, 0, 0], [0.45, 0, 0],
 /** Co zostaje po poległym: tarcza i złamana włócznia. */
 const slad = (): Budowla => new Budowla(96).blok(0, 0.02, 0, 0.62, 0.08, 0.55, GRACZ, { ...S, kat: 0.5 }).blok(0, 0.1, 0, 0.14, 0.05, 0.14, K.stal).drag([-0.6, 0.06, 0.45], [0.5, 0.09, 0.6], 0.04, KOL.jasna) as Budowla;
 
-const FIGURKI: Record<Ktokolwiek, () => Bryla> = { wojownik, lucznik, zbrojny, konny, lowca, taran, ...FIGURKI_LUDOW, wilk, utopiec, ghul, leszy, gryf, zmora, kosciej, zmij };
+const FIGURKI: Record<Ktokolwiek, () => Bryla> = {
+  wojownik, lucznik, zbrojny, konny, lowca, taran, turBojowy, katapulta,
+  wilkOswojony: () => oswojona(wilk(), [0.66, 0.66, 0], 0.46, [-0.15, 0.72, 0], 0.75, 0.46), utopiecOswojony: () => oswojona(utopiec(), [0.3, 1.12, 0], 0.62, [-0.16, 0.86, 0], 0.62, 0.78), ghulOswojony: () => oswojona(ghul(), [0.52, 0.72, 0], 0.5, [-0.05, 0.86, 0], 0.62, 0.68),
+  ...FIGURKI_LUDOW, wilk, utopiec, ghul, leszy, gryf, zmora, kosciej, zmij,
+};
 export const WALCZACY = Object.keys(FIGURKI) as Ktokolwiek[];
 /** Skala na mapie i promień miejsca, które zajmuje w szyku. Bossy są większe od domów. */
-export const ROZMIAR: Partial<Record<Ktokolwiek, { skala: number; r: number }>> = { taran: { skala: 1.1, r: 1.5 }, konny: { skala: 1.15, r: 0.95 }, mlotnik: { skala: 1.2, r: 0.75 }, mglarz: { skala: 1.2, r: 0.6 }, leszy: { skala: 1.25, r: 1.7 }, gryf: { skala: 1.25, r: 2 }, zmora: { skala: 1.7, r: 2.2 }, kosciej: { skala: 1.75, r: 2.2 }, zmij: { skala: 1.6, r: 3.2 } };
+export const ROZMIAR: Partial<Record<Ktokolwiek, { skala: number; r: number }>> = { taran: { skala: 1.1, r: 1.5 }, katapulta: { skala: 1.1, r: 1.5 }, turBojowy: { skala: 1.15, r: 1.05 }, wilkOswojony: { skala: 1.2, r: 0.75 }, utopiecOswojony: { skala: 1.2, r: 0.7 }, ghulOswojony: { skala: 1.2, r: 0.75 }, konny: { skala: 1.15, r: 0.95 }, mlotnik: { skala: 1.2, r: 0.75 }, mglarz: { skala: 1.2, r: 0.6 }, leszy: { skala: 1.25, r: 1.7 }, gryf: { skala: 1.25, r: 2 }, zmora: { skala: 1.7, r: 2.2 }, kosciej: { skala: 1.75, r: 2.2 }, zmij: { skala: 1.6, r: 3.2 } };
 export const TROFEUM: Record<Boss, string> = { zmora: 'calun', kosciej: 'miecz', zmij: 'luska' };
 export const jestJednostka = (k: Ktokolwiek): k is Jednostka => (JEDNOSTEK as Ktokolwiek[]).includes(k);
 Object.assign(MODELE, {
@@ -395,5 +419,5 @@ Object.assign(MODELE, {
   mur1_0: () => palisada(0), mur1_1: () => palisada(1), mur1_2: () => palisada(2), mur2_0: () => murowany(0), mur2_1: () => murowany(1), mur2_2: () => murowany(2),
   l_wilki0: () => wilki(false), l_wilki1: () => wilki(true), l_utopce0: () => utopce(false), l_utopce1: () => utopce(true), l_ghule0: () => ghule(false), l_ghule1: () => ghule(true),
   l_leszy0: () => ostoja(false), l_leszy1: () => ostoja(true), l_gryf0: () => gniazdo(false), l_gryf1: () => gniazdo(true), posterunek0: () => posterunek(false), posterunek1: () => posterunek(true),
-  calun, miecz, luska, zgliszcza, strzala, slad,
+  calun, miecz, luska, zgliszcza, strzala, slad, pocisk,
 } satisfies Record<string, () => Bryla>);

@@ -5,11 +5,11 @@ import { Bot, type Plan } from '../src/gra/bot';
 import { Stan, type Zdarzenie } from '../src/gra/stan';
 import { Teren } from '../src/gra/teren';
 import { ile } from '../src/gra/walka';
-import { BUDYNKI, LOKACJE, POZIOMY_OSADY, type Kierunek } from '../src/gra/zasady';
+import { BUDYNKI, LOKACJE, ODNOGI, POZIOMY_OSADY, type Kierunek, type Odnoga } from '../src/gra/zasady';
 
 const K: Record<string, Kierunek> = { z: 'zywnosc', r: 'rzemioslo', w: 'wojna', s: 'szlaki' };
-/** Zapis planu: styl i kierunki kolejnych osad, na przykład rozwoj:zrs; z minusem na końcu bot nie rusza lokacji, a z „x” nie rozmawia z ludami. */
-export const plan = (t: string): Plan => { const [styl, k] = t.split(':'); return { styl: styl as Plan['styl'], kierunki: [...k.replace(/[-x]/g, '')].map((c) => K[c]), teren: !k.endsWith('-'), ludy: !k.endsWith('x') }; };
+/** Zapis planu: styl i kierunki kolejnych osad, na przykład rozwoj:zrs; z minusem na końcu bot nie rusza lokacji, a z „x” nie rozmawia z ludami. Po plusie odnogi do porównań: rozwoj:zrs+rybacy. */
+export const plan = (t: string): Plan => { const [styl, reszta] = t.split(':'), [k, ...q] = reszta.split('+'); return { odnogi: Object.fromEntries((q as Odnoga[]).map((o) => [ODNOGI[o].kierunek, o])), styl: styl as Plan['styl'], kierunki: [...k.replace(/[-x]/g, '')].map((c) => K[c]), teren: !k.endsWith('-'), ludy: !k.endsWith('x') }; };
 
 const gotowe = new Map<number, { w: ReturnType<typeof stworz>; sztuki: ReturnType<typeof rozsyp>['sztuki'] }>();
 /** Mapa liczy się raz, mecze na niej są osobne. */

@@ -6,7 +6,9 @@ import { BOR, KOSCI, LEGI, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS } from '../mapa
 export const TIK = 0.25;
 
 export type Kierunek = 'zywnosc' | 'rzemioslo' | 'wojna' | 'szlaki';
-export type Rodzaj = 'chata' | 'pole' | 'drwal' | 'kamieniolom' | 'mlyn' | 'warsztat' | 'koszary' | 'targ' | 'schody' | 'wieza';
+/** Odnoga kierunku, wybierana przy przejściu na najwyższy poziom. Każda dodaje coś, czego nie umie nikt inny. */
+export type Odnoga = 'rybacy' | 'hodowcy' | 'kopacze' | 'ciesle' | 'pogromcy' | 'twierdza' | 'kupcy' | 'latarnicy';
+export type Rodzaj = 'chata' | 'pole' | 'drwal' | 'kamieniolom' | 'mlyn' | 'warsztat' | 'koszary' | 'targ' | 'schody' | 'wieza' | 'przystan';
 
 export interface OpisBudynku {
   nazwa: string;
@@ -22,6 +24,8 @@ export interface OpisBudynku {
   zasieg?: number;
   /** Tylko dla osady o tym kierunku. */
   kierunek?: Kierunek;
+  /** Tylko dla osady o tej odnodze. */
+  odnoga?: Odnoga;
   opis: string;
 }
 
@@ -31,11 +35,12 @@ export const BUDYNKI: Record<Rodzaj, OpisBudynku> = {
   drwal: { nazwa: 'Drwal', koszt: 18, ludzie: 2, praca: 20, r: 2.6, zasieg: 14, opis: 'Daje materiały. Potrzebuje drzew w zasięgu.' },
   kamieniolom: { nazwa: 'Kamieniołom', koszt: 35, ludzie: 4, praca: 36, r: 3.3, zasieg: 13, opis: 'Daje dużo materiałów. Musi stać pod skalną ścianą.' },
   mlyn: { nazwa: 'Młyn', koszt: 60, ludzie: 2, praca: 45, r: 2.8, zasieg: 14, kierunek: 'zywnosc', opis: 'Pola w zasięgu dają o 50% więcej. Młyn stojący wyżej niż główny budynek łapie wiatr: o 75%.' },
-  warsztat: { nazwa: 'Warsztat', koszt: 60, ludzie: 2, praca: 45, r: 2.9, zasieg: 14, kierunek: 'rzemioslo', opis: 'Drwale i kamieniołomy w zasięgu dają o 50% więcej. Buduje tarany.' },
+  warsztat: { nazwa: 'Warsztat', koszt: 60, ludzie: 2, praca: 45, r: 2.9, zasieg: 14, kierunek: 'rzemioslo', opis: 'Drwale i kamieniołomy w zasięgu dają o 75% więcej. Buduje tarany.' },
   koszary: { nazwa: 'Koszary', koszt: 55, ludzie: 0, praca: 45, r: 3.2, kierunek: 'wojna', opis: 'Miejsce dla 6 żołnierzy.' },
   wieza: { nazwa: 'Wieża', koszt: 70, ludzie: 1, praca: 50, r: 1.9, opis: 'Strzela do wszystkich, którzy atakują tę osadę. Wyżej niż główny budynek: o połowę mocniej. Pozwala szkolić łuczników.' },
   schody: { nazwa: 'Schody', koszt: 25, ludzie: 0, praca: 24, r: 1.5, opis: 'Łączą dwa tarasy przy skalnej ścianie. Otwierają nowe miejsce i skracają drogi.' },
   targ: { nazwa: 'Targ', koszt: 60, ludzie: 2, praca: 45, r: 3.4, kierunek: 'szlaki', opis: 'Wozy do innych Twoich osad i obsadzonych lokacji przywożą żywność i materiały.' },
+  przystan: { nazwa: 'Przystań', koszt: 45, ludzie: 2, praca: 36, r: 2.6, zasieg: 11, odnoga: 'rybacy', opis: 'Daje dużo żywności na każdej ziemi. Musi stać nad wodą, a przystanie stojące blisko siebie dzielą się rybami.' },
 };
 export const RODZAJE = Object.keys(BUDYNKI) as Rodzaj[];
 
@@ -43,13 +48,17 @@ export const RODZAJE = Object.keys(BUDYNKI) as Rodzaj[];
 export const Z_POLA = 10;
 export const Z_DRWALA = 12;
 export const Z_KAMIENIOLOMU = 23;
+export const Z_PRZYSTANI = 22;
+/** Tak blisko brzegu musi stać przystań i tak głęboka musi tam być woda. */
+export const DO_WODY = 4.2;
+export const GLEBOKO = 0.15;
 /** Tyle drzew w zasięgu daje drwalowi pełną wydajność. */
 export const DRZEW_NA_DRWALA = 12;
 /** Najdalej tyle pól od skalnej ściany może stać kamieniołom. */
 export const DO_SKALY = 8;
 /** Wolny mieszkaniec zbiera chrust: tyle materiałów na minutę. */
 export const Z_CHRUSTU = 1;
-export const PREMIA_WARSZTATU = 0.5;
+export const PREMIA_WARSZTATU = 0.75;
 /** Wysokość ma znaczenie w obie strony: niżej lepiej rośnie, wyżej lepiej wieje. */
 export const PREMIA_MLYNA_WYZEJ = 0.75;
 export const PREMIA_POLA_NIZEJ = 0.2;
@@ -93,8 +102,8 @@ export const POZIOMY_OSADY: OpisPoziomu[] = [
 
 export interface OpisKierunku {
   nazwa: string;
-  /** Nazwa głównego budynku na poziomie 2 i 3. */
-  dwor: [string, string];
+  /** Nazwa głównego budynku na poziomie 2; na poziomie 3 nazywa go odnoga. */
+  dwor: string;
   skrot: string;
   /** Co daje sam kierunek na poziomie 2 i 3. */
   daje: [string, string];
@@ -103,15 +112,55 @@ export interface OpisKierunku {
   budynek: Rodzaj;
 }
 export const KIERUNKI: Record<Kierunek, OpisKierunku> = {
-  zywnosc: { nazwa: 'Żywność', dwor: ['Dwór', 'Wielki dwór'], skrot: 'Szybko rośnie i oswaja stada.', daje: ['Nowy mieszkaniec przybywa o 30% szybciej', 'Nowy mieszkaniec przybywa o 50% szybciej'], stale: 'Tylko stąd oswoisz tury i konie.', budynek: 'mlyn' },
-  rzemioslo: { nazwa: 'Rzemiosło', dwor: ['Kuźnica', 'Wielka kuźnica'], skrot: 'Buduje taniej i ma najmocniejsze mury.', daje: ['Wszystko, co się buduje, kosztuje o 25% mniej', 'Wszystko, co się buduje, kosztuje o 40% mniej'], stale: 'Mury wytrzymują 2 razy więcej, lokacje odbudowuje 2 razy szybciej, a wojska mieści o połowę więcej.', budynek: 'warsztat' },
-  wojna: { nazwa: 'Wojna', dwor: ['Warownia', 'Twierdza'], skrot: 'Ma najwięcej wojska.', daje: ['Żołnierze o jedną trzecią tańsi', 'Żołnierze o jedną trzecią tańsi i szkoleni 2 razy szybciej'], stale: '', budynek: 'koszary' },
-  szlaki: { nazwa: 'Szlaki', dwor: ['Zajazd', 'Wielki zajazd'], skrot: 'Zarabia na osadach i lokacjach, ma najtańszych sojuszników.', daje: ['Osadnicy wysłani stąd kosztują o 25% mniej', 'Osadnicy wysłani stąd kosztują o 40% mniej'], stale: 'Żołnierze to najemnicy: 2 razy drożsi, ale mieści się ich 2 razy więcej i nie ubywa przez nich mieszkańców. Dary stąd dają o połowę więcej przychylności, a pomoc sojuszników kosztuje jej o połowę mniej.', budynek: 'targ' },
+  zywnosc: { nazwa: 'Żywność', dwor: 'Dwór', skrot: 'Szybko rośnie i oswaja stada.', daje: ['Na nowego mieszkańca czeka się o 20% krócej', 'Na nowego mieszkańca czeka się o 40% krócej'], stale: 'Tylko stąd oswoisz tury i konie.', budynek: 'mlyn' },
+  rzemioslo: { nazwa: 'Rzemiosło', dwor: 'Kuźnica', skrot: 'Buduje taniej i ma najmocniejsze mury.', daje: ['Wszystko, co się buduje, kosztuje o 30% mniej', 'Wszystko, co się buduje, kosztuje o 45% mniej'], stale: 'Mury wytrzymują 2 razy więcej, lokacje odbudowuje 2 razy szybciej, a wojska mieści o połowę więcej.', budynek: 'warsztat' },
+  wojna: { nazwa: 'Wojna', dwor: 'Warownia', skrot: 'Ma najwięcej wojska.', daje: ['Żołnierze o 40% tańsi', 'Żołnierze o 40% tańsi i szkoleni 2 razy szybciej'], stale: '', budynek: 'koszary' },
+  szlaki: { nazwa: 'Szlaki', dwor: 'Zajazd', skrot: 'Zarabia na osadach i lokacjach, ma najtańszych sojuszników.', daje: ['Osadnicy wysłani stąd kosztują o 25% mniej', 'Osadnicy wysłani stąd kosztują o 40% mniej'], stale: 'Żołnierze to najemnicy: 2 razy drożsi, ale mieści się ich 2 razy więcej i nie ubywa przez nich mieszkańców. Dary stąd dają o połowę więcej przychylności, a pomoc sojuszników kosztuje jej o połowę mniej.', budynek: 'targ' },
 };
 export const KIERUNKOW = Object.keys(KIERUNKI) as Kierunek[];
+
+// ───────── Odnogi ─────────
+export interface OpisOdnogi {
+  kierunek: Kierunek;
+  nazwa: string;
+  /** Nazwa głównego budynku na poziomie 3. */
+  dwor: string;
+  daje: string;
+  /** Biomy, w których ta odnoga działa najlepiej. Nad wodę i na wysokość patrzy się osobno. */
+  biomy: number[];
+}
+/** Tur pasie się sam tylko na otwartej ziemi; gdzie indziej trzeba mu dowozić paszę. */
+export const PASTWISKA = [LEGI, WRZOS, POLANA];
+/** Katapulty buduje się z długich pni. */
+export const PUSZCZA = [BOR];
+/** Tu pod ziemią leży najwięcej: stare kurhany i zasypane popiołem osady. */
+export const STARE_ZIEMIE = [KOSCI, POPIEL];
+/** Kopacze: co ile sekund coś znajdą zwykle i na starych ziemiach, ile materiałów i ilu mieszkańców uzbroi jedno znalezisko. */
+export const WYKOP = { co: 100, stareZiemie: 55, material: 80, zbroi: 2 };
+/** Drugi mur twierdzy: ile wytrzyma na najniższym tarasie i ile dodaje każdy poziom wyżej. */
+export const DRUGI_MUR = { zycie: 320, wyzej: 140 };
+/** Kupcy: ile oddają za ile bierzesz, o ile lepiej za każdą krainę na szlakach, i najemna kompania od ręki. */
+export const KURS = { bierze: 60, daje: 36, zaKraine: 6 };
+export const KOMPANIA = { material: 100, zywnosc: 90, wojsko: { wojownik: 3, lucznik: 2 }, co: 40 };
+/** Ilu poległych wrogów musi paść, żeby jeden wstał jako ghul po stronie tego, kto ma ghule. */
+export const GHUL_Z = 3;
+/** Od tylu oswojonych wilków wataha bije mocniej. */
+export const WATAHA = { od: 5, razy: 1.5 };
+export const ODNOGI: Record<Odnoga, OpisOdnogi> = {
+  rybacy: { kierunek: 'zywnosc', nazwa: 'Rybacy', dwor: 'Dwór rybacki', biomy: [LEGI, TOPIEL, TURNIE], daje: `Nowy budynek nad wodą: Przystań. Dwie osoby łowią ${Z_PRZYSTANI} żywności na minutę, niezależnie od ziemi` },
+  hodowcy: { kierunek: 'zywnosc', nazwa: 'Hodowcy', dwor: 'Dwór hodowców', biomy: PASTWISKA, daje: 'Nowy żołnierz: tur bojowy. Płaci się za niego żywnością, nie zabiera mieszkańca i taranuje mury. Na otwartej ziemi jest dużo tańszy' },
+  kopacze: { kierunek: 'rzemioslo', nazwa: 'Kopacze', dwor: 'Dom kopaczy', biomy: STARE_ZIEMIE, daje: `Co ${WYKOP.co} s wykopują coś spod ziemi: materiały albo starą broń, która zamienia mieszkańców w zbrojnych. Ty wybierasz, czego szukają. Na Kościskach i Popielisku znajdują prawie 2 razy szybciej` },
+  ciesle: { kierunek: 'rzemioslo', nazwa: 'Cieśle', dwor: 'Dom machin', biomy: PUSZCZA, daje: 'Nowa machina: katapulta. Razi obrońców ponad murem, zanim jeszcze runie. W Starym Borze jest dużo tańsza' },
+  pogromcy: { kierunek: 'wojna', nazwa: 'Pogromcy bestii', dwor: 'Dom pogromców', biomy: [BOR, TOPIEL, WRZOS, POPIEL, KOSCI], daje: 'Oswajają bestie z tej krainy i biorą je do wojska za samą żywność. Wilki biją mocniej w watasze, utopce wytrzymują najwięcej, a ghule wskrzeszają poległych' },
+  twierdza: { kierunek: 'wojna', nazwa: 'Twierdza', dwor: 'Twierdza', biomy: [TURNIE], daje: 'Drugi mur wokół głównego budynku. Gdy padnie pierwszy, obrońcy cofają się za niego i walczą dalej bez strat. Im wyżej leży osada, tym jest mocniejszy' },
+  kupcy: { kierunek: 'szlaki', nazwa: 'Kupcy', dwor: 'Dom kupców', biomy: [], daje: 'Wymiana żywności na materiały i odwrotnie w każdej chwili oraz najemna kompania, która staje pod bronią od razu. Im więcej różnych krain łączą Twoje osady, tym lepszy kurs' },
+  latarnicy: { kierunek: 'szlaki', nazwa: 'Latarnicy', dwor: 'Dom latarników', biomy: [], daje: 'Kto stąd wyrusza, przechodzi przez mgłę i wychodzi z niej przy tej Twojej osadzie albo lokacji, z której jest najbliżej do celu' },
+};
+export const ODNOG = Object.keys(ODNOGI) as Odnoga[];
+export const odnogi = (k: Kierunek): Odnoga[] => ODNOG.filter((q) => ODNOGI[q].kierunek === k);
 /** Mnożniki z tabeli powyżej: poziom 2, poziom 3. */
-export const TEMPO_ZYWNOSCI = [0.7, 0.5];
-export const ZNIZKA_RZEMIOSLA = [0.75, 0.6];
+export const TEMPO_ZYWNOSCI = [0.8, 0.6];
+export const ZNIZKA_RZEMIOSLA = [0.7, 0.55];
 export const ZNIZKA_SZLAKOW = [0.75, 0.6];
 
 /** Co ile sekund przybywa mieszkaniec, gdy jest jedzenie i wolne miejsce. */
@@ -129,8 +178,8 @@ export const STRAZ = [0, 7, 17];
 export const W_KOSZARACH = 6;
 /** Ile razy więcej wojska niż zwykle utrzyma bez koszar osada o takim kierunku. */
 export const WIECEJ_WOJSKA: Partial<Record<Kierunek, number>> = { szlaki: 2, rzemioslo: 1.5 };
-/** Wojna szkoli o jedną trzecią taniej; Szlaki najmują za podwójną, ale nie zabierają mieszkańca. */
-export const ZNIZKA_WOJNY = 0.67;
+/** Wojna szkoli o 40% taniej; Szlaki najmują za podwójną, ale nie zabierają mieszkańca. */
+export const ZNIZKA_WOJNY = 0.6;
 export const DROZSI_NAJEMNICY = 2;
 
 /** Jeden szlak targu, na minutę; więcej, gdy osady leżą w różnych biomach. */
@@ -257,7 +306,9 @@ export const ZE_SZLAKU_LOKACJI = 6;
 
 // ───────── Wojsko i bestie ─────────
 /** Każdą jednostkę odblokowuje się inaczej: poziomem, budynkiem, skarbem, pokonaniem bestii albo sojuszem z ludem. */
-export type Jednostka = 'wojownik' | 'lucznik' | 'zbrojny' | 'konny' | 'lowca' | 'taran' | 'mlotnik' | 'mglarz';
+export type Jednostka = 'wojownik' | 'lucznik' | 'zbrojny' | 'konny' | 'lowca' | 'taran' | 'mlotnik' | 'mglarz' | 'turBojowy' | 'katapulta' | Oswojona;
+/** Bestie w służbie pogromców; które, zależy od krainy. */
+export type Oswojona = 'wilkOswojony' | 'utopiecOswojony' | 'ghulOswojony';
 export type Bestia = 'wilk' | 'utopiec' | 'ghul' | 'leszy' | 'gryf' | Boss;
 export type Boss = 'zmora' | 'kosciej' | 'zmij';
 export type Ktokolwiek = Jednostka | Bestia;
@@ -282,6 +333,11 @@ export const JEDNOSTKI: Record<Ktokolwiek, OpisJednostki> = {
   taran: { nazwa: ['taran', 'tarany', 'taranów'], atak: 0, zycie: 60, burzy: 9, szereg: 3, opis: 'Burzy mury i budynki, z ludźmi nie walczy' },
   mlotnik: { nazwa: ['młotnik', 'młotnicy', 'młotników'], atak: 1.5, zycie: 38, burzy: 3, szereg: 0, opis: 'Walczy z ludźmi i kruszy mury prawie 4 razy szybciej niż wojownik' },
   mglarz: { nazwa: ['mglarz', 'mglarze', 'mglarzy'], atak: 1.2, zycie: 16, burzy: 0.2, szereg: 2, opis: 'Każdy osłabia ciosy i strzały wroga o 4%, wszyscy razem najwyżej o 40%' },
+  turBojowy: { nazwa: ['tur bojowy', 'tury bojowe', 'turów bojowych'], atak: 1.8, zycie: 58, burzy: 5, szereg: 0, opis: 'Staje z przodu i taranuje mury rogami' },
+  katapulta: { nazwa: ['katapulta', 'katapulty', 'katapult'], atak: 3, zycie: 30, burzy: 4, szereg: 3, opis: 'Razi obrońców także wtedy, gdy stoi jeszcze mur' },
+  wilkOswojony: { nazwa: ['oswojony wilk', 'oswojone wilki', 'oswojonych wilków'], atak: 1.3, zycie: 20, burzy: 0.2, szereg: 1, opis: `W watasze, czyli od ${WATAHA.od} sztuk, bije o połowę mocniej` },
+  utopiecOswojony: { nazwa: ['oswojony utopiec', 'oswojone utopce', 'oswojonych utopców'], atak: 1, zycie: 46, burzy: 0.4, szereg: 0, opis: 'Staje z przodu i trudno go dobić' },
+  ghulOswojony: { nazwa: ['oswojony ghul', 'oswojone ghule', 'oswojonych ghuli'], atak: 1.2, zycie: 26, burzy: 0.6, szereg: 1, opis: `Po wygranej bitwie co ${GHUL_Z}. poległy wróg wstaje jako kolejny Twój ghul` },
   wilk: { nazwa: ['wilk', 'wilki', 'wilków'], atak: 1.2, zycie: 16, burzy: 0, szereg: 1, opis: 'Poluje w stadzie' },
   utopiec: { nazwa: ['utopiec', 'utopce', 'utopców'], atak: 1, zycie: 20, burzy: 0, szereg: 1, opis: 'Wciąga pod wodę' },
   ghul: { nazwa: ['ghul', 'ghule', 'ghuli'], atak: 1.1, zycie: 18, burzy: 0, szereg: 1, opis: 'Żywi się poległymi' },
@@ -292,7 +348,7 @@ export const JEDNOSTKI: Record<Ktokolwiek, OpisJednostki> = {
   zmij: { nazwa: ['Żmij', 'Żmije', 'Żmijów'], atak: 11, zycie: 380, burzy: 6, szereg: 0, opis: 'Pierwszy, który nauczył się latać we mgle' },
 };
 /** Czym płaci się za żołnierza i skąd wiadomo, jak go szkolić. */
-export const SZKOLENIE: Record<Jednostka, { koszt: number; praca: number; wymaga: string }> = {
+export const SZKOLENIE: Record<Jednostka, { /** Materiały. */ koszt: number; /** Żywność, jeśli to nią się płaci. */ zywnosc?: number; praca: number; wymaga: string; /** Zwierzęta i bestie nie zabierają mieszkańca. */ bezLudzi?: boolean }> = {
   wojownik: { koszt: 10, praca: 8, wymaga: 'poziom Osada' },
   lucznik: { koszt: 18, praca: 9, wymaga: 'wieża w tej osadzie' },
   zbrojny: { koszt: 45, praca: 13, wymaga: 'skarb Żelazo' },
@@ -301,7 +357,18 @@ export const SZKOLENIE: Record<Jednostka, { koszt: number; praca: number; wymaga
   taran: { koszt: 110, praca: 20, wymaga: 'warsztat w tej osadzie' },
   mlotnik: { koszt: 60, praca: 14, wymaga: 'sojusz z Gwarkami' },
   mglarz: { koszt: 40, praca: 12, wymaga: 'sojusz z Mglarzami' },
+  turBojowy: { koszt: 0, zywnosc: 75, praca: 14, wymaga: 'gród hodowców', bezLudzi: true },
+  katapulta: { koszt: 140, praca: 20, wymaga: 'gród cieśli' },
+  wilkOswojony: { koszt: 0, zywnosc: 45, praca: 12, wymaga: 'gród pogromców', bezLudzi: true },
+  utopiecOswojony: { koszt: 0, zywnosc: 60, praca: 14, wymaga: 'gród pogromców', bezLudzi: true },
+  ghulOswojony: { koszt: 0, zywnosc: 50, praca: 13, wymaga: 'gród pogromców', bezLudzi: true },
 };
+/** Tur na pastwisku i katapulta w puszczy: jaka część zwykłej ceny. */
+/** Żołnierze, których umie wyszkolić tylko gród z daną odnogą. */
+export const Z_ODNOGI: Partial<Record<Jednostka, Odnoga>> = { turBojowy: 'hodowcy', katapulta: 'ciesle', wilkOswojony: 'pogromcy', utopiecOswojony: 'pogromcy', ghulOswojony: 'pogromcy' };
+export const TANIEJ_U_SIEBIE = 0.6;
+/** Machiny nie idą na bestie ani na pomoc: same się nie obronią. */
+export const MACHINY: Jednostka[] = ['taran', 'katapulta'];
 export const JEDNOSTEK = Object.keys(SZKOLENIE) as Jednostka[];
 /** Szarża konnych rani tylko ludzi i bestie, więc mur zabiera im cały impet. */
 export const SZARZA = { czas: 10, razy: 4 };
@@ -333,6 +400,11 @@ export const WIEZ = [0, 2, 4];
 export const NAPRAWA = 3;
 /** Zburzona osada: część zapasów rywala, zwrot za budynki i część mieszkańców idą do zwycięzcy. */
 export const ZDOBYCZ = { zapasy: 0.35, budynki: 0.5, ludzie: 0.3 };
+
+/** Po zburzeniu osady wojsko obozuje na zgliszczach tyle sekund i czeka na rozkaz, dokąd iść dalej. */
+export const OBOZ = 45;
+/** Kiedy rywal proponuje, że się podda: najwcześniej w tej sekundzie i gdy ma najwyżej taką część siły zwycięzcy. */
+export const KAPITULACJA = { od: 900, sila: 0.22, ponownie: 300 };
 
 // ───────── Legowiska, wielkie miejsca i bossy ─────────
 /** Kto mieszka w jamie danej wielkości i co się tam zdobywa. */

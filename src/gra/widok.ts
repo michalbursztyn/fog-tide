@@ -6,6 +6,7 @@ import type { Scena } from '../mapa/scena';
 import { opis, przeswit, type Lokacja } from './lokacje';
 import { opisLudu, rozmiar, type Lud } from './ludy';
 import { DYM, FACHY, MODELE, modelBudynku, modelDworu, schody as modelSchodow, type Fach } from './modele';
+import { TURKUS } from './modeleOdnog';
 import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
 import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
 import { ROZMIAR, TROFEUM, WALCZACY, jestJednostka } from './modeleWalki';
@@ -20,7 +21,7 @@ import { BUDYNKI, SKARBOW, type Ktokolwiek, type Rodzaj } from './zasady';
 export const BARWY = ['#c2452b', '#4a82ad'];
 /** Główny budynek patrzy w stronę, z której na początku patrzy gracz. */
 export const OBROT_DWORU = 1.9;
-const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik' };
+const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik', przystan: 'rolnik' };
 const NAJWIECEJ = 420;
 const CHOD = 2.1;
 const GORA = new THREE.Vector3(0, 1, 0), BOK = new THREE.Vector3(0, 0, 1);
@@ -58,7 +59,7 @@ export class Widok {
     this.podglad.userData.bezCienia = true;
     scena.scene.add(this.grupa, this.podglad);
     this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY);
-    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'slad', 'woz', 'klab', ...ZWIERZETA.flatMap((q) => [q, `${q}Pasie`]), 'ptakGora', 'ptakDol', 'ptakSiedzi']) {
+    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'pocisk', 'slad', 'woz', 'klab', ...ZWIERZETA.flatMap((q) => [q, `${q}Pasie`]), 'ptakGora', 'ptakDol', 'ptakSiedzi']) {
       const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, scena.mat.stoi, NAJWIECEJ);
       m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
       this.grupa.add(m); this.tlum.set(f, { m, ile: 0 });
@@ -150,7 +151,7 @@ export class Widok {
       zmiany.push({ x, z, r: cien });
     };
     for (const o of s.osady) {
-      const model = modelDworu(o.kierunek, o.poziom), r = PROMIEN_DWORU[o.poziom];
+      const model = modelDworu(o.kierunek, o.poziom, o.odnoga, this.padlDrugi(o)), r = PROMIEN_DWORU[o.poziom];
       wymien(`o${o.id}`, `${model}${o.ulepsza ? '+' : ''}`, o.x, o.z, PROMIEN_DWORU[2], () => {
         const p = this.postaw(model, o.x, o.z, r, OBROT_DWORU, o.gracz);
         if (o.ulepsza) { const m = this.jeden(this.zNazwa('rusztowanieDuze')); m.setMatrixAt(0, this.ustaw(o.x, p.y, o.z, OBROT_DWORU)); p.rzeczy.push(m); m.computeBoundingSphere(); }
@@ -162,7 +163,9 @@ export class Widok {
       const etap = b.budowa ? 1 + Math.floor((1 - b.budowa / op.praca) * 3) : 4, klucz = `${model}|${etap}`;
       wymien(`b${b.id}`, klucz, b.x, b.z, op.r, () => {
         if (b.schody) return { klucz, rzeczy: [this.schody(b.schody, etap / 4)], y: b.schody.yDol, dym: [] };
-        const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, b.budowa ? 0.12 + etap * 0.2 : 1), wynik: Postawiony = { klucz, ...p, dym: b.budowa ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
+        // Pomost wychodzi poza obrys budynku, więc trzciny znikają też nad wodą
+        if (b.rodzaj === 'przystan') { const c = Math.cos(b.obrot), k = Math.sin(b.obrot); for (const d of [2.5, 5]) scena.oczysc(b.x + c * d, b.z + k * d, 2); scena.przerzedz(b.x, b.z, 6); }
+        const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, b.budowa ? 0.12 + etap * 0.2 : 1, undefined, b.rodzaj === 'przystan' ? 9 : undefined), wynik: Postawiony = { klucz, ...p, dym: b.budowa ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
         if (b.budowa && b.rodzaj !== 'pole') { const m = this.jeden(this.zNazwa('rusztowanie')), k = op.r / 2.4; m.setMatrixAt(0, this.ustaw(b.x, p.y, b.z, b.obrot, k, 1, k)); m.computeBoundingSphere(); wynik.rzeczy.push(m); }
         if (b.rodzaj === 'mlyn' && !b.budowa) { wynik.smigla = this.jeden(this.zNazwa('smigla'), false); wynik.smigla.frustumCulled = false; wynik.rzeczy.push(wynik.smigla); }
         return wynik;
@@ -283,7 +286,7 @@ export class Widok {
   }
   private swiatla(): void {
     const l: { x: number; z: number; y: number; r: number; kol: [number, number, number] }[] = [];
-    for (const o of this.s.osady) l.push({ x: o.x, z: o.z, y: this.s.teren.swiat.wys(o.x, o.z) + 2, r: 10 + o.poziom * 2, kol: o.kierunek === 'rzemioslo' ? [1, 0.36, 0.07] : [0.8, 0.38, 0.1] });
+    for (const o of this.s.osady) l.push({ x: o.x, z: o.z, y: this.s.teren.swiat.wys(o.x, o.z) + 2, r: 10 + o.poziom * 2, kol: o.odnoga === 'latarnicy' ? [TURKUS[0] * 0.8, TURKUS[1] * 0.8, TURKUS[2] * 0.8] : o.kierunek === 'rzemioslo' ? [1, 0.36, 0.07] : [0.8, 0.38, 0.1] });
     for (const b of this.s.budynki) if (!b.budowa && ['chata', 'warsztat', 'koszary', 'targ', 'wieza'].includes(b.rodzaj)) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + 1, r: 5.5, kol: [0.42, 0.2, 0.05] });
     for (const q of this.s.kraina.lokacje) {
       const swieci = q.budowa === 0 && q.zaloga ? { smolarnia: 7, popielarnia: 7, wapiennik: 8, kopalnia: 6, straznica: 12, zielarka: 6 }[q.typ as string] ?? 9 : q.typ === 'tulacze' && !q.pusta ? 7 : 0;
@@ -297,12 +300,13 @@ export class Widok {
   /** Mur runął albo ktoś go właśnie podniósł; to dzieje się bez rozkazu, więc trzeba pilnować samemu. */
   private murSieZmienil(): boolean {
     let n = 0;
-    for (const o of this.s.osady) if (o.mur) n = n * 2 + (o.murZycie < this.s.zycieMuru(o) * 0.35 ? 1 : 2);
+    for (const o of this.s.osady) { if (o.mur) n = n * 2 + (o.murZycie < this.s.zycieMuru(o) * 0.35 ? 1 : 2); if (o.odnoga === 'twierdza') n = n * 2 + (this.padlDrugi(o) ? 1 : 2); }
     for (const l of this.s.ludy.lista) n = n * 2 + (l.mur < opisLudu(l).mur * 0.35 ? 1 : 2);
     const inny = n !== this.stanMurow; this.stanMurow = n;
     return inny;
   }
   private stanMurow = 0;
+  private padlDrugi(o: Osada): boolean { return o.drugiMur < this.s.zycieDrugiegoMuru(o) * 0.35; }
   private droga(o: Osada, b: Punkt): Punkt[] { return this.s.teren.droga(this.s.dojscia(o), b.x, b.z); }
   /** Liczba i zajęcia figurek zgodne z tym, ilu ludzi naprawdę gdzie pracuje. */
   private przydziel(): void {
@@ -329,7 +333,7 @@ export class Widok {
   private dalej(l: Ludek): void {
     const { s } = this, o = s.osada(l.osada), los = hash(l.nr, Math.floor(s.czas * 4) + 7, 11), kat = hash(l.nr, Math.floor(s.czas * 4), 12) * 6.283;
     const b = l.praca ? s.budynek(l.praca) : undefined, obok = (p: Punkt, r: number): Punkt => ({ x: p.x + Math.cos(kat) * r, z: p.z + Math.sin(kat) * r });
-    if (l.fach === 'taran') { l.czeka = 60; return; }
+    if (l.fach === 'taran' || l.fach === 'katapulta') { l.czeka = 60; return; }
     if (jestJednostka(l.fach as Ktokolwiek)) { l.czeka = 2 + los * 6; const p = obok(o, PROMIEN_DWORU[2] + 1 + hash(l.nr, Math.floor(s.czas), 13) * 5); if (this.wolno(p)) this.idz(l, [p]); return; }
     if (!l.wPracy) {
       const gdzie = b ?? s.budynkiOsady(o.id)[Math.floor(los * s.budynkiOsady(o.id).length)];
@@ -447,17 +451,17 @@ export class Widok {
       this.obrecz(s.dol.x, s.dol.z, 1.1, kolor); this.obrecz(s.gora.x, s.gora.z, 1.1, kolor);
       return;
     }
-    const p = this.postaw(modelBudynku(rodzaj, o.poziom, 0, this.s.kraina.ma(o.gracz, 'wapno')), x, z, op.r, obrot, o.gracz);
+    const p = this.postaw(modelBudynku(rodzaj, o.poziom, 0, this.s.kraina.ma(o.gracz, 'wapno')), x, z, op.r, obrot, o.gracz, 1, undefined, rodzaj === 'przystan' ? 9 : undefined);
     for (const m of p.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
     this.podglad.add(...p.rzeczy); this.obrecz(x, z, op.r, kolor);
     if (op.zasieg && rodzaj !== 'kamieniolom') this.obrecz(x, z, op.zasieg, '#c9a45a', 0.18);
   }
   /** Pokazuje na próbę inny główny budynek w miejscu obecnego. */
-  podgladDworu(o: Osada, model: string | null): void {
+  podgladDworu(o: Osada, model: string | null, poziom = 1): void {
     const p = this.stoi.get(`o${o.id}`);
     if (p) for (const m of p.rzeczy) m.visible = !model;
     if (!model) return;
-    const n = this.postaw(model, o.x, o.z, PROMIEN_DWORU[1], OBROT_DWORU, o.gracz);
+    const n = this.postaw(model, o.x, o.z, PROMIEN_DWORU[poziom], OBROT_DWORU, o.gracz);
     for (const m of n.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
     this.podglad.add(...n.rzeczy);
   }

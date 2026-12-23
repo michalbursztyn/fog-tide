@@ -1,6 +1,6 @@
 // Panel lokacji, stada i legowiska: co tam jest, co z tego będzie i czego brakuje, żeby wysłać ludzi.
 import { NAZWY } from '../mapa/swiat';
-import { bezTaranow } from './dowodca';
+import { bezMachin } from './dowodca';
 import { MGLA, opis, type Lokacja, type Oddzial, type Potrzeba, type RozkazTerenu } from './lokacje';
 import { akcja, minuty, opisLupu, osob, pasekPracy, sklad } from './napisy';
 import { licznik, starcieO, wybrane, type Wybor } from './panelWojny';
@@ -14,7 +14,7 @@ const rozkaz = (o: Osada, l: Lokacja, cel: Cel, wojsko: Wojsko) => (cel === 'zaj
 /** Kto idzie, jeśli gracz sam nie wybrał: na wroga wszyscy, a do pustego miejsca tylu, ilu trzeba. */
 export function idacy(s: Stan, o: Osada, l: Lokacja, cel: Cel, w: Wybor): Wojsko {
   const wrog = cel === 'bij' || (cel === 'zajmij' && l.zaloga && l.zaloga.gracz !== o.gracz), moja = l.zaloga?.gracz === o.gracz;
-  const trzeba = () => s.kraina.potrzeba(o, l, cel).wojsko, w0 = wybrane(o, w, wrog ? (l.zaloga || !s.ludy.lud(l.id)?.mur ? bezTaranow(o.wojsko) : o.wojsko) : moja ? {} : trzeba());
+  const trzeba = () => s.kraina.potrzeba(o, l, cel).wojsko, w0 = wybrane(o, w, wrog ? (l.zaloga || !s.ludy.lud(l.id)?.mur ? bezMachin(o.wojsko) : o.wojsko) : moja ? {} : trzeba());
   return wrog || moja || ile(w0) ? w0 : trzeba();
 }
 /** Osada, z której pójdą ludzie: wskazana przez gracza albo najbliższa z tych, które mogą ich wysłać; do walki najsilniejsza. */

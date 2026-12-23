@@ -10,7 +10,7 @@ import { PROMIEN_DWORU, granica, type Stan } from './stan';
 import { naDrodze } from './teren';
 import { ile as ilu, rodzaje, type Wojsko } from './walka';
 import type { Bitwa } from './wojna';
-import { BOSSY, JEDNOSTKI, type Ktokolwiek, type TypLokacji } from './zasady';
+import { BOSSY, JEDNOSTKI, MACHINY, SZKOLENIE, type Ktokolwiek, type TypLokacji } from './zasady';
 
 /** Rysuje jedną figurkę: model, miejsce, wysokość, kierunek, skala, barwa. */
 export type Rysuj = (co: string, x: number, y: number, z: number, kat: number, skala?: number, barwa?: string, jasnosc?: number, /** O ile radianów unosi przód. */ wznosi?: number) => void;
@@ -31,6 +31,9 @@ interface Slad extends Punkt { kat: number; barwa?: string; czas: number }
 /** Każdy żołnierz osobno, od pierwszego szeregu do ostatniego. */
 const lista = (w: Wojsko): Ktokolwiek[] => rodzaje(w).sort((a, b) => JEDNOSTKI[a].szereg - JEDNOSTKI[b].szereg).flatMap((k) => Array<Ktokolwiek>(w[k]!).fill(k));
 const MIEJSCA = { szereg: 1.25, rzad: 1.35 }, BIEG = 6, SLAD = 40;
+/** Na końską derkę wsiada tylko człowiek: zwierzęta, bestie i machiny idą same. */
+const siada = (k: string): boolean => !(k in SZKOLENIE) || (k !== 'konny' && !(MACHINY as string[]).includes(k) && !SZKOLENIE[k as keyof typeof SZKOLENIE].bezLudzi);
+const Z_MGLY = 15;
 const boss = (k: Ktokolwiek) => (BOSSY as Ktokolwiek[]).includes(k);
 interface Klucz extends Punkt { ile: number; barwa: string; /** Sekundy od zerwania się do lotu; 0, gdy siedzą. */ lot: number; nr: number }
 
@@ -56,7 +59,7 @@ export class WidokKrainy {
   klatka(dt: number, reszta: number, blisko: boolean): void {
     this.czas += dt; this.opary = [];
     const idacy = this.oddzialy(reszta, blisko);
-    for (const w of this.s.wyprawy) idacy.push(naDrodze(w.droga, w.przeszla));
+    for (const w of this.s.wyprawy) { idacy.push(naDrodze(w.droga, w.przeszla)); this.zMgly(w, w.z, w.przeszla); }
     for (const l of this.s.kraina.lokacje) { this.zaloga(l, blisko); if (GATUNEK[l.typ]) this.stado(l, dt, idacy, blisko); }
     this.bitwy(dt, blisko);
     this.woly(blisko);
@@ -68,7 +71,7 @@ export class WidokKrainy {
 
   // ───────── Ludzie ─────────
   private czlowiek(fach: string, x: number, z: number, kat: number, gracz: number, krok: number, konno = false): void {
-    const y = this.s.teren.podNogami(x, z), pieszo = !konno || fach === 'konny' || fach === 'taran' || gracz < 0;
+    const y = this.s.teren.podNogami(x, z), pieszo = !konno || !siada(fach) || gracz < 0;
     if (!pieszo) this.rysuj('kon', x, y + krok, z, kat, 1.05, SIERSC.kon[gracz]);
     this.rysuj(fach, x, y + krok + (pieszo ? 0 : 1.05), z, kat, ROZMIAR[fach as Ktokolwiek]?.skala ?? 1.15, this.barwa(fach, gracz));
   }
@@ -83,10 +86,25 @@ export class WidokKrainy {
       if (q.faza === 'praca') { const l = kraina.lokacja(q.miejsce)!; out.push(l); if (blisko) this.wkolo(l, q.ludzie, q.wojsko, q.gracz, q.cel === 'poluj' ? WYPAS * 0.6 : opis(l).r + (q.cel === 'posel' ? 1.6 : 0.4), 'osadnik'); continue; }
       const ile = q.przeszla + kraina.predkosc(q.gracz) * reszta, czolo = naDrodze(q.droga, ile);
       out.push(czolo);
+      if (q.faza === 'oboz') { this.obozuje(q, czolo, blisko); continue; }
+      if (!q.zPola) this.zMgly(q, q.osada, q.faza === 'powrot' ? q.dlugosc - ile : ile);
       if (q.gracz < 0) this.opary.push({ x: czolo.x, z: czolo.z, r: 17, h: 3.4 });
       if (blisko) this.kolumna(q, ile, czolo);
     }
     return out;
+  }
+  /** Ludzie latarników wychodzą z mgły daleko od domu: w tym miejscu na chwilę gęstnieje. */
+  private zMgly(q: { droga: Punkt[]; faza?: string }, osada: number, odWyjscia: number): void {
+    const o = this.s.osady.find((p) => p.id === osada), p = q.faza === 'powrot' ? q.droga[q.droga.length - 1] : q.droga[0];
+    if (o?.odnoga === 'latarnicy' && p && odWyjscia < Z_MGLY && Math.hypot(p.x - o.x, p.z - o.z) > 14) this.opary.push({ x: p.x, z: p.z, r: 13, h: 5 * (1 - odWyjscia / Z_MGLY) + 0.6 });
+  }
+  /** Wojsko na zgliszczach: ognisko, wóz z łupem i ludzie dookoła. */
+  private obozuje(q: Oddzial, p: Punkt, blisko: boolean): void {
+    if (!blisko) return;
+    const { podNogami } = this.s.teren, y = podNogami.call(this.s.teren, p.x, p.z);
+    for (let i = 0; i < 6; i++) { const t = (this.czas * 0.3 + i / 6) % 1; this.rysuj('klab', p.x + t * 0.9, y + 0.3 + t * 3.2, p.z + Math.sin(i + t * 4) * 0.2, i, 0.16 + Math.sin(t * Math.PI) * 0.36, i % 3 || t > 0.3 ? '#6f6b66' : '#d9742a', 1); }
+    if (q.lup.material || q.lup.zywnosc) this.rysuj('woz', p.x + 2.6, podNogami.call(this.s.teren, p.x + 2.6, p.z - 2.2), p.z - 2.2, 0.6, 1.05, this.barwy[q.gracz]);
+    this.wkolo(p, q.lup.ludzie ?? 0, q.wojsko, q.gracz, 3.2 + Math.min(3, ilu(q.wojsko) * 0.12), 'wolny');
   }
   /** Gwarkowie kopią pod murem: widać ich i kurz, który leci z dołu. */
   private kopacze(q: Oddzial, blisko: boolean): void {
@@ -148,6 +166,7 @@ export class WidokKrainy {
     if (!o) return { x: cel.x, z: cel.z, d, atak: opis(l!).r + 3.4, obrona: opis(l!).r + 1.2 };
     const R = granica(o.poziom), broni = ilu(o.wojsko) || s.kraina.oddzialy.some((p) => p.miejsce === o.id && p.cel === 'wesprzyj' && p.faza === 'czeka');
     if (o.murZycie > 0) return { x: o.x, z: o.z, d, atak: R + 2, obrona: R - 1.8 };
+    if (o.drugiMur > 0) return { x: o.x, z: o.z, d, atak: 8.8, obrona: 4.4 };
     return broni ? { x: o.x, z: o.z, d, atak: R - 1, obrona: R - 3.4 } : { x: o.x, z: o.z, d, atak: PROMIEN_DWORU[o.poziom] + 2.4, obrona: PROMIEN_DWORU[o.poziom] };
   }
   private bitwy(dt: number, blisko: boolean): void {
@@ -179,7 +198,7 @@ export class WidokKrainy {
       const mam = w.filter((q) => q.kto === w[i].kto).length;
       if (mam <= sklad.filter((k) => k === w[i].kto).length) continue;
       const [p] = w.splice(w.findIndex((q) => q.kto === w[i].kto), 1);
-      if (jestJednostka(p.kto) && this.slady.length < 160) this.slady.push({ x: p.x, z: p.z, kat: p.kat + 1, barwa: this.barwa(p.kto, gracz), czas: SLAD });
+      if (jestJednostka(p.kto) && siada(p.kto) && this.slady.length < 160) this.slady.push({ x: p.x, z: p.z, kat: p.kat + 1, barwa: this.barwa(p.kto, gracz), czas: SLAD });
     }
     const wSzeregu = Math.min(12, Math.max(3, Math.ceil(Math.sqrt(sklad.length * 2.4)))), kat = Math.atan2(-f.d.z * str, -f.d.x * str), zajete = new Set<Walczacy>();
     let szereg = 0, kolumna = 0;
@@ -200,16 +219,17 @@ export class WidokKrainy {
   /** Zamachy z bliska i strzały łuczników. */
   private bija(kto: Walczacy[], gracz: number, wrog: Walczacy[] | null, ziarno: number): void {
     kto.forEach((q, i) => {
-      const f1 = this.czas * (boss(q.kto) ? 1.6 : 3.4) + i * 1.9 + ziarno, cios = q.kto === 'lucznik' ? 0 : Math.max(0, Math.sin(f1)) ** 6 * (ROZMIAR[q.kto]?.r ?? 0.6) * 0.9;
+      const f1 = this.czas * (boss(q.kto) ? 1.6 : 3.4) + i * 1.9 + ziarno, cios = q.kto === 'lucznik' || q.kto === 'katapulta' ? 0 : Math.max(0, Math.sin(f1)) ** 6 * (ROZMIAR[q.kto]?.r ?? 0.6) * 0.9;
       this.zywy(q.kto, q.x + Math.cos(q.kat) * cios, q.z + Math.sin(q.kat) * cios, q.kat + Math.sin(f1 * 0.5) * 0.15, gracz, cios * 0.25);
       if (q.kto === 'lucznik' && wrog?.length) this.strzal(q, 1.5, wrog, i + ziarno);
+      if (q.kto === 'katapulta' && wrog?.length) this.strzal(q, 2.6, wrog, i + ziarno, 'pocisk');
     });
   }
-  private strzal(skad: Punkt, wys: number, wrog: Walczacy[], i: number): void {
-    const t0 = this.czas * 0.75 + hash(i, 1, 21), t = (t0 % 1) / 0.5;
+  private strzal(skad: Punkt, wys: number, wrog: Walczacy[], i: number, co = 'strzala'): void {
+    const t0 = this.czas * (co === 'pocisk' ? 0.4 : 0.75) + hash(i, 1, 21), t = (t0 % 1) / 0.5;
     if (t >= 1) return;
-    const cel = wrog[Math.floor(hash(i, Math.floor(t0), 22) * wrog.length)], { podNogami } = this.s.teren, y0 = podNogami.call(this.s.teren, skad.x, skad.z) + wys, y1 = podNogami.call(this.s.teren, cel.x, cel.z) + 1, dx = cel.x - skad.x, dz = cel.z - skad.z, L = Math.hypot(dx, dz), luk = L * 0.16;
-    this.rysuj('strzala', skad.x + dx * t, y0 + (y1 - y0) * t + luk * 4 * t * (1 - t), skad.z + dz * t, Math.atan2(dz, dx), 1.25, undefined, 1, Math.atan2(y1 - y0 + luk * 4 * (1 - 2 * t), L));
+    const cel = wrog[Math.floor(hash(i, Math.floor(t0), 22) * wrog.length)], { podNogami } = this.s.teren, y0 = podNogami.call(this.s.teren, skad.x, skad.z) + wys, y1 = podNogami.call(this.s.teren, cel.x, cel.z) + 1, dx = cel.x - skad.x, dz = cel.z - skad.z, L = Math.hypot(dx, dz), luk = L * (co === 'pocisk' ? 0.42 : 0.16);
+    this.rysuj(co, skad.x + dx * t, y0 + (y1 - y0) * t + luk * 4 * t * (1 - t), skad.z + dz * t, Math.atan2(dz, dx), 1.25, undefined, 1, Math.atan2(y1 - y0 + luk * 4 * (1 - 2 * t), L));
   }
   /** Strzały z wież i z głównego budynku. */
   private wieze(osada: number, wrog: Walczacy[]): void {

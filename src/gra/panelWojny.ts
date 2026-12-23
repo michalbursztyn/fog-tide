@@ -1,12 +1,13 @@
 // Wojenne części paneli: szkolenie, mur, wybór wojska i prognoza bitwy.
 // Prognozę liczy ta sama symulacja, która rozegra bitwę, więc przed atakiem wiadomo, na co się idzie.
-import { bezTaranow, type Napasc } from './dowodca';
+import { bezMachin, type Napasc } from './dowodca';
 import type { Lokacja } from './lokacje';
 import { opisLudu, type Lud } from './ludy';
 import { akcja, duza, liczba, mala, minuty, pasekPracy, sklad, wrogow, zolnierzy } from './napisy';
 import type { Osada, Stan } from './stan';
 import { dodaj, ile, przewidz, rodzaje, type Prognoza, type Wojsko } from './walka';
-import { DWOR, JEDNOSTEK, JEDNOSTKI, MURY, SOJUSZ_DO, SZKOLENIE, type Jednostka } from './zasady';
+import { oswoi } from './lokacje';
+import { DWOR, JEDNOSTEK, JEDNOSTKI, MURY, ODNOGI, SOJUSZ_DO, SZKOLENIE, Z_ODNOGI, type Jednostka } from './zasady';
 
 /** Wybór gracza w panelu: skąd idą ludzie (0: najlepsza osada) i które wojsko (null: domyślne). */
 export interface Wybor { osada: number; wojsko: Wojsko | null; /** W panelu ludu: rozwinięta część o napaści. */ wojna?: boolean; /** Którzy sojusznicy idą na ten sam cel. */ ludy?: number[] }
@@ -36,6 +37,9 @@ export function prognoza(p: Prognoza | null, naszych: number, wrogich: number, b
 }
 const wybierzOsade = (osady: Osada[], o: Osada | null, wszystkie: boolean) => (osady.length < 2 ? '' : `<div class="wybor">${wszystkie ? `<button data-a="skad" data-n="${WSZYSTKIE}" class="${o ? '' : 'on'}">Wszystkie osady</button>` : ''}${osady.map((q) => `<button data-a="skad" data-n="${q.id}" class="${q === o ? 'on' : ''}">${q.nazwa}<small>${ile(q.wojsko)}</small></button>`).join('')}</div>`);
 
+/** Czym płaci się za żołnierza: materiałami, a za zwierzęta i bestie żywnością. */
+const cena = (k: { material: number; zywnosc: number }) => [k.material && `${k.material} mat.`, k.zywnosc && `${k.zywnosc} żywn.`].filter(Boolean).join(', ');
+
 // ───────── Własna osada ─────────
 export function szkolenie(s: Stan, o: Osada): string {
   const miejsc = s.miejscWojownikow(o), jest = s.wojskaOsady(o), [kto] = o.szkoli.kolejka;
@@ -45,10 +49,12 @@ export function szkolenie(s: Stan, o: Osada): string {
   let h = `<h3>Wojsko: ${jest} z ${miejsc}</h3>${wspolny ? `<p class="minus">${wspolny}.</p>` : ''}`;
   for (const [i, j] of umie.entries()) {
     const zle = czemu[i], czeka = o.szkoli.kolejka.filter((k) => k === j).length;
-    h += `<button class="akcja jednostka" data-a="szkol" data-j="${j}" ${zle ? 'disabled' : ''}><b>${o.wojsko[j] ?? 0}</b>${duza(JEDNOSTKI[j].nazwa[0])}${czeka ? ` <i>+${czeka}</i>` : ''}<em>${s.kosztJednostki(o, j)} mat.</em><small>${JEDNOSTKI[j].opis}.</small>${zle && !wspolny ? `<small class="czemu">${zle}</small>` : ''}</button>`;
+    h += `<button class="akcja jednostka" data-a="szkol" data-j="${j}" ${zle ? 'disabled' : ''}><b>${o.wojsko[j] ?? 0}</b>${duza(JEDNOSTKI[j].nazwa[0])}${czeka ? ` <i>+${czeka}</i>` : ''}<em>${cena(s.kosztJednostki(o, j))}</em><small>${JEDNOSTKI[j].opis}.</small>${zle && !wspolny ? `<small class="czemu">${zle}</small>` : ''}</button>`;
   }
   if (kto) h += `${pasekPracy(o.szkoli.czas / SZKOLENIE[kto].praca)}<p>Szkoli się: ${JEDNOSTKI[kto].nazwa[0]}${o.szkoli.kolejka.length > 1 ? `, w kolejce ${o.szkoli.kolejka.length - 1}` : ''}.</p>`;
-  const inne = JEDNOSTEK.filter((j) => !umie.includes(j)).map((j) => `${JEDNOSTKI[j].nazwa[1]} (${SZKOLENIE[j].wymaga})`);
+  // Żołnierze odnóg są na liście tylko tam, gdzie tę odnogę da się jeszcze wybrać
+  const osiagalny = (j: Jednostka) => { const q = Z_ODNOGI[j]; return !q || (o.poziom < 2 && ODNOGI[q].kierunek === o.kierunek && (q !== 'pogromcy' || oswoi(o.biom) === j)); };
+  const inne = JEDNOSTEK.filter((j) => !umie.includes(j) && osiagalny(j)).map((j) => `${JEDNOSTKI[j].nazwa[1]} (${SZKOLENIE[j].wymaga})`);
   if (inne.length) h += `<p>Do odblokowania: ${inne.join(', ')}.</p>`;
   return h;
 }
@@ -60,14 +66,14 @@ export function umocnienia(s: Stan, o: Osada): string {
   return h;
 }
 export function obrona(s: Stan, o: Osada): string {
-  return `<dt>Strzały na sekundę</dt><dd>${liczba(s.wojna.strzaly(o))}</dd>${o.mur ? `<dt>${MURY[o.mur].nazwa}</dt><dd>${Math.round(o.murZycie)} z ${s.zycieMuru(o)}</dd>` : ''}${o.dwor < DWOR.zycie[o.poziom] ? `<dt>Główny budynek</dt><dd>${Math.round(o.dwor)} z ${DWOR.zycie[o.poziom]}</dd>` : ''}`;
+  return `<dt>Strzały na sekundę</dt><dd>${liczba(s.wojna.strzaly(o))}</dd>${o.mur ? `<dt>${MURY[o.mur].nazwa}</dt><dd>${Math.round(o.murZycie)} z ${s.zycieMuru(o)}</dd>` : ''}${o.odnoga === 'twierdza' ? `<dt>Drugi mur</dt><dd>${Math.round(o.drugiMur)} z ${s.zycieDrugiegoMuru(o)}</dd>` : ''}${o.dwor < DWOR.zycie[o.poziom] ? `<dt>Główny budynek</dt><dd>${Math.round(o.dwor)} z ${DWOR.zycie[o.poziom]}</dd>` : ''}`;
 }
-/** Skąd i kogo przysłać na pomoc: domyślnie wszystkich poza taranami z najbliższej osady, która ma wojsko. */
+/** Skąd i kogo przysłać na pomoc: domyślnie wszystkich poza machinami z najbliższej osady, która ma wojsko. */
 export function pomoc(s: Stan, o: Osada, w: Wybor): { inne: Osada[]; z: Osada; idzie: Wojsko } | null {
   const inne = s.osadyGracza(o.gracz).filter((q) => q !== o && ile(q.wojsko));
   if (!inne.length) return null;
   const z = inne.find((q) => q.id === w.osada) ?? [...inne].sort((a, b) => s.kraina.droga(a, o).t - s.kraina.droga(b, o).t)[0];
-  return { inne, z, idzie: wybrane(z, w, bezTaranow(z.wojsko)) };
+  return { inne, z, idzie: wybrane(z, w, bezMachin(z.wojsko)) };
 }
 /** Kto idzie na tę osadę, jak to się skończy i skąd można przysłać pomoc. */
 export function zagrozenie(s: Stan, o: Osada, w: Wybor): string {
