@@ -115,7 +115,7 @@ export const wDloni = (b: Cialo, st: Staw, co: () => void, z = DLON[2]): Cialo =
 
 const UBIOR: Record<Fach, V> = { wolny: hex('#6d5a45'), rolnik: hex('#8b7a4a'), drwal: hex('#4d5a3a'), kamieniarz: hex('#66625c'), rzemieslnik: hex('#6b4030'), osadnik: hex('#7a6248') };
 function czlowiek(fach: Fach): Cialo {
-  const c = UBIOR[fach], b = new Cialo(1), [dx, dy, dz] = DLON, narzedzie = fach === 'rolnik' || fach === 'drwal' || fach === 'kamieniarz' || fach === 'osadnik';
+  const c = UBIOR[fach], b = new Cialo(1), [dx, , dz] = DLON, narzedzie = fach === 'rolnik' || fach === 'drwal' || fach === 'kamieniarz' || fach === 'osadnik';
   postac(b, { ubior: c, prawa: narzedzie ? 'trzyma' : 'zwisa', nogi: fach === 'drwal' ? hex('#4a3a2a') : KOL.belka, dol: fach === 'wolny' ? 0.38 : 0.46, wlosy: fach === 'wolny' ? hex('#6a4a2c') : hex('#4a3524') });
   if (fach === 'rolnik') {
     // słomkowy kapelusz i widły

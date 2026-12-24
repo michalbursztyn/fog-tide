@@ -12,19 +12,21 @@
 
 ## O grze
 
-- **Jedna zasada zwycięstwa:** wygrywa ostatni gracz, który ma osadę. Partie rozgrywane przez boty trwają około 40 minut.
+- **Jedna zasada zwycięstwa:** wygrywa ostatni gracz, który ma osadę. Partie rozgrywane przez boty trwają około 45 minut.
 - **Miasta dopasowane do terenu.** Mapa ma osiem biomów na pięciu poziomach. Osada może zająć kilka tarasów połączonych schodami. Pola dają więcej poniżej głównego budynku, a wieże biją mocniej powyżej niego.
 - **Cztery kierunki:** Żywność, Rzemiosło, Wojna i Szlaki. Każdy zmienia główny budynek i to, co osada potrafi. Osad może być dowolnie dużo, ale każda następna kosztuje więcej i spowalnia rozwój wszystkich.
 - **Osiem odnóg.** Na ostatnim poziomie każdy kierunek dzieli się na dwie, a każda daje coś, czego nie ma nikt inny: przystanie rybackie, bojowe tury, wykopywanie starej broni, katapulty strzelające ponad murem, oswojone bestie, drugi mur, wymianę i najemną kompanię albo przejścia przez mgłę. Większość działa najlepiej w konkretnych krainach.
 - **Miejsca, dla których warto wyjść z domu:** ruiny do odbudowy, siedem skarbów zmieniających gospodarkę, stada do oswojenia i po jednym wielkim miejscu w każdym dzikim biomie.
+- **Wojskiem dowodzisz sam.** Zaznaczasz żołnierzy prostokątem i prawym przyciskiem pokazujesz, dokąd mają iść. Maszerują w oddziałach, dzielą się na pół jednym klawiszem, pamiętają grupy i stają wzdłuż narysowanej linii: tarcze z przodu, łucznicy za nimi, konni na skrzydłach. W otwartym polu szarża w bok, włócznie stojące w miejscu i wzgórze nad wrogiem znaczą tyle co liczba żołnierzy.
+- **Mgła wojny.** Widzisz tylko to, co widzą Twoje osady i żołnierze. Resztę mapy zakrywają chmury, dopóki ktoś tam nie pójdzie, a wojsko rywala widać tylko tam, gdzie ktoś od Ciebie patrzy. Rywal komputerowy gra na tych samych zasadach: wysyła zwiad, szuka Twoich osad i można go zaskoczyć.
 - **Walka, która coś daje.** Bestie pilnują legowisk i zostawiają łup. Łucznicy wymagają wieży, zbrojni żelaza, konni koni, a łowcy pokonanego legowiska.
 - **Dwa ludy: można je zjednać albo pokonać.** Gwarkowie to górnicy z kamiennej osady, a Mglarze mieszkają na palach w bagiennej mgle. Dary i przysługi budują zaufanie, z zaufania jest handel, a potem sojusz: bronią Twoich osad, idą z Tobą na wojnę, uczą jednostki, której nikt inny nie wyszkoli, podkopują mury albo zasłaniają mgłą wieże wroga. Po pokonaniu ich wybierasz: stały hołd albo jeden duży łup, po którym zostają same ruiny.
 - **Z mgły wychodzą bossy.** Budzi je ten, kto pierwszy zajmie wielkie miejsce. Boss zbiera siły i rusza na osadę, a po pokonaniu zostawia trofeum na całą partię.
-- **Koniec bez dobijania.** Wojsko, które zburzyło osadę, może od razu ruszyć pod następną, a kto nie ma już szans, prosi o pokój. Na koniec kronika pokazuje siłę obu stron przez całą partię.
+- **Koniec bez dobijania.** Kto nie ma już szans, prosi o pokój. Na koniec kronika pokazuje siłę obu stron przez całą partię.
 - **Sam albo ze znajomym.** Trzech rywali komputerowych o różnej sile albo partia przez internet: jedna osoba wysyła kod zaproszenia, druga odsyła swój, a przeglądarki łączą się bezpośrednio.
 - **Nic nie ginie.** Partia zapisuje się sama, także po zerwaniu połączenia, i oboje mogą do niej wrócić. Skończoną można obejrzeć jeszcze raz, z dowolnej strony.
-- **Samouczek w prawdziwej partii.** Dziesięć krótkich kroków ze strzałką, w co kliknąć, a potem gra po prostu toczy się dalej.
-- **Bez ukrytych szans.** Przed każdą walką gra pokazuje wynik, policzony tym samym kodem, który potem rozegra bitwę.
+- **Samouczek w prawdziwej partii.** Dwanaście krótkich kroków ze strzałką, w co kliknąć, a potem gra po prostu toczy się dalej.
+- **Bez ukrytych szans.** Przed każdą walką gra pokazuje szacunek policzony z tych samych liczb, które potem rozstrzygają bitwę. Dobrym ustawieniem oddziałów da się go jeszcze odwrócić.
 
 | | |
 | --- | --- |

@@ -5,6 +5,8 @@
 <div id="laduje">Buduję mapę…</div>
 <div id="podpisy" hidden></div>
 <div id="znaki" aria-label="Lokacje"></div>
+<canvas id="sztandary" aria-hidden="true"></canvas>
+<div id="ramka" hidden></div>
 <div id="lewa">
   <header id="zasoby" aria-label="Zasoby"></header>
   <div id="skarby" aria-label="Skarby"></div>
@@ -16,14 +18,19 @@
   <div class="seg" id="pory" role="group" aria-label="Pora dnia"></div>
   <div class="seg"><button id="poziomy" title="Koloruje tarasy według wysokości (T)">Poziomy</button><button id="dzwieki" title="Włącza i wyłącza dźwięki (M)">Dźwięki</button><button id="muzyka" title="Włącza i wyłącza muzykę">Muzyka</button><button id="nowa">Menu</button></div>
 </aside>
-<nav id="osady" aria-label="Twoje osady"></nav>
+<div id="rog">
+  <nav id="osady" aria-label="Twoje osady"></nav>
+  <div id="grupy" role="group" aria-label="Wojsko"></div>
+  <canvas id="mapa" aria-label="Mała mapa: lewy przycisk przenosi widok, prawy posyła wojsko"></canvas>
+</div>
 <section id="panel" hidden></section>
 <div id="wiesci" role="status"></div>
 <div id="dymek" hidden></div>
+<section id="oddzialy" aria-label="Zaznaczone oddziały"></section>
 <nav id="budowa" aria-label="Budowa"></nav>
 <div id="tasma" role="group" aria-label="Powtórka"><b>0:00</b><input type="range" min="0" max="1" value="0" step="1" aria-label="Miejsce w powtórce"><i>0:00</i><button>Zakończ</button></div>
 <div id="wskaznik" hidden aria-hidden="true"></div>
 <div id="ekran" hidden></div>
-<p id="pomoc">Przeciągnij, aby przesunąć · kółko przybliża · prawy przycisk obraca widok · R obraca budynek · Esc anuluje</p>
+<p id="pomoc">Lewy przycisk zaznacza · prawy wydaje rozkaz · WSAD albo krawędź ekranu przesuwa · Q i E obracają · kółko przybliża · Z całe wojsko · Esc anuluje</p>
 <script type="module" src="/src/gra/main.ts"></script>
 </body></html>

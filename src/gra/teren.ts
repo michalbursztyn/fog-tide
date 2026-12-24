@@ -10,6 +10,9 @@ export const DRZEWA = new Set([
   'krzywaSosna', 'modrzew', 'limba', 'zgliszcze', 'akacja', 'dab', 'jablon',
 ]);
 const KOSZYK = 8;
+/** Najtańszy krok kosztuje 0,7, a najdroższy niecałe 8. Pola o koszcie w tym samym progu nie skracają sobie drogi nawzajem, więc nie trzeba ich układać po kolei. */
+const PROG = 0.7;
+const PROGOW = 16;
 const KOSZY = N / KOSZYK;
 
 /** Schody na skalnej ścianie: od dolnego do górnego końca. */
@@ -22,6 +25,14 @@ export class Teren {
   readonly drzewa: Punkt[];
   private readonly kosze: number[][] = Array.from({ length: KOSZY * KOSZY }, () => []);
   private readonly wysokosc = new Float32Array(N * N);
+  /** To samo razem ze schodami: szukanie drogi pyta o to miliony razy. */
+  private readonly stopy = new Float64Array(N * N);
+  /** Numer krainy, po której da się chodzić bez przerwy; liczony od nowa dopiero, gdy ktoś o niego zapyta po zmianie schodów. */
+  private readonly kraina = new Int32Array(N * N);
+  private krainyStare = true;
+  private readonly kolejka = new Kolejka();
+  private readonly progi: number[][] = Array.from({ length: PROGOW }, () => []);
+  private readonly przejrzane = new Float64Array(N * N);
   private readonly trud = new Float32Array(N * N);
   /** Gdzie da się przejść: teren mapy i postawione schody. */
   readonly chodliwe: Uint8Array;
@@ -34,7 +45,7 @@ export class Teren {
     for (let z = 0; z < N; z++) {
       for (let x = 0; x < N; x++) {
         const i = z * N + x;
-        this.wysokosc[i] = swiat.wys(x + 0.5, z + 0.5);
+        this.stopy[i] = this.wysokosc[i] = swiat.wys(x + 0.5, z + 0.5);
         this.trud[i] = 1 + noise(x / 6, z / 6, swiat.seed + 99) * 0.4 + (this.woda(x + 0.5, z + 0.5) > 0 ? 1.6 : 0) + (swiat.krawedz[i] < 2.5 ? 0.3 : 0) - Math.min(0.3, swiat.szlak[i] * 0.3);
       }
     }
@@ -97,9 +108,31 @@ export class Teren {
   }
 
   /** Wysokość, na której stoi się na danym polu: na schodach ich stopień, dalej ziemia. */
-  private wys(i: number): number {
-    const s = this.naSchodach.get(i);
-    return s ? stopien(s, (i % N) + 0.5, ((i / N) | 0) + 0.5) : this.wysokosc[i];
+  private wys(i: number): number { return this.stopy[i]; }
+  /** Czy z jednego miejsca da się w ogóle dojść do drugiego. */
+  polaczone(x0: number, z0: number, x1: number, z1: number): boolean {
+    const a = this.najblizsze(x0, z0), b = this.najblizsze(x1, z1);
+    return a >= 0 && b >= 0 && this.wKrainie(a) === this.wKrainie(b);
+  }
+  private wKrainie(i: number): number {
+    if (this.krainyStare) {
+      this.krainyStare = false; this.kraina.fill(0);
+      const stos: number[] = [];
+      let nr = 0;
+      for (let s = 0; s < N * N; s++) {
+        if (this.kraina[s] || !this.chodliwe[s]) continue;
+        this.kraina[s] = ++nr; stos.push(s);
+        while (stos.length) {
+          const p = stos.pop()!, px = p % N, pz = (p / N) | 0, h = this.stopy[p];
+          for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+            const X = px + a, Z = pz + b, j = Z * N + X;
+            if (X < 2 || Z < 2 || X > N - 3 || Z > N - 3 || this.kraina[j] || !this.chodliwe[j] || Math.abs(this.stopy[j] - h) > 1.7) continue;
+            this.kraina[j] = nr; stos.push(j);
+          }
+        }
+      }
+    }
+    return this.kraina[i];
   }
   /** Wysokość pod stopami idącego człowieka. */
   podNogami(x: number, z: number): number {
@@ -135,58 +168,141 @@ export class Teren {
   /** Ustawia przejścia na nowo: teren mapy i wszystkie gotowe schody. */
   otworz(schody: Schody[]): void {
     this.chodliwe.set(this.swiat.chodliwe);
-    this.naSchodach.clear();
+    for (const i of this.naSchodach.keys()) this.stopy[i] = this.wysokosc[i];
+    this.naSchodach.clear(); this.krainyStare = true;
     for (const s of schody) {
       const nx = cos(s.kat), nz = sin(s.kat);
       for (let t = -0.8; t <= s.dlugosc + 0.8; t += 0.3) {
         for (const b of [-0.6, 0, 0.6]) {
           const i = pole(s.dol.x + nx * t - nz * b, s.dol.z + nz * t + nx * b);
-          this.chodliwe[i] = 1; this.naSchodach.set(i, s);
+          this.chodliwe[i] = 1; this.naSchodach.set(i, s); this.stopy[i] = stopien(s, (i % N) + 0.5, ((i / N) | 0) + 0.5);
         }
       }
     }
   }
 
-  dojscia(x: number, z: number): Dojscia {
+  /** Koszt dojścia stąd do każdego pola; z `dokad` tylko do pól, które są najwyżej tak daleko. */
+  dojscia(x: number, z: number, dokad = Infinity): Dojscia { return this.odWielu([{ x, z }], dokad); }
+  /** To samo z kilku miejsc naraz: liczy się droga od tego, z którego jest najbliżej. */
+  odWielu(skadIda: Punkt[], dokad = Infinity): Dojscia {
     const koszt = new Float64Array(N * N).fill(Infinity), skad = new Int32Array(N * N).fill(-1);
-    const start = this.najblizsze(x, z), kol = new Kolejka();
+    const starty = skadIda.map((p) => this.najblizsze(p.x, p.z)).filter((i) => i >= 0), start = starty[0] ?? -1, { stopy, chodliwe, trud, progi, przejrzane } = this, SKOS = hypot(1, 1);
     if (start < 0) return { koszt, skad, start };
-    koszt[start] = 0; kol.push(0, start);
-    while (kol.n) {
-      const i = kol.pop(), c = kol.koszt;
-      if (c > koszt[i]) continue;
-      const px = i % N, pz = (i / N) | 0;
-      for (let b = -1; b <= 1; b++) {
-        for (let a = -1; a <= 1; a++) {
-          const X = px + a, Z = pz + b;
-          if ((!a && !b) || X < 2 || Z < 2 || X > N - 3 || Z > N - 3) continue;
-          const j = Z * N + X;
-          if (!this.chodliwe[j]) continue;
-          const skok = Math.abs(this.wys(j) - this.wys(i));
-          if (skok > 1.7) continue; // na schody wchodzi się końcami, nie z boku
-          const g = c + hypot(a, b) * (this.trud[j] + skok * 1.2);
-          if (g < koszt[j]) { koszt[j] = g; skad[j] = i; kol.push(g, j); }
+    for (const p of progi) p.length = 0;
+    przejrzane.fill(-1);
+    for (const i of starty) { koszt[i] = 0; progi[0].push(i); }
+    for (let nr = 0, czeka = starty.length; czeka && nr * PROG <= dokad; nr++) {
+      const prog = progi[nr % PROGOW];
+      for (let k = 0; k < prog.length; k++) {
+        const i = prog[k], c = koszt[i];
+        if (przejrzane[i] === c) continue;
+        przejrzane[i] = c;
+        const px = i % N, pz = (i / N) | 0, wi = stopy[i];
+        for (let b = -1; b <= 1; b++) {
+          const Z = pz + b;
+          if (Z < 2 || Z > N - 3) continue;
+          for (let a = -1; a <= 1; a++) {
+            const X = px + a, j = Z * N + X;
+            if (!chodliwe[j] || X < 2 || X > N - 3) continue;
+            const skok = Math.abs(stopy[j] - wi);
+            if (skok > 1.7) continue; // na schody wchodzi się końcami, nie z boku
+            const g = c + (a && b ? SKOS : 1) * (trud[j] + skok * 1.2);
+            if (g < koszt[j]) { koszt[j] = g; skad[j] = i; progi[Math.floor(g / PROG) % PROGOW].push(j); czeka++; }
+          }
         }
       }
+      czeka -= prog.length; prog.length = 0;
     }
     return { koszt, skad, start };
   }
 
+  // ───────── Wojsko w polu ─────────
+  /** Gdzie stoją budynki: żołnierze je obchodzą, ale nikt przez nie nie utknie, bo tylko podnoszą koszt drogi. */
+  private readonly dom = new Uint8Array(N * N);
+  zabuduj(kola: { x: number; z: number; r: number }[]): void {
+    this.dom.fill(0);
+    for (const k of kola) for (let b = -Math.ceil(k.r); b <= k.r; b++) for (let a = -Math.ceil(k.r); a <= k.r; a++) if (hypot(a, b) <= k.r) this.dom[pole(k.x + a, k.z + b)] = 1;
+  }
+  zabudowane(x: number, z: number): boolean { return this.dom[pole(x, z)] === 1; }
+  /** Czy da się zrobić krok z jednego punktu do drugiego: bez skakania z tarasu na taras. */
+  przejdzie(x0: number, z0: number, x1: number, z1: number): boolean {
+    const i = pole(x0, z0), j = pole(x1, z1);
+    return i === j || (this.chodliwe[j] === 1 && Math.abs(this.wys(j) - this.wys(i)) <= 1.7);
+  }
+  /** Czy da się dojść w linii prostej. */
+  prosto(x0: number, z0: number, x1: number, z1: number): boolean {
+    const d = hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / 0.7));
+    let x = x0, z = z0;
+    for (let k = 1; k <= n; k++) {
+      const a = x0 + ((x1 - x0) * k) / n, b = z0 + ((z1 - z0) * k) / n;
+      if (!this.przejdzie(x, z, a, b)) return false;
+      x = a; z = b;
+    }
+    return true;
+  }
+  private readonly kosztT = new Float64Array(N * N);
+  private readonly skadT = new Int32Array(N * N);
+  private readonly znakT = new Int32Array(N * N);
+  private nrT = 0;
+  /**
+   * Droga z jednego punktu do drugiego; pusta, gdy nie da się dojść. Szuka od razu w stronę celu, więc jest dużo
+   * szybsza niż `dojscia`, które liczą koszt do każdego pola mapy.
+   */
+  trasa(x0: number, z0: number, x1: number, z1: number): Punkt[] {
+    const start = this.najblizsze(x0, z0), cel = this.najblizsze(x1, z1), { kosztT, skadT, znakT, stopy, chodliwe, trud, dom } = this, nr = ++this.nrT;
+    // Najpierw pytanie, czy w ogóle da się dojść: bez niego trzeba by przejrzeć całą krainę, żeby się dowiedzieć, że nie
+    if (start < 0 || cel < 0 || this.wKrainie(start) !== this.wKrainie(cel)) return [];
+    if (start === cel) return [{ x: x0, z: z0 }, { x: x1, z: z1 }];
+    const cx = cel % N, cz = (cel / N) | 0, kol = this.kolejka;
+    kol.n = 0;
+    // Zwykłe pole kosztuje od 1 do 1,4, więc droga wychodzi najwyżej o parę kroków dłuższa od najkrótszej, a szuka się jej kilka razy szybciej
+    const reszta = (x: number, z: number) => { const a = Math.abs(x - cx), b = Math.abs(z - cz); return (a > b ? a + b * 0.41421356 : b + a * 0.41421356); };
+    kosztT[start] = 0; skadT[start] = -1; znakT[start] = nr;
+    kol.push(reszta(start % N, (start / N) | 0), start);
+    while (kol.n) {
+      const i = kol.pop(), f = kol.koszt, px = i % N, pz = (i / N) | 0, c = kosztT[i];
+      if (i === cel) break;
+      if (f > c + reszta(px, pz) + 1e-9) continue;
+      const wi = stopy[i];
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        const X = px + a, Z = pz + b;
+        if ((!a && !b) || X < 2 || Z < 2 || X > N - 3 || Z > N - 3) continue;
+        const j = Z * N + X;
+        if (!chodliwe[j]) continue;
+        const skok = Math.abs(stopy[j] - wi);
+        if (skok > 1.7) continue;
+        const g = c + (a && b ? 1.41421356 : 1) * (trud[j] + skok * 1.2 + (dom[j] ? 5 : 0));
+        if (znakT[j] !== nr || g < kosztT[j]) { znakT[j] = nr; kosztT[j] = g; skadT[j] = i; kol.push(g + reszta(X, Z), j); }
+      }
+    }
+    if (znakT[cel] !== nr) return [];
+    const surowa: Punkt[] = [];
+    for (let i = cel; i >= 0; i = skadT[i]) surowa.push({ x: (i % N) + 0.5, z: ((i / N) | 0) + 0.5 });
+    const out = wygladz(surowa.reverse());
+    out[0] = { x: x0, z: z0 };
+    if (this.chodliwe[pole(x1, z1)]) out[out.length - 1] = { x: x1, z: z1 };
+    return out;
+  }
+
   /** Wygładzona droga od początku dojść do celu; pusta, gdy nie da się dojść. */
+  /** Z którego miejsca zaczyna się droga do tego pola. */
+  poczatek(d: Dojscia, i: number): number { while (d.skad[i] >= 0) i = d.skad[i]; return i; }
   droga(d: Dojscia, x: number, z: number): Punkt[] {
     const cel = this.najblizsze(x, z);
     if (cel < 0 || !Number.isFinite(d.koszt[cel])) return [];
     const surowa: Punkt[] = [];
     for (let i = cel; i >= 0; i = d.skad[i]) surowa.push({ x: (i % N) + 0.5, z: ((i / N) | 0) + 0.5 });
-    surowa.reverse();
-    return surowa
-      .map((_, i) => {
-        const okno = surowa.slice(Math.max(0, i - 3), i + 4);
-        return { x: okno.reduce((s, p) => s + p.x, 0) / okno.length, z: okno.reduce((s, p) => s + p.z, 0) / okno.length };
-      })
-      .filter((_, i, a) => i % 2 === 0 || i === a.length - 1);
+    return wygladz(surowa.reverse());
   }
 }
+
+/** Zaokrągla zakręty drogi, która szła polami, i zostawia co drugi punkt. */
+const wygladz = (surowa: Punkt[]): Punkt[] => surowa
+  .map((_, i) => {
+    const okno = surowa.slice(Math.max(0, i - 3), i + 4);
+    return { x: okno.reduce((s, p) => s + p.x, 0) / okno.length, z: okno.reduce((s, p) => s + p.z, 0) / okno.length };
+  })
+  .filter((_, i, a) => i % 2 === 0 || i === a.length - 1);
 
 /** Wysokość stopnia schodów w danym punkcie. */
 function stopien(s: Schody, x: number, z: number): number {

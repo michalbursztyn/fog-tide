@@ -8,7 +8,7 @@ import { nowyStan, plan, rozegraj } from './mecz';
 import { NAZWY } from '../src/mapa/swiat';
 
 interface Partia { mapa: number; plany: [string, string]; wygral: number | null; czas: number; koncowka: number; druga: number[]; trzeci: number[]; osady: Record<string, number>; uzyte: Record<string, number>; ile: Record<string, number> }
-const UKLADY = '13,12,19,20,21,22,27,28', PARY = 'zwr/rzs,wzr/szr,zwr/zsr,wzr/zrs';
+const UKLADY = '13,312,121,137,209,342,229,260', PARY = 'zwr/rzs,wzr/szr,zwr/zsr,wzr/zrs';
 
 /** Jedna partia z zapisem tego, co w niej ważne. */
 function partia(mapa: number, plany: [string, string], minuty: number): Partia {
@@ -39,8 +39,7 @@ if (process.argv[2] === 'jedna') {
   for (const [a, b] of pary.split(',').map((t) => t.split('/'))) for (const p of [[a, b], [b, a]] as [string, string][]) console.log(JSON.stringify(partia(Number(mapa), p, Number(minuty))));
 } else {
   const mapy = (process.argv[2] ?? UKLADY).split(',').map(Number), pary = (process.argv[3] ?? PARY).split(','), minuty = process.argv[4] ?? '75', naraz = Number(process.argv[5] ?? 10);
-  // Po dwie pary planów na proces: mapa liczy się wtedy raz, a robota i tak dzieli się równo
-  const zadania = mapy.flatMap((m) => pary.flatMap((_, i) => (i % 2 ? [] : [[String(m), pary.slice(i, i + 2).join(','), minuty]]))), wyniki: Partia[] = [];
+  const zadania = mapy.flatMap((m) => pary.map((p) => [String(m), p, minuty])), wyniki: Partia[] = [];
   const robotnik = async (): Promise<void> => {
     for (let z = zadania.shift(); z; z = zadania.shift()) {
       const q = z;

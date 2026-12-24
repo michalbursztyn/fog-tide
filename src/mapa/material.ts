@@ -265,7 +265,9 @@ void main(){
   gl_FragColor = vec4(col, tr); }` });
 
 export const obraz = (u: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ uniforms: { ...U, ...u } as never, depthTest: false, depthWrite: false, vertexShader: PELNY, fragmentShader: `
-precision highp float; varying vec2 vUv; uniform sampler2D tScene, tFog, tDepth; uniform mat4 uInv; uniform vec2 uPx; uniform vec3 uHaze, uCienie, uSwiatla; uniform float uZakres, uTexel, uEksp, uNas, uTy, uHz;
+precision highp float; varying vec2 vUv; uniform sampler2D tScene, tFog, tDepth, tWojna, tNoise; uniform mat4 uInv; uniform vec2 uPx; uniform vec3 uHaze, uCienie, uSwiatla, uMgSl, uMgCi, uMgGl, uSunDir; uniform float uZakres, uTexel, uEksp, uNas, uTy, uHz, uWojna, uTime; const float N = ${N}.0;
+// Kłęby mgły nad tym, czego gracz jeszcze nie odkrył
+float kleby(vec2 p){ vec2 w = uTime * vec2(0.42, 0.24); float dal = smoothstep(0.2, 0.8, uTexel); return texture2D(tNoise, (p.yx + w * 0.7) / 460.0).r * 0.45 * dal + texture2D(tNoise, (p + w) / 210.0).r * (0.50 - 0.12 * dal) + texture2D(tNoise, (p.yx - w * 1.5) / 84.0).r * (0.32 - 0.20 * dal) + texture2D(tNoise, (p + w * 2.2) / 31.0).g * (0.18 - 0.13 * dal); }
 vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 float bayer(vec2 p){ vec2 q = mod(floor(p), 4.0); float a = mod(q.x + q.y * 2.0, 4.0), b = mod(floor(q.x * 0.5) + q.y, 2.0); return (a * 0.25 + b * 0.125) - 0.45; }
 void main(){
@@ -274,6 +276,17 @@ void main(){
   for (int i = 0; i < 4; i++) { q[i] = texture2D(tDepth, vUv + o[i] * uPx).r * uZakres; float pr = (fl > 0.75 ? 0.75 : 2.6) + uTexel * 1.6; if (fl > 0.25) e = max(e, smoothstep(pr, pr * 1.6, q[i] - d0)); }
   float wyp = max(q[0] + q[1], q[2] + q[3]) - 2.0 * d0; float jas = fl > 0.75 ? smoothstep(0.12 + uTexel * 0.6, 0.3 + uTexel * 1.4, wyp) * (1.0 - e) : 0.0; s *= mix(vec3(1.0), vec3(0.30, 0.29, 0.34), e * 0.8 * sila); s *= 1.0 + 0.30 * jas * sila;
   vec4 h = uInv * vec4(vUv * 2.0 - 1.0, texture2D(tDepth, vUv).r * 2.0 - 1.0, 1.0); float y = h.y / h.w; if (d0 < uZakres * 0.98) s = mix(s, uHaze, clamp((uTy + 6.0 - y) * uHz, 0.0, 0.42));
-  vec4 f = texture2D(tFog, vUv); vec3 c = (s * f.a + f.rgb) * uEksp; vec2 v = vUv - 0.5; c *= 1.0 - dot(v, v) * 0.75; c = aces(c); float l = dot(c, vec3(0.299, 0.587, 0.114)); c = mix(vec3(l), c, uNas); c *= mix(uCienie, uSwiatla, smoothstep(0.02, 0.5, l)); c = pow(max(c, 0.0), vec3(1.0 / 2.2));
+  vec4 f = texture2D(tFog, vUv); vec2 m = h.xz / h.w, km = m; float zakryte = 0.0, k0 = 0.0, sciana = 0.0;
+  if (uWojna > 0.01 && d0 < uZakres * 0.98) {
+    // Mgła wojny: r mówi, co teraz widać, g, co już odkryto. Tam, gdzie nikt nie patrzy, barwy gasną, a nieznane przykrywają kłęby
+    // Kłęby leżą na płaszczyźnie nad ziemią: liczone po drzewach i skałach spływałyby po nich w pasy i zdradzały, co zakrywają
+    vec4 bl = uInv * vec4(vUv * 2.0 - 1.0, -1.0, 1.0); vec3 skad = bl.xyz / bl.w, kier = h.xyz / h.w - skad; km = skad.xz + kier.xz * ((12.0 - skad.y) / min(kier.y, -0.001));
+    vec2 e = abs(m - N * 0.5) - N * 0.5; sciana = smoothstep(-0.5, -0.15, max(e.x, e.y)); k0 = kleby(km); e = max(e, 0.0); vec4 w = texture2D(tWojna, (m + (vec2(k0, texture2D(tNoise, m / 37.0).g) - 0.5) * 9.0) / N); float brzeg = 1.0 - clamp((e.x + e.y) * 0.5, 0.0, 1.0), ciemno = (1.0 - smoothstep(0.3, 0.7, w.r)) * uWojna * brzeg;
+    float sz = dot(s, vec3(0.3, 0.59, 0.11)); s = mix(s, mix(s, vec3(sz) * vec3(0.88, 0.98, 1.10), 0.42) * 0.66, ciemno); f.rgb *= 1.0 - 0.35 * ciemno;
+    zakryte = smoothstep(0.34, 0.80, 1.0 - w.g + (k0 - 0.5) * 0.55) * uWojna * brzeg;
+  }
+  vec3 c = s * f.a + f.rgb;
+  if (zakryte > 0.0) { float k1 = kleby(km + uSunDir.xz * (5.0 + 5.0 * smoothstep(0.2, 0.8, uTexel))), sw = clamp(0.42 + (k0 - k1) * 5.5, 0.0, 1.0), g = smoothstep(0.36, 0.64, k0); c = mix(c, mix(uMgGl * 1.5, uMgCi * 0.92, 0.25 + 0.75 * g) + uMgSl * sw * (0.30 + 0.55 * g), zakryte) * (1.0 - 0.45 * sciana * zakryte); }
+  c *= uEksp; vec2 v = vUv - 0.5; c *= 1.0 - dot(v, v) * 0.75; c = aces(c); float l = dot(c, vec3(0.299, 0.587, 0.114)); c = mix(vec3(l), c, uNas); c *= mix(uCienie, uSwiatla, smoothstep(0.02, 0.5, l)); c = pow(max(c, 0.0), vec3(1.0 / 2.2));
   c = floor(c * 30.0 + 0.5 + bayer(gl_FragCoord.xy) * 0.5) / 30.0; gl_FragColor = vec4(c, 1.0); }` });
 export const naEkran = (u: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, vertexShader: PELNY, fragmentShader: 'precision highp float; uniform sampler2D t; uniform vec2 uE, uR, uO; uniform float uSkala; void main(){ vec2 p = floor((gl_FragCoord.xy - uE * 0.5) / uSkala + uR * 0.5 + uO); gl_FragColor = texture2D(t, (p + 0.5) / uR); }' });

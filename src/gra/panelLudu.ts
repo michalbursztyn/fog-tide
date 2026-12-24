@@ -3,11 +3,11 @@ import { NAZWY } from '../mapa/swiat';
 import { opis, type Lokacja } from './lokacje';
 import { opisLudu, rozmiar, type Lud, type RozkazLudu, type Sprawa } from './ludy';
 import { akcja, duza, mala, minuty, opisLupu, osob, sklad, zolnierzy } from './napisy';
-import { idacy, skad } from './panelLokacji';
-import { licznik, starcieO, type Wybor } from './panelWojny';
+import type { Wybor } from './panelLokacji';
+import { ilu, jakIdzie, starcieO } from './panelWojny';
+import type { Rota } from './pole';
 import type { Osada, Stan } from './stan';
-import { ile, przewidz } from './walka';
-import { DAR, HANDEL, JEDNOSTKI, LOKACJE, POSLOW, POSLOWIE_SZLAKOW, PROSBA, PRZEWAGA, RUINY, SOJUSZ, SOJUSZ_DO, UMOWA, URAZA, ZLUPIENIE_BOLI, type Czyn, type Lup } from './zasady';
+import { DAR, HANDEL, JEDNOSTKI, LOKACJE, POSLOW, POSLOWIE_SZLAKOW, PROSBA, PRZEWAGA, RUINY, SOJUSZ, SOJUSZ_DO, UMOWA, URAZA, ZLUPIENIE_BOLI, type Czyn } from './zasady';
 
 const WIELKOSC = ['mała osada', 'średnia osada', 'duża osada'];
 const CZYNY: Record<Czyn, string> = { legowisko: 'pokonane legowisko', boss: 'pokonany boss', budzi: 'przebudzony boss' };
@@ -63,53 +63,52 @@ const ocenia = (l: Lud): string => {
 /** Co się stanie po wygranej: dwie drogi, obie wypisane przed walką. */
 const poWygranej = (l: Lud): string => `<p><b>Hołd:</b> rządzą się sami i płacą ${opisLupu(opisLudu(l).hold)} na minutę, dopóki stoi u nich Twoja straż. <b>Złupienie:</b> od razu ${opisLupu(opisLudu(l).lup)}, a po osadzie zostają ruiny.</p>`;
 
-export function panelLudu(s: Stan, g: number, m: Lokacja, w: Wybor): string {
-  const l = s.ludy.lud(m.id)!, op = opisLudu(l), { kraina, wojna } = s, z = m.zaloga, moja = z?.gracz === g, osady = s.osadyGracza(g);
+export function panelLudu(s: Stan, g: number, m: Lokacja, w: Wybor, roty: Rota[]): string {
+  const l = s.ludy.lud(m.id)!, op = opisLudu(l), { kraina, wojna } = s, z = m.zaloga, moja = z?.gracz === g, osady = s.osadyGracza(g), widac = s.mgla.widzi(g, m), broni = wojna.bronia(m), b = wojna.bitwa(m.id);
   let h = `<button class="x" data-a="zamknij" aria-label="Zamknij">×</button><h2>${m.pusta ? `Ruiny osady ${op.nazwa[1]}` : op.nazwa[0]}</h2>${m.pusta ? '' : `<p>${duza(WIELKOSC[rozmiar(l)])}. ${NAZWY[m.biom]}. ${LOKACJE[l.typ].opis}</p>`}`;
   if (m.pusta) return `${h}<p>Osadnicy mogą zamieszkać na ruinach. Jest tam z czego budować, więc materiały kosztują ${Math.round((1 - RUINY.taniej) * 100)}% mniej.</p>`;
-  const ida = kraina.oddzialy.filter((q) => q.gracz === g && q.miejsce === m.id && q.faza !== 'powrot');
-  for (const q of ida) {
-    const st = q.faza === 'walka' ? wojna.starcie(m.id) : null, p = st && przewidz(st), zostalo = q.faza === 'praca' ? q.praca : (q.dlugosc - q.przeszla) / kraina.predkosc(g);
-    h += `<h3>${q.faza === 'walka' ? `Trwa walka: ${sklad(q.wojsko)}` : `${q.cel === 'posel' ? 'Posłowie' : zolnierzy(ile(q.wojsko))}: ${q.faza === 'praca' ? 'rozmawiają' : 'w drodze'}, jeszcze ${minuty(Math.max(0, zostalo))}`}</h3>`;
-    if (p) h += `<p class="prognoza ${p.wygrana ? 'plus' : 'minus'}"><b>${p.wygrana ? 'Wygrywasz' : 'Przegrywasz'}.</b></p>`; else if (q.cel === 'bij') h += starcieO(s, g, m, q.wojsko);
-    h += akcja('zawroc', q.faza === 'walka' ? 'Odwrót' : 'Zawróć', 'Wracają do swojej osady z tym, co niosą.', null, `data-n="${q.id}"`);
+  if (b && (b.kto === g || b.na === g)) { const p = jakIdzie(s, b), dobrze = p && p.wygrana === (b.kto === g); h += `<h3>Trwa walka</h3>${p ? `<p class="prognoza ${dobrze ? 'plus' : 'minus'}"><b>${dobrze ? 'Masz przewagę.' : 'Wróg ma przewagę.'}</b></p>` : ''}`; }
+  for (const q of kraina.oddzialy.filter((p) => p.gracz === g && p.miejsce === m.id && p.faza !== 'powrot')) {
+    const zostalo = q.faza === 'praca' ? q.praca : (q.dlugosc - q.przeszla) / kraina.predkosc(g);
+    h += `<h3>Posłowie ${q.faza === 'praca' ? 'rozmawiają' : 'są w drodze'}, jeszcze ${minuty(Math.max(0, zostalo))}</h3>${akcja('zawroc', 'Zawróć', 'Wracają do swojej osady z tym, co niosą.', null, `data-n="${q.id}"`)}`;
   }
   if (!osady.length) return h;
-  const walczy = ida.some((q) => q.cel === 'bij' || q.cel === 'zajmij');
-  if (walczy && !moja) return h;
   if (z) {
-    h += `<dl><dt>Płacą hołd</dt><dd>${moja ? 'Tobie' : s.gracze[z.gracz].nazwa}</dd><dt>Na minutę</dt><dd>${opisLupu(op.hold)}</dd><dt>Straż</dt><dd>${sklad(z.wojsko) || 'nikt'}</dd></dl>`;
+    h += `<dl><dt>Płacą hołd</dt><dd>${moja ? 'Tobie' : s.gracze[z.gracz].nazwa}</dd><dt>Na minutę</dt><dd>${opisLupu(op.hold)}</dd><dt>Straż</dt><dd>${moja || widac ? sklad(broni) || 'nikt' : 'nie wiadomo'}</dd></dl>`;
     if (moja) {
+      const wolne = roty.filter((q) => q.straz !== m.id);
       h += akcja('zlup', 'Złup i odejdź', `Od razu ${opisLupu(op.lup)}. Osada znika na zawsze, zostają ruiny, a drugi lud straci do Ciebie ${ZLUPIENIE_BOLI} przychylności.`, s.czemuNie(g, { typ: 'zlup', lokacja: m.id }));
-      if (ile(z.wojsko) > kraina.straz(m)) h += akcja('odeslij', 'Zostaw samą straż', `Reszta żołnierzy wraca do osady, na miejscu zostaje ${kraina.straz(m)}.`, null);
+      if (wolne.length) h += akcja('zajmij', 'Dołóż zaznaczonych', `Na straży: ${zolnierzy(ilu(wolne))}.`, null);
+      if (wojna.straz(m).length) h += `<div class="wybor"><button data-a="straz">Zaznacz straż<small>${ilu(wojna.straz(m))}</small></button></div>`;
       return h + akcja('wycofaj', 'Wycofaj straż', 'Przestają płacić i znów rządzą się sami.', null);
     }
-  } else if (!w.wojna) {
+    return `${h}${poWygranej(l)}${starcieO(s, g, m, roty)}`;
+  }
+  if (!w.wojna) {
     if (l.uraza[g] > s.czas) h += `<p class="minus">Pamiętają Twoją napaść i nie chcą rozmawiać, jeszcze ${minuty(l.uraza[g] - s.czas)}.</p>`;
     h += paski(s, g, l) + szczeble(s, g, l);
-    if (l.sojusznik === g) h += `<h3>Sojusznicy</h3><p>W panelu osady rywala zabierzesz ich na wspólny atak i poprosisz o ${op.czyn.biernik}. O obronę poprosisz w panelu własnej osady, gdy ktoś na nią idzie. ${duza(mala(op.czyn.opis))}.</p>`;
+    if (l.sojusznik === g) h += `<h3>Sojusznicy</h3><p>W panelu osady rywala wezwiesz ich do wspólnego ataku i poprosisz o ${op.czyn.biernik}. O obronę poprosisz w panelu własnej osady, gdy ktoś na nią idzie. ${duza(mala(op.czyn.opis))}.</p>`;
     h += rozmowy(s, g, l) + ocenia(l);
     const pamieta = l.pamieta.filter((q) => q.gracz === g).slice(0, 3);
     if (pamieta.length) h += `<p>Ostatnio: ${pamieta.map((q) => `${q.za} ${znakiem(q.ile)}`).join(', ')}.</p>`;
+    return h + akcja('wojna', 'Zamiast tego napadnij…', 'Pokaże, kto ich broni, co dałaby wygrana i co stracisz.', null);
   }
-  if (!z && !w.wojna) return h + akcja('wojna', 'Zamiast tego napadnij…', 'Pokaże, kto ich broni, co dałaby wygrana i co stracisz.', null);
-  const o = skad(s, g, m, 'bij', w), wojsko = idacy(s, o, m, 'bij', w), strzaly = z ? 0 : op.strzaly;
-  if (!z) h += akcja('wojna', 'Wróć do rozmów', 'Dary, prośby i przychylność.', null);
-  h += `<h3>${z ? 'Odbij ich' : 'Napaść'}</h3><dl><dt>Broni ich</dt><dd>${sklad(z ? z.wojsko : m.bestie) || 'nikt'}</dd>${!z && op.mur ? `<dt>Kamienny mur</dt><dd>${Math.round(l.mur)}</dd>` : ''}${strzaly ? `<dt>Strzały na sekundę</dt><dd>${strzaly}</dd>` : ''}</dl>${z ? '' : `<p class="minus">Stracisz całą przychylność i przez ${minuty(URAZA)} nie będą z Tobą rozmawiać.</p>`}${poWygranej(l)}`;
-  if (osady.length > 1) h += `<div class="wybor">${osady.map((q) => `<button data-a="skad" data-n="${q.id}" class="${q === o ? 'on' : ''}">${q.nazwa}${ile(q.wojsko) ? `<small>${ile(q.wojsko)}</small>` : ''}</button>`).join('')}</div>`;
-  return `${h}${licznik(o, wojsko)}${starcieO(s, g, m, wojsko)}${akcja('bij', 'Napadnij', `Droga ${minuty(kraina.potrzeba(o, m, 'bij', wojsko).marsz)}. Tarany pomagają na mur.`, s.czemuNie(g, { typ: 'bij', osada: o.id, lokacja: m.id, wojsko }))}`;
+  h += akcja('wojna', 'Wróć do rozmów', 'Dary, prośby i przychylność.', null);
+  h += `<h3>Napaść</h3><dl><dt>Broni ich</dt><dd>${sklad(broni) || 'nikt'}</dd>${op.mur ? `<dt>Kamienny mur</dt><dd>${Math.round(l.mur)}</dd>` : ''}${op.strzaly ? `<dt>Strzały na sekundę</dt><dd>${op.strzaly}</dd>` : ''}</dl><p class="minus">Stracisz całą przychylność i przez ${minuty(URAZA)} nie będą z Tobą rozmawiać.</p>${poWygranej(l)}`;
+  return roty.length ? h + starcieO(s, g, m, roty) : `${h}<p>Najpierw zaznacz oddziały, które mają napaść.</p>`;
 }
 
 /** O co można teraz poprosić sojuszników w sprawie tej osady, własnej albo cudzej. */
 export function pomocLudow(s: Stan, g: number, o: Osada): string {
   const swoja = o.gracz === g;
   if (swoja && !s.wojna.zagrozona(o.id)) return '';
+  if (!swoja && !s.mgla.zna(g, o)) return '';
   const sprzymierzeni = s.ludy.lista.filter((l) => l.sojusznik === g);
   if (!sprzymierzeni.length) return '';
   return `<h3>${swoja ? 'Sojusznicy' : 'Poproś sojuszników'}</h3>${sprzymierzeni.map((l) => {
     const op = opisLudu(l), n = Math.round(l.przychylnosc[g]), id = l.miejsce.id, marsz = minuty(s.ludy.marsz(l, o)), guzik = (co: 'obrona' | 'czyn', tytul: string, tekst: string) => akcja('popros', `${op.nazwa[0]}: ${tytul}`, `${tekst} Koszt: ${s.ludy.cena(g, co)} z ${n} przychylności${n - s.ludy.cena(g, co) < SOJUSZ_DO ? ', a to zerwie sojusz' : ''}.`, s.czemuNie(g, { typ: 'popros', lokacja: id, co, cel: o.id }), `data-n="${id}" data-co="${co}"`);
     if (swoja && s.ludy.wDrodze(l)) return `<p>${op.nazwa[0]}: ich wojsko jest już w drodze.</p>`;
-    return swoja ? guzik('obrona', 'pomóżcie w obronie', `Przyjdą: ${sklad(s.ludy.doWyslania(l)) || 'nikt'}, za ${marsz}.`) : guzik('czyn', mala(op.czyn.nazwa), `${op.czyn.opis}. Dojdą za ${marsz}.`);
+    return swoja ? guzik('obrona', 'pomóżcie w obronie', `${duza(zolnierzy(s.ludy.doWyslania(l)))} dojdzie za ${marsz} i posłucha Twoich rozkazów.`) : guzik('czyn', mala(op.czyn.nazwa), `${op.czyn.opis}. Dojdą za ${marsz}.`);
   }).join('')}`;
 }
 

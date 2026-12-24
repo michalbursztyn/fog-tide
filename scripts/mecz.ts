@@ -35,7 +35,7 @@ export function rozegraj(s: Stan, plany: [Plan, Plan], minuty: number, naZdarzen
     coKrok();
   }
   return [0, 1].map((g) => {
-    const b = s.gracze[g].bilans, ludzi = s.osadyGracza(g).reduce((n, o) => { const p = s.kraina.poza(o.id); return n + o.ludzie + ile(o.wojsko) + p.ludzie + p.wojownicy; }, 0), zywnosc = b.zywnosc + ludzi;
+    const b = s.gracze[g].bilans, ludzi = s.osadyGracza(g).reduce((n, o) => n + s.mieszkancy(o) + s.wojskaOsady(o), 0), zywnosc = b.zywnosc + ludzi;
     return { ludzi, zywnosc, material: b.material, punkty: Math.round(ludzi * 5 + (zywnosc + b.material) * 3 + wydane[g] * 0.3) };
   }) as [Wynik, Wynik];
 }

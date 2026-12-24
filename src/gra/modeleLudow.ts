@@ -13,7 +13,7 @@ const K = {
 materialy(LICO.kamien, K.skala, K.cios, K.mokre); materialy(LICO.strzecha, K.trzcina); materialy(LICO.belka, K.stara);
 /** Górnicze lampy palą się żółto, latarnie Mglarzy zielono. */
 const LAMPA: V = [1.15, 0.62, 0.13], LATARNIA: V = [0.35, 1.2, 1];
-const SWIECI = { tryb: 2 }, S = { tryb: 1 };
+const SWIECI = { tryb: 2 };
 /** Barwy ludu, dopóki jest niczyj. */
 export const BARWA_LUDU: Record<TypLudu, string> = { gwarkowie: '#b07a33', mglarze: '#8fa69e' };
 

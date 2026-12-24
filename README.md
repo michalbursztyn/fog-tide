@@ -18,19 +18,21 @@
 
 ## The game
 
-- **One rule for winning:** the last player with a settlement wins. Matches between bots last about 40 minutes.
+- **One rule for winning:** the last player with a settlement wins. Matches between bots last about 45 minutes.
 - **Towns that follow the land.** The map has eight biomes on five terrain levels. A town can spread over several terraces joined by stairs. Fields yield more below the main building, towers hit harder above it.
 - **Four directions:** Food, Crafts, War and Trade. Each one changes the main building and what the town can do. There is no limit on settlements, but every next one costs more and slows down growth everywhere.
 - **Eight branches.** At the last level each direction splits in two, and each branch brings something nobody else has: fishing harbours, war aurochs, digging up old weapons, catapults that shoot over walls, tamed beasts, a second wall, exchange and a hired company, or passages through the fog. Most of them work best in particular lands.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.
+- **Your army is in your hands.** Drag a rectangle over your soldiers and right-click where they should go. They march in squads, split in half with one key, remember groups, and line up along a line you draw: shields in front, archers behind, riders on the wings. A charge into the flank, spears standing still and a hill above the enemy decide battles in the open field as much as numbers do.
+- **Fog of war.** You see only what your towns and soldiers see. The rest of the map lies under clouds until someone walks there, and enemy soldiers show up only where somebody of yours is looking. The computer rival has the same rules: it scouts, searches for your towns and can be surprised.
 - **Fighting with a purpose.** Beasts guard their lairs and leave loot. Archers need a tower, armoured soldiers need iron, riders need horses, and hunters need a beaten lair.
 - **Two peoples to win over or to conquer.** The Gwarkowie are miners in a stone village; the Mglarze live on stilts in the swamp fog. Gifts and favours earn their trust, trust brings trade and then an alliance: they defend your towns, join your attacks, teach you a unit nobody else can train, dig under walls or blind enemy towers with fog. Beat them instead and you choose between a steady tribute and one big plunder that leaves only ruins.
 - **The fog brings bosses.** Whoever claims a great place first wakes one. It gathers strength and then marches on a town. Beating it leaves a trophy that lasts for the whole match.
-- **No mopping up.** An army that has razed a town can march straight on to the next one, and a side with no chance left asks for peace. At the end a chronicle shows the strength of both sides through the whole match.
+- **No mopping up.** A side with no chance left asks for peace. At the end a chronicle shows the strength of both sides through the whole match.
 - **Alone or against a friend.** Three computer rivals of different strength, or a match over the internet: one player sends an invitation code, the other sends a code back, and the two browsers connect directly.
 - **Nothing gets lost.** A match saves itself, also when the connection drops, and both players can pick it up later. A finished match can be watched again from any angle.
-- **A tutorial inside a real match.** Ten short steps with an arrow showing where to click, and then the match simply goes on.
-- **No hidden odds.** Before every fight the game shows the result, worked out with the same code that will run the battle.
+- **A tutorial inside a real match.** Twelve short steps with an arrow showing where to click, and then the match simply goes on.
+- **No hidden odds.** Before every fight the game shows an estimate, worked out from the same numbers that will run the battle. How you position your squads can still turn it around.
 
 | | |
 | --- | --- |
@@ -56,7 +58,8 @@
 | Folder | What is inside |
 | --- | --- |
 | `src/mapa/` | the world: generator, scattering of trees and rocks, materials, camera and light |
-| `src/gra/stan.ts`, `lokacje.ts`, `wojna.ts`, `walka.ts` | the rules: settlements, places outside them, sieges and bosses, a single fight |
+| `src/gra/stan.ts`, `lokacje.ts`, `wojna.ts`, `walka.ts` | the rules: settlements, places outside them, sieges and bosses, the forecast of a fight |
+| `src/gra/pole.ts`, `szyk.ts`, `mgla.ts` | squads in the field, formations, and what each player can see |
 | `src/gra/ludy.ts` | the peoples: trust, requests, alliances, tribute and plunder |
 | `src/gra/bot.ts`, `dowodca.ts`, `dyplomata.ts` | the computer rival: economy, war and diplomacy |
 | `src/gra/partia.ts`, `wspolna.ts`, `lacze.ts` | a match as a list of orders, the shared clock and the direct connection |

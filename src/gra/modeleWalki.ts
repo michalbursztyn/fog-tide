@@ -1,5 +1,5 @@
 // Wszystko, co służy do walki, a nie chodzi: wieże, mury, legowiska, trofea i zgliszcza. Przód każdego modelu to +x.
-import { hex, type Bryla, type V } from '../mapa/bryly';
+import { hex, type Bryla } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { hash } from '../mapa/szum';
 import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, razy } from './modele';

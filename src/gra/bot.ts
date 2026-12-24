@@ -1,4 +1,4 @@
-// Bot gra tymi samymi rozkazami co człowiek i nie widzi niczego więcej. Prowadzi rywala, a w testach pilnuje balansu.
+// Bot gra tymi samymi rozkazami co człowiek i tak samo chodzi po omacku we mgle. Prowadzi rywala, a w testach pilnuje balansu.
 import { cos, hypot, sin } from '../mapa/liczby';
 import { BIOMOW, TOPIEL, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
@@ -118,31 +118,31 @@ export class Bot {
     const skad = (l: Lokacja, ile: number, warunek: (o: Osada) => boolean = () => true) => osady
       .filter((o) => o.wolni >= ile && o.ludzie - ile >= NAJMNIEJ_LUDZI && warunek(o))
       .map((o) => ({ o, k: s.daleko(o, l.x, l.z) })).sort((a, b) => a.k - b.k)[0];
-    const wojownicy = (o: Osada, ilu: number) => { if (ile(o.wojsko) < ilu && !o.szkoli.kolejka.length) s.rozkaz(g, { typ: 'szkol', osada: o.id, jednostka: 'wojownik' }); };
+    const zna = (l: Lokacja) => s.mgla.odkryl(g, l), wojownicy = (o: Osada, ilu: number) => { if (ile(s.wojna.wojsko(o)) < ilu && !o.szkoli.kolejka.length) s.rozkaz(g, { typ: 'szkol', osada: o.id, jednostka: 'wojownik' }); };
     if (wDrodze.length < osady.length + 1) {
-      const cel = kraina.lokacje.filter((l) => opis(l).rodzaj === 'znalezisko' && !l.pusta && !kraina.idzie(g, l.id) && !kraina.pilnowane(g, l))
+      const cel = kraina.lokacje.filter((l) => opis(l).rodzaj === 'znalezisko' && !l.pusta && zna(l) && !kraina.idzie(g, l.id) && !kraina.pilnowane(g, l))
         .map((l) => ({ l, z: skad(l, opis(l).ludzie) })).filter((c) => c.z && c.z.k < 260).sort((a, b) => a.z.k - b.z.k)[0];
-      if (cel && s.rozkaz(g, { typ: 'zbadaj', osada: cel.z.o.id, lokacja: cel.l.id })) wojownicy(cel.z.o, s.eskorta(cel.z.o, cel.l.x, cel.l.z));
+      if (cel) s.rozkaz(g, { typ: 'zbadaj', osada: cel.z.o.id, lokacja: cel.l.id });
       if (stan.zywnosc < 70 && stan.bilans.zywnosc < 5) {
-        const stado = kraina.lokacje.filter((l) => opis(l).rodzaj === 'stado' && l.budowa === null && l.sztuk > 2).map((l) => ({ l, z: skad(l, 3) })).filter((c) => c.z && c.z.k < 150).sort((a, b) => a.z.k - b.z.k)[0];
+        const stado = kraina.lokacje.filter((l) => opis(l).rodzaj === 'stado' && l.budowa === null && l.sztuk > 2 && zna(l)).map((l) => ({ l, z: skad(l, 3) })).filter((c) => c.z && c.z.k < 150).sort((a, b) => a.z.k - b.z.k)[0];
         if (stado) s.rozkaz(g, { typ: 'poluj', osada: stado.z.o.id, lokacja: stado.l.id });
       }
     }
     if (!osady.some((o) => o.poziom && this.specjalny(s, o))) return 0;
     // Skarby po kolei od najbliższego; każdego wystarczy jedno źródło
     const trzyma = (l: Lokacja) => l.zaloga?.gracz === g, chce = kraina.lokacje
-      .filter((l) => { const { skarb } = opis(l); return skarb && !trzyma(l) && !l.zaloga && !kraina.lokacje.some((q) => opis(q).skarb === skarb && trzyma(q)) && !kraina.idzie(g, l.id); })
+      .filter((l) => { const { skarb } = opis(l); return skarb && zna(l) && !trzyma(l) && !l.zaloga && !kraina.lokacje.some((q) => opis(q).skarb === skarb && trzyma(q)) && !kraina.idzie(g, l.id); })
       .map((l) => ({ l, z: skad(l, opis(l).ludzie + 1, (o) => opis(l).rodzaj !== 'stado' || l.budowa !== null || o.kierunek === 'zywnosc') }))
       .filter((c) => c.z && c.z.k < 330).sort((a, b) => a.z.k - b.z.k);
     for (const { l, z } of chce) {
       const p = kraina.potrzeba(z.o, l, 'zajmij');
       if (p.min > Math.max(3, s.miejscWojownikow(z.o))) continue;
       if (wolno < p.material) return p.material;
-      if (s.rozkaz(g, { typ: 'zajmij', osada: z.o.id, lokacja: l.id, wojsko: {} })) wojownicy(z.o, p.min);
+      if (s.rozkaz(g, { typ: 'zajmij', osada: z.o.id, lokacja: l.id, roty: [] })) wojownicy(z.o, p.min);
       return 0;
     }
-    const wieza = kraina.lokacje.find((l) => l.typ === 'straznica' && !l.zaloga && !kraina.idzie(g, l.id)), o = wieza && osady.filter((q) => q.poziom).map((q) => ({ q, k: s.daleko(q, wieza.x, wieza.z) })).sort((a, b) => a.k - b.k)[0];
-    if (wieza && o && o.k < 200 && wolno > 220 && s.rozkaz(g, { typ: 'zajmij', osada: o.q.id, lokacja: wieza.id, wojsko: {} })) wojownicy(o.q, 2);
+    const wieza = kraina.lokacje.find((l) => l.typ === 'straznica' && zna(l) && !l.zaloga && !kraina.idzie(g, l.id)), o = wieza && osady.filter((q) => q.poziom).map((q) => ({ q, k: s.daleko(q, wieza.x, wieza.z) })).sort((a, b) => a.k - b.k)[0];
+    if (wieza && o && o.k < 200 && wolno > 220 && s.rozkaz(g, { typ: 'zajmij', osada: o.q.id, lokacja: wieza.id, roty: [] })) wojownicy(o.q, 2);
     return 0;
   }
 
@@ -177,7 +177,9 @@ export class Bot {
     if (rece >= 1 && this.schody(s, o, wolno)) return;
     for (const rodzaj of kolej) {
       // Na jedzenie i pierwsze domy bot wydaje także to, co odłożył
-      const pilne = (rodzaj === 'pole' && glod && g.zywnosc < 60) || (!o.poziom && (rodzaj === 'chata' || zMaterialow < 1)), mam = pilne ? g.material : wolno;
+      // Tak samo na pracę dla bezczynnych: z niej biorą się materiały na całą resztę
+      const praca = (rodzaj === 'kamieniolom' || rodzaj === 'drwal') && rece >= 4 && zMaterialow < Math.ceil(o.ludzie / 9);
+      const pilne = praca || (rodzaj === 'pole' && glod && g.zywnosc < 60) || (!o.poziom && (rodzaj === 'chata' || zMaterialow < 1)), mam = pilne ? g.material : wolno;
       const p = this.szukaj(s, o, rodzaj);
       if (p && mam < s.kosztBudynku(o, rodzaj)) return;
       if (p && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj, x: p.x, z: p.z, obrot: obrotBudynku(s, o, rodzaj, p) })) return;

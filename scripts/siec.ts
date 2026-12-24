@@ -6,17 +6,17 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { hash } from '../src/mapa/szum';
 import { Bot } from '../src/gra/bot';
 import { Partia, Powtorka, odcisk, type Zapis } from '../src/gra/partia';
-import type { Stan } from '../src/gra/stan';
+import type { Rozkaz, Stan } from '../src/gra/stan';
 import { Wspolna, powitanie } from '../src/gra/wspolna';
 import { TIK, type Rodzaj } from '../src/gra/zasady';
 import { nowyTeren, plan } from './mecz';
 
-const mapy = (process.argv[2] ?? '13,20,33').split(',').map(Number);
+const mapy = (process.argv[2] ?? '13,342,22').split(',').map(Number);
 let zle = 0;
 const sprawdz = (co: string, ok: boolean, szczegol = ''): void => { if (!ok) zle++; console.log(`${ok ? 'ok ' : 'ZLE'} ${co}${szczegol ? `: ${szczegol}` : ''}`); };
 
 // Zasady i mapa nie mogą używać funkcji, które w różnych przeglądarkach dają różne ostatnie cyfry
-const niedokladne = ['src/mapa/swiat.ts', 'src/mapa/rozsyp.ts', 'src/mapa/szum.ts', ...readdirSync('src/gra').filter((f) => /^(bot|dowodca|dyplomata|lokacje|ludy|partia|stan|teren|walka|wojna|wspolna|zasady)\.ts$/.test(f)).map((f) => `src/gra/${f}`)]
+const niedokladne = ['src/mapa/swiat.ts', 'src/mapa/rozsyp.ts', 'src/mapa/szum.ts', ...readdirSync('src/gra').filter((f) => /^(bot|dowodca|dyplomata|lokacje|ludy|mgla|partia|pole|stan|szyk|teren|walka|wojna|wspolna|zasady)\.ts$/.test(f)).map((f) => `src/gra/${f}`)]
   .flatMap((f) => readFileSync(f, 'utf8').split('\n').flatMap((l, i) => (/Math\.(sin|cos|tan|atan2?|exp|log\w*|pow|hypot|cbrt|random)\b|\w \*\* \w|Date\.now/.test(l) ? [`${f}:${i + 1}`] : [])));
 sprawdz('zasady używają tylko dokładnej matematyki', !niedokladne.length, niedokladne.join(' '));
 
@@ -26,8 +26,10 @@ function pytaj(s: Stan, n: number): void {
   if (!o) return;
   const x = o.x + los(4, 80) - 40, z = o.z + los(5, 80) - 40, b = s.budynki[los(6, s.budynki.length)];
   for (const rodzaj of ['pole', 'drwal', 'schody', 'przystan'] as Rodzaj[]) { s.czemuNie(g, { typ: 'buduj', osada: o.id, rodzaj, x, z, obrot: 0 }); s.ocena(o, rodzaj, x, z); }
-  s.czemuNie(g, { typ: 'osadnicy', osada: o.id, x: x * 1.5, z: z * 1.5 }); s.miejscNadWoda(o); s.sila(g); s.wojna.starcie(cel.id, { gracz: g, wojsko: o.wojsko }); s.wojna.prognoza(g, o.wojsko, cel.id);
-  s.czemuNie(g, { typ: 'zajmij', osada: o.id, lokacja: l.id, wojsko: {} }); s.daleko(o, l.x, l.z); s.eskorta(o, l.x, l.z);
+  s.czemuNie(g, { typ: 'osadnicy', osada: o.id, x: x * 1.5, z: z * 1.5 }); s.miejscNadWoda(o); s.sila(g); const w = s.wojna, moi = w.rotyGracza(g), ich = w.rotyGracza(1 - g), ids = moi.slice(0, 3).map((q) => q.id); w.starcie(cel.id, { gracz: g, wojsko: w.wojsko(o) }); w.prognoza(g, w.wojsko(o), cel.id); if (moi.length && ich.length) w.wPolu(moi, ich);
+  for (const r of [{ typ: 'marsz', roty: ids, x, z, kat: 1, szer: 9 }, { typ: 'podziel', roty: ids }, { typ: 'polacz', roty: ids }, { typ: 'dodomu', roty: ids }, { typ: 'zbiorka', osada: o.id, x, z }] as Rozkaz[]) s.czemuNie(g, r);
+  s.mgla.czesc(g); s.mgla.widzi(g, cel); w.straz(l); w.wrogowie(o.id); w.nazwa(0, o);
+  s.czemuNie(g, { typ: 'zajmij', osada: o.id, lokacja: l.id, roty: [] }); s.kraina.potrzeba(o, l, 'zajmij'); s.daleko(o, l.x, l.z);
   // Pytanie o rozebranie schodów na chwilę zamyka drogi i liczy je od nowa: najłatwiej tu o ślad w stanie gry
   if (b && n % 5 === 0) s.czemuNie(s.osada(b.osada).gracz, { typ: 'rozbierz', budynek: b.id });
 }

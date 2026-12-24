@@ -12,7 +12,7 @@ for (const u of process.argv[2].split(',').map(Number)) for (const [a, b] of par
   const zdarzenie = (z: Zdarzenie) => {
     if (z.typ === 'lud') { if (z.co !== 'prosi') licz(z.co); if ((z.co === 'umowa' || z.co === 'sojusz') && !ilosc[`${z.co}Od`]) ilosc[`${z.co}Od`] = Math.round(s.czas / 60); if (opisuj && z.co !== 'prosi') console.log(`  ${czas(s.czas)} ${z.lud} ${z.co} ${z.gracz < 0 ? '' : s.gracze[z.gracz].nazwa} [${s.ludy.lud(z.lokacja)!.przychylnosc.map(Math.round)}]`); return; }
     if (z.typ !== 'wojna') return;
-    if (z.co === 'wynik') licz(s.osady.some((o) => o.id === z.miejsce) || !s.kraina.lokacja(z.miejsce) ? 'szturmy' : z.na < 0 ? 'bestie' : 'lokacje');
+    if (z.co === 'wynik') licz(!z.miejsce ? 'pole' : s.osady.some((o) => o.id === z.miejsce) || !s.kraina.lokacja(z.miejsce) ? 'szturmy' : z.na < 0 ? 'bestie' : 'lokacje');
     if (['zburzona', 'budzi', 'padl', 'spladrowal'].includes(z.co)) licz(z.co);
     if (opisuj && z.co !== 'idzie' && z.co !== 'walka') console.log(`  ${czas(s.czas)} ${z.co} kto ${z.kto} na ${z.na} ${z.nazwa ?? s.wojna.nazwa(z.miejsce)} ${z.wygrana ?? ''} ${z.polegli ? z.polegli.map(ile).join('/') : ''} ${z.lup ? JSON.stringify(z.lup) : ''} ${z.boss ?? ''}`);
   };

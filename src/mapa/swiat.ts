@@ -21,10 +21,12 @@ export interface Swiat {
   /** Odległości ze znakiem do granicy poziomu k (dodatnie wyżej) */ sdf: Float32Array[];
   wys(x: number, z: number): number; biomAt(x: number, z: number): number;
 }
-/** Układy sprawdzone skryptem scripts/mapa.ts: obaj gracze mają podobnie blisko do ziemi, terenów i środka mapy. */
-export const UKLADY = [2, 8, 10, 12, 13, 19, 20, 21, 22, 26, 27, 28, 29, 32, 33, 34, 35, 36, 37, 40, 41, 43, 44, 49, 52, 55, 57, 59, 60];
-/** Układy, na których dwa jednakowe boty kończą prawie równo (scripts/gra.ts, różnica do 4 punktów procentowych). */
-export const UKLADY_GRY = [13, 12, 19, 20, 21, 22, 27, 28, 29, 32, 35, 36, 37, 40, 41, 43, 44, 49, 52, 59, 60];
+/**
+ * Mapy, na których się gra. Skrypt scripts/mapa.ts sprawdził 380 układów: czy obaj gracze mają podobnie blisko do ziemi,
+ * terenów i środka mapy. Z najrówniejszych zostały te, na których w całych partiach botów (scripts/partie.ts, sześć do
+ * ośmiu na mapę, plany zamieniane stronami) wygrywa raz Zachód, a raz Wschód. Na pierwszej uczy samouczek.
+ */
+export const UKLADY_GRY = [13, 312, 121, 137, 209, 342, 229, 191, 260, 320, 259, 12, 22, 103];
 export const pole = (x: number, z: number) => Math.min(N - 1, Math.max(0, Math.floor(z))) * N + Math.min(N - 1, Math.max(0, Math.floor(x)));
 
 /** Odczyt pola N×N między środkami pól. */

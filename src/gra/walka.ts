@@ -1,6 +1,7 @@
 // Starcie dwóch stron: bez grafiki, bez losowości i bez wiedzy o mapie.
-// Tych samych funkcji używa gra, prognoza w panelu i bot, więc to, co widać przed bitwą, jest tym, co się w niej stanie.
-import { CALUN_CZAS, JEDNOSTKI, JEDNOSTEK, LOWCA_NA_BESTIE, LUSKA_CHRONI, MACHINY, MGLA_TLUMI, MIECZ_BURZY, SZARZA, TIK, WATAHA, type Jednostka, type Ktokolwiek } from './zasady';
+// To szacunek dla paneli i bota: prawdziwą walkę toczą żołnierze w `pole.ts`, więc ustawienie i teren mogą go zmienić.
+// Zgadza się z polem w ponad 9 na 10 losowych bitew.
+import { CALUN_CZAS, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, SZARZA, TIK, WATAHA, type Ktokolwiek } from './zasady';
 
 /** Ilu żołnierzy albo bestii każdego rodzaju. */
 export type Wojsko = Partial<Record<Ktokolwiek, number>>;
@@ -9,12 +10,6 @@ export const ile = (w: Wojsko): number => { let n = 0; for (const k in w) n += w
 export const dodaj = (do_: Wojsko, w: Wojsko): void => { for (const k of rodzaje(w)) do_[k] = (do_[k] ?? 0) + w[k]!; };
 export const odejmij = (od: Wojsko, w: Wojsko): void => { for (const k of rodzaje(w)) { od[k] = (od[k] ?? 0) - w[k]!; if (od[k]! <= 0) delete od[k]; } };
 export const zawiera = (w: Wojsko, czesc: Wojsko): boolean => rodzaje(czesc).every((k) => (w[k] ?? 0) >= czesc[k]!);
-/** Wybiera `n` żołnierzy, zaczynając od podanych rodzajów. Machiny idą tylko wtedy, gdy ktoś je wskaże. */
-export function wez(w: Wojsko, n: number, kolej: Jednostka[] = JEDNOSTEK): Wojsko {
-  const out: Wojsko = {};
-  for (const k of kolej) { const q = Math.min(n, MACHINY.includes(k) ? 0 : (w[k] ?? 0)); if (q > 0) { out[k] = q; n -= q; } }
-  return out;
-}
 
 export interface Strona {
   /** Oddziały walczące razem. To te same obiekty, które ma osada albo wyprawa, więc straty widać od razu. */
@@ -39,11 +34,13 @@ export const strona = (grupy: Wojsko[], o: Partial<Strona> = {}): Strona => ({ g
 export const ilu = (s: Strona): number => s.grupy.reduce((n, w) => n + ile(w), 0);
 
 /** Obrażenia na sekundę, które ta strona zadaje przeciwnikowi. */
-export function sila(s: Strona, wrog: Strona, czas: number): number {
+export function sila(s: Strona, wrog: Strona, czas: number, zaMurem = false): number {
   let n = 0;
   const wataha = s.grupy.reduce((m, w) => m + (w.wilkOswojony ?? 0), 0) >= WATAHA.od;
   for (const w of s.grupy) for (const k of rodzaje(w)) {
-    const szarzuje = k === 'konny' && czas < SZARZA.czas ? SZARZA.razy : k === 'wilkOswojony' && wataha ? WATAHA.razy : 1;
+    // Zza muru dosięgną wroga tylko strzały
+    if (zaMurem && JEDNOSTKI[k].szereg < 2) continue;
+    const szarzuje = czas < SZARZA.czas && k === 'konny' ? SZARZA.razy : czas < SZARZA.czas && k === 'turBojowy' ? SZARZA.tur : k === 'wilkOswojony' && wataha ? WATAHA.razy : 1;
     n += w[k]! * JEDNOSTKI[k].atak * szarzuje * (k === 'lowca' && wrog.bestie ? LOWCA_NA_BESTIE : 1);
   }
   return n * s.sila;
@@ -71,7 +68,7 @@ function przyjmij(s: Strona, ran: number, polegli?: Wojsko): void {
 export function runda(s: Starcie, polegli?: [Wojsko, Wojsko]): void {
   const mur = s.mur > 0 || s.drugiMur > 0, bronia = ilu(s.obrona) > 0;
   const cios = s.obrona.calun && s.czas < CALUN_CZAS ? 0 : mur || !bronia ? burzy(s.atak) : sila(s.atak, s.obrona, s.czas) * przebija(s.obrona);
-  const odpowiedz = s.atak.calun && s.czas < CALUN_CZAS ? 0 : (sila(s.obrona, s.atak, s.czas) + s.strzaly * (s.atak.luska ? LUSKA_CHRONI : 1)) * przebija(s.atak);
+  const odpowiedz = s.atak.calun && s.czas < CALUN_CZAS ? 0 : (sila(s.obrona, s.atak, s.czas, mur) + s.strzaly * (s.atak.luska ? LUSKA_CHRONI : 1)) * przebija(s.atak);
   if (mur) {
     if (s.mur > 0) s.mur = Math.max(0, s.mur - cios * TIK); else s.drugiMur = Math.max(0, s.drugiMur - cios * TIK);
     if (bronia && cios) przyjmij(s.obrona, ponadMurem(s.atak) * przebija(s.obrona) * TIK, polegli?.[1]);

@@ -2,18 +2,20 @@
 // Limitu lokacji nie ma. Hamulcem są ludzie: załoga dalej mieszka i je w swojej osadzie, ale w niej nie pracuje.
 import { cos, hypot, sin } from '../mapa/liczby';
 import { BOR, KOSCI, LEGI, N, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, type Punkt } from '../mapa/swiat';
-import type { RozkazLudu, Sprawa } from './ludy';
+import { LUD, type RozkazLudu, type Sprawa } from './ludy';
+import type { Rota } from './pole';
 import type { Osada, Stan } from './stan';
 import { dlugosc, naDrodze, type Teren } from './teren';
-import { ile, wez, zawiera, dodaj, odejmij, type Wojsko } from './walka';
+import { dodaj, ile, rodzaje, type Wojsko } from './walka';
 import {
-  BOSS, BRAMA_SZYBCIEJ, KIERUNKI, LEGOWISKA, LOKACJE, LOWCOW, LUDY, NAJMNIEJ_LUDZI, OBOZ, ODRADZA, OSWAJA, PODCHODY, PODKOP, POSLOW, PREDKOSC, ROZMOWA, STADO, SZYBCIEJ_KONNO, SZYBCIEJ_RZEMIOSLO, SZYBCIEJ_ZE_SMOLA, TIK,
+  BOSS, BRAMA_SZYBCIEJ, JEDNOSTEK, KIERUNKI, LEGOWISKA, LOKACJE, LOWCOW, LUDY, MACHINY, NAJMNIEJ_LUDZI, OBRONA_STRAZNICY, ODRADZA, OSWAJA, PODCHODY, PODKOP, POSLOW, PREDKOSC, ROZMOWA, STADO, SZYBCIEJ_KONNO, SZYBCIEJ_RZEMIOSLO, SZYBCIEJ_ZE_SMOLA, TIK,
   WIDZI, WIDZI_WYZEJ, WIELKIE, ZE_ZWIERZECIA, type Bestia, type Lup, type Moc, type OpisLokacji, type Oswojona, type Skarb, type TypLokacji, type TypLudu,
 } from './zasady';
 
 /** Bossy z mgły nie należą do żadnego gracza. */
 export const MGLA = -1;
-export interface Zaloga { gracz: number; /** Osada, w której ci ludzie mieszkają. */ osada: number; ludzie: number; wojsko: Wojsko; /** Droga z osady aż tutaj. */ droga: Punkt[] }
+/** Kto trzyma to miejsce. Żołnierze stoją obok na własnych nogach: to oddziały, które mają je w polu `straz`. */
+export interface Zaloga { gracz: number; /** Osada, w której mieszkają robotnicy. */ osada: number; ludzie: number; /** Droga z osady aż tutaj. */ droga: Punkt[] }
 export interface Lokacja extends Punkt {
   id: number; typ: TypLokacji; biom: number; poziom: number;
   /** Znalezisko, z którego ktoś już wszystko zabrał. */
@@ -23,22 +25,25 @@ export interface Lokacja extends Punkt {
   zaloga: Zaloga | null;
   /** Stado: ile zwierząt zostało i za ile sekund przybędzie następne. */
   sztuk: number; odrodzi: number;
-  /** Kto pilnuje legowiska, co tam leży i ile razy jest silniejszy niż zwykle. */
-  bestie: Wojsko; lup: Lup; moc: number;
+  /** Bestie na początek partii, zanim staną na mapie jako oddział, i to, co leży w ich legowisku. */
+  poczatek: Wojsko; lup: Lup;
+  /** Kto zapłacił już za odbudowę miejsca, które stawiają sami żołnierze. */
+  oplacil?: number;
   /** Wielkie miejsce: czy pierwsze zajęcie obudzi jeszcze bossa. Boss: ile sekund zbiera siły, zanim ruszy, i na kogo. */
   budzi: boolean; zbiera: number; naKogo: number;
 }
-/** `bij` to walka z bestiami albo z ludem, `atakuj` z osadą rywala, `wesprzyj` to pomoc własnej osadzie, `posel` niesie zapasy ludowi, a `podkop` i `mgla` to pomoc, którą wysyłają sojuszne ludy. */
-export type Cel = 'zbadaj' | 'poluj' | 'zajmij' | 'bij' | 'atakuj' | 'wesprzyj' | 'posel' | 'podkop' | 'mgla';
+/** Po co idą: `posel` niesie zapasy ludowi, `podkop` i `mgla` to pomoc sojusznych ludów, a `lup` to wóz ze zdobyczą albo ludzie, którzy po prostu wracają. */
+export type Cel = 'zbadaj' | 'poluj' | 'zajmij' | 'posel' | 'podkop' | 'mgla' | 'lup';
+/** Ludzie bez broni w drodze: badacze, łowcy, robotnicy, posłowie i wozy. Wojsko chodzi osobno, w `pole.ts`. */
 export interface Oddzial {
   id: number; gracz: number; /** Skąd wyszli: osada albo lokacja ludu, który pomaga sojusznikowi. */ osada: number; /** Numer lokacji albo osady, do której idą. */ miejsce: number; cel: Cel;
-  ludzie: number; wojsko: Wojsko; droga: Punkt[]; dlugosc: number; przeszla: number;
-  /** `czeka`: ktoś inny już tu walczy albo oddział pilnuje własnej osady do końca zagrożenia. `oboz`: stoi na zgliszczach i czeka, dokąd iść dalej. */
-  faza: 'tam' | 'praca' | 'walka' | 'czeka' | 'oboz' | 'powrot';
-  /** Jego droga nie zaczyna się w domu: poszedł prosto spod zburzonej osady albo dom przepadł, gdy był w drodze. */
+  ludzie: number; /** Broń ze zbrojowni i ludy, które niosą mgłę albo kopią. */ wojsko: Wojsko; droga: Punkt[]; dlugosc: number; przeszla: number;
+  /** `czeka`: robotnicy są na miejscu, ale nie doszła jeszcze straż. */
+  faza: 'tam' | 'praca' | 'czeka' | 'powrot';
+  /** Dom przepadł, gdy byli w drodze, więc droga powrotna prowadzi gdzie indziej. */
   zPola?: boolean;
-  /** Tylko boss: ile razy silniejszy niż zwykle. */
-  moc: number;
+  /** Raz już ich napadnięto: nie mają nic przy sobie, więc nikt ich nie goni. */
+  sploszeni?: boolean;
   /** Sekundy pracy na miejscu. */
   praca: number;
   /** Materiały na odbudowę niesione w tamtą stronę. */
@@ -51,32 +56,24 @@ export type RozkazTerenu =
   | RozkazLudu
   | { typ: 'zbadaj'; osada: number; lokacja: number }
   | { typ: 'poluj'; osada: number; lokacja: number }
-  /** Odbudowa, oswojenie, przejęcie albo dosłanie żołnierzy do własnej załogi. Puste wojsko znaczy: tylu, ilu trzeba. */
-  | { typ: 'zajmij'; osada: number; lokacja: number; wojsko: Wojsko }
-  | { typ: 'bij'; osada: number; lokacja: number; wojsko: Wojsko }
-  | { typ: 'atakuj'; osada: number; cel: number; wojsko: Wojsko }
-  | { typ: 'wesprzyj'; osada: number; cel: number; wojsko: Wojsko }
+  /** Odbudowa, oswojenie albo przejęcie. Z osady idą robotnicy, a pilnują wskazane oddziały; bez wskazania osada wyznacza tylu żołnierzy, ilu trzeba. */
+  | { typ: 'zajmij'; osada: number; lokacja: number; roty: number[] }
   | { typ: 'wycofaj'; lokacja: number }
-  /** Żołnierze wracają, a na miejscu zostaje najmniejsza straż i robotnicy. */
-  | { typ: 'odeslij'; lokacja: number }
-  | { typ: 'zawroc'; oddzial: number }
-  /** Prosto z obozu na zgliszczach pod następną osadę rywala. */
-  | { typ: 'dalej'; oddzial: number; cel: number };
+  | { typ: 'zawroc'; oddzial: number };
 /** Czy rozkaz dotyczy ludzi poza osadą, a nie samej osady. */
-export const poleceniePoza = (r: { typ: string }): r is RozkazTerenu => ['zbadaj', 'poluj', 'zajmij', 'bij', 'atakuj', 'wesprzyj', 'wycofaj', 'odeslij', 'zawroc', 'dalej', 'posel', 'popros', 'zlup'].includes(r.typ);
+export const poleceniePoza = (r: { typ: string }): r is RozkazTerenu => ['zbadaj', 'poluj', 'zajmij', 'wycofaj', 'zawroc', 'posel', 'popros', 'zlup'].includes(r.typ);
 export interface ZdarzenieTerenu {
-  typ: 'teren'; co: 'wyruszyli' | 'znalezli' | 'spoznieni' | 'upolowali' | 'zajeli' | 'odbudowali' | 'wrocili';
-  gracz: number; lokacja: number; lup?: Lup; /** Komu odebrano albo kto obronił to miejsce. */ rywal?: number;
+  typ: 'teren'; co: 'wyruszyli' | 'znalezli' | 'spoznieni' | 'upolowali' | 'zajeli' | 'odbudowali' | 'wrocili' | 'napad';
+  gracz: number; lokacja: number; lup?: Lup; /** Komu odebrano to miejsce albo kto napadł na drodze. */ rywal?: number; /** Do której osady wrócili. */ dom?: number; gdzie?: Punkt;
 }
 /** Co trzeba wysłać, żeby wykonać rozkaz. */
-export interface Potrzeba { ludzie: number; wojsko: Wojsko; /** Najmniej żołnierzy, z którymi można ruszyć. */ min: number; eskorta: number; material: number; /** Sekundy marszu w jedną stronę. */ marsz: number; praca: number }
+export interface Potrzeba { ludzie: number; /** Tylu żołnierzy musi stanąć na miejscu. */ min: number; material: number; /** Sekundy marszu w jedną stronę. */ marsz: number; praca: number }
 
 const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
 export const opis = (l: Lokacja): OpisLokacji => LOKACJE[l.typ];
 /** Promień polany dookoła: drzewa nie mogą zasłaniać budynku ani zwierząt. */
 export const przeswit = (typ: TypLokacji): number => ({ stado: 7, znalezisko: LOKACJE[typ].r + 2, ruina: LOKACJE[typ].r + 2, legowisko: LOKACJE[typ].r + 4, wielkie: LOKACJE[typ].r + 3, lud: LOKACJE[typ].r + 3 })[LOKACJE[typ].rodzaj];
 /** Środek wielkiego miejsca, czyli znak biomu; załoga stoi obok niego. */
-export const znakLokacji = (s: Stan, l: Lokacja): Punkt | null => { const m = opis(l).moc; return m ? s.teren.swiat.znaki[WIELKIE.indexOf(m)] : null; };
 
 // ───────── Rozstawienie na mapie ─────────
 interface Kandydat extends Punkt { k: [number, number]; biom: number; poziom: number }
@@ -168,21 +165,18 @@ export class Kraina {
   oddzialy: Oddzial[] = [];
   private skarby: Set<Skarb | Moc>[] = [];
 
-  constructor(private readonly s: Stan, private readonly nowyId: () => number, miejsca: Miejsce[]) {
-    this.lokacje = miejsca.map((m) => this.nowa(m));
-    this.przelicz();
-  }
+  constructor(private readonly s: Stan, private readonly nowyId: () => number, miejsca: Miejsce[]) { this.lokacje = miejsca.map((m) => this.nowa(m)); }
   private nowa({ typ, x, z, wielkosc = 0 }: Miejsce): Lokacja {
     const { teren } = this.s, g = GATUNEK[typ], jama = LEGOWISKA[wielkosc];
     return {
       typ, x, z, id: this.nowyId(), biom: teren.swiat.biomAt(x, z), poziom: teren.poziom(x, z), pusta: false, budowa: null, zaloga: null,
       sztuk: LOKACJE[typ].rodzaj === 'stado' ? STADO : 0, odrodzi: ODRADZA,
-      bestie: g ? { [g]: jama.ile } : {}, lup: g ? { ...jama.lup } : { ...LOKACJE[typ].lup }, moc: 1, budzi: LOKACJE[typ].rodzaj === 'wielkie', zbiera: 0, naKogo: MGLA,
+      poczatek: g ? { [g]: jama.ile } : {}, lup: g ? { ...jama.lup } : { ...LOKACJE[typ].lup }, budzi: LOKACJE[typ].rodzaj === 'wielkie', zbiera: 0, naKogo: MGLA,
     };
   }
   /** Boss wychodzi z mgły: na razie stoi i zbiera siły, więc można do niego pójść. */
-  boss(p: Punkt, kto: Bestia, moc: number, naKogo: number): Lokacja {
-    const l: Lokacja = { ...this.nowa({ typ: 'boss', ...p }), bestie: { [kto]: 1 }, moc, zbiera: BOSS.zbiera, naKogo, lup: { ...BOSS.lup } };
+  boss(p: Punkt, naKogo: number): Lokacja {
+    const l: Lokacja = { ...this.nowa({ typ: 'boss', ...p }), zbiera: BOSS.zbiera, naKogo, lup: { ...BOSS.lup } };
     this.lokacje.push(l); this.s.wersja++;
     return l;
   }
@@ -191,18 +185,17 @@ export class Kraina {
   lokacja(id: number): Lokacja | undefined { return this.lokacje.find((l) => l.id === id); }
   /** Czy gracz ma teraz ten skarb, czyli czy trzyma choć jedno działające źródło. */
   ma(g: number, skarb: Skarb | Moc): boolean { return this.skarby[g]?.has(skarb) ?? false; }
-  /** Mieszkańcy i żołnierze tej osady, którzy są teraz poza nią. */
+  /** Mieszkańcy tej osady, którzy są teraz poza nią, i broń, którą niosą ze zbrojowni. */
   poza(osada: number): { ludzie: number; wojownicy: number } {
     let ludzie = 0, wojownicy = 0;
     for (const q of this.oddzialy) if (q.osada === osada) { ludzie += q.ludzie; wojownicy += ile(q.wojsko); }
-    for (const { zaloga: q } of this.lokacje) if (q?.osada === osada) { ludzie += q.ludzie; wojownicy += ile(q.wojsko); }
+    for (const { zaloga: q } of this.lokacje) if (q?.osada === osada) ludzie += q.ludzie;
     return { ludzie, wojownicy };
   }
-  predkosc(g: number): number { return g === MGLA ? BOSS.predkosc : PREDKOSC * (this.ma(g, 'konie') ? SZYBCIEJ_KONNO : 1) * (this.ma(g, 'brama') ? BRAMA_SZYBCIEJ : 1); }
-  /** Droga wojska spod jednej osady pod drugą i czas marszu w sekundach; bez drogi Infinity. */
-  droga(z: Osada, cel: Osada): { droga: Punkt[]; t: number } { const cala = this.s.doOsady(z, cel), droga = cel.gracz === z.gracz ? cala : this.s.podMury(cala, cel); return { droga, t: droga.length ? dlugosc(droga) / this.predkosc(z.gracz) : Infinity }; }
-  /** Najmniejsza straż, która zostaje w załodze po odesłaniu reszty. */
-  straz(l: Lokacja): number { return Math.max(1, opis(l).wojownicy ?? 0); }
+  /** Jak szybko idą ludzie bez broni. */
+  predkosc(g: number): number { return PREDKOSC * (this.ma(g, 'konie') ? SZYBCIEJ_KONNO : 1) * (this.ma(g, 'brama') ? BRAMA_SZYBCIEJ : 1); }
+  /** Gdzie jest teraz ta kolumna. */
+  gdzie(q: { droga: Punkt[]; dlugosc: number; przeszla: number; faza?: Oddzial['faza'] }): Punkt { return naDrodze(q.droga, q.faza === 'praca' || q.faza === 'czeka' ? q.dlugosc : q.przeszla); }
   zasieg(l: Lokacja): number { return WIDZI + WIDZI_WYZEJ * l.poziom; }
   /** Strażnica gracza `g`, która obejmuje to miejsce. */
   strzeze(g: number, p: Punkt): Lokacja | undefined {
@@ -214,25 +207,23 @@ export class Kraina {
   }
   /** Czy miejsce jest zajęte przez lokację. */
   zajete(x: number, z: number, r: number): boolean { return this.lokacje.some((l) => odl(l, { x, z }) < opis(l).r + r && !(l.pusta || (opis(l).rodzaj === 'stado' && !l.sztuk))); }
-  /** Oddział gracza, który idzie do tego miejsca albo już w nim jest. */
+  /** Ludzie gracza, którzy idą do tego miejsca albo już w nim są. */
   idzie(g: number, miejsce: number): Oddzial | undefined { return this.oddzialy.find((q) => q.gracz === g && q.miejsce === miejsce && q.faza !== 'powrot'); }
+  /** Czy to miejsce da się obsadzić. */
+  doObsady(l: Lokacja): boolean { const op = opis(l); return !!(op.skarb || op.moc || l.typ === 'straznica'); }
+  /** Żołnierze gracza wyznaczeni do pilnowania tego miejsca, także ci w drodze, a niżej tylko ci, którzy już przy nim stoją. */
+  wyznaczeni(g: number, l: Lokacja): number { let n = 0; for (const q of this.s.wojna.pole.roty) if (q.gracz === g && q.straz === l.id) n += q.ludzie.length; return n; }
+  naStrazy(g: number, l: Lokacja): number { let n = 0; for (const q of this.s.wojna.pole.roty) if (q.gracz === g && q.straz === l.id && odl(q, l) < opis(l).r + 9) n += q.ludzie.length; return n; }
 
-  /** Ilu ludzi i co musi wyjść z osady; `wojsko` to wybór gracza, a puste znaczy: tylu, ilu trzeba. */
-  potrzeba(o: Osada, l: Lokacja, co: Cel, wojsko: Wojsko = {}): Potrzeba {
-    const op = opis(l), z = l.zaloga, moja = z?.gracz === o.gracz, eskorta = this.s.eskorta(o, l.x, l.z);
-    const marsz = dlugosc(this.s.drogaZ(o, l.x, l.z)) / this.predkosc(o.gracz);
-    const z_ = (ludzie: number, min: number, material: number, praca: (ilu: number) => number): Potrzeba => {
-      const w = ile(wojsko) ? wojsko : Number.isFinite(min) ? wez(o.wojsko, min) : {};
-      return { ludzie, wojsko: w, min, eskorta, material, marsz, praca: praca(Math.max(ile(w), op.wojownicy ?? 0)) };
-    };
-    if (co === 'poluj') return z_(LOWCOW, eskorta, 0, () => PODCHODY);
-    if (co === 'zbadaj') return z_(op.ludzie, eskorta, 0, () => op.praca);
-    if (co === 'bij') return z_(0, 1, 0, () => 0);
-    // Posłów z darami nikt nie zaczepia, więc idą bez eskorty
-    if (co === 'posel') return z_(POSLOW, 0, 0, () => ROZMOWA);
+  /** Ilu ludzi i co musi wyjść z osady; `min` to żołnierze, którzy muszą stanąć na miejscu. */
+  potrzeba(o: Osada, l: Lokacja, co: Cel): Potrzeba {
+    const op = opis(l), z = l.zaloga, droga = this.s.drogaZ(o, l.x, l.z), marsz = droga.length ? dlugosc(droga) / this.predkosc(o.gracz) : Infinity;
+    if (co === 'poluj') return { ludzie: LOWCOW, min: 0, material: 0, marsz, praca: PODCHODY };
+    if (co === 'zbadaj') return { ludzie: op.ludzie, min: 0, material: 0, marsz, praca: op.praca };
+    if (co === 'posel') return { ludzie: POSLOW, min: 0, material: 0, marsz, praca: ROZMOWA };
     // Własnej załodze dosyła się tylko żołnierzy; cudzą trzeba pokonać
-    const min = Math.max(moja || z ? 1 : (op.wojownicy ?? 0), eskorta);
-    return z_(moja ? 0 : op.ludzie, min, l.budowa === null ? this.s.kosztOdbudowy(o, l) : 0, (ilu) => (l.budowa ?? op.praca) / (Math.max(1, op.ludzie + ilu) * this.tempoOdbudowy(o.gracz, o)));
+    const min = z ? 1 : (op.wojownicy ?? 0), ludzie = z?.gracz === o.gracz ? 0 : op.ludzie;
+    return { ludzie, min, material: l.budowa === null ? this.s.kosztOdbudowy(o, l) : 0, marsz, praca: (l.budowa ?? op.praca) / (Math.max(1, op.ludzie + min) * this.tempoOdbudowy(o.gracz, o)) };
   }
   private tempoOdbudowy(g: number, o: Osada): number { return (o.kierunek === 'rzemioslo' ? SZYBCIEJ_RZEMIOSLO : 1) * (this.ma(g, 'smola') ? SZYBCIEJ_ZE_SMOLA : 1); }
 
@@ -241,28 +232,12 @@ export class Kraina {
     const { s } = this;
     if (r.typ === 'posel' || r.typ === 'popros' || r.typ === 'zlup') return s.ludy.czemuNie(g, r);
     if (r.typ === 'zawroc') { const q = this.oddzialy.find((p) => p.id === r.oddzial); return !q || q.gracz !== g ? 'To nie są Twoi ludzie' : q.faza === 'powrot' ? 'Już wracają' : null; }
-    if (r.typ === 'dalej') {
-      const q = this.oddzialy.find((p) => p.id === r.oddzial), cel = s.osady.find((p) => p.id === r.cel);
-      if (!q || q.gracz !== g || q.faza !== 'oboz') return 'To wojsko nie czeka na rozkaz';
-      if (!cel || cel.gracz === g) return 'To nie jest osada rywala';
-      return this.zObozu(q, cel).length ? null : 'Nie da się tam dojść';
-    }
-    if (r.typ === 'wycofaj' || r.typ === 'odeslij') {
-      const l = this.lokacja(r.lokacja);
-      if (l?.zaloga?.gracz !== g) return 'Nie ma tu Twojej załogi';
-      return r.typ === 'odeslij' && ile(l.zaloga.wojsko) <= this.straz(l) ? 'Została już tylko najmniejsza straż' : null;
-    }
+    if (r.typ === 'wycofaj') return this.lokacja(r.lokacja)?.zaloga?.gracz === g ? null : 'Nie ma tu Twojej załogi';
     const o = s.osady.find((q) => q.id === r.osada);
     if (!o || o.gracz !== g) return 'To nie jest Twoja osada';
-    if (r.typ === 'atakuj' || r.typ === 'wesprzyj') {
-      const cel = s.osady.find((q) => q.id === r.cel), swoja = r.typ === 'wesprzyj';
-      if (!cel || cel === o) return 'Nie ma takiej osady';
-      if (swoja !== (cel.gracz === g)) return swoja ? 'To osada rywala' : 'To Twoja osada';
-      if (!Number.isFinite(s.daleko(o, cel.x, cel.z + 8))) return 'Nie da się tam dojść';
-      return this.brakWojska(o, r.wojsko, 1);
-    }
     const l = this.lokacja(r.lokacja);
     if (!l) return 'Nie ma takiego miejsca';
+    if (!s.mgla.odkryl(g, l)) return 'Tego miejsca jeszcze nie odkryłeś';
     const op = opis(l), z = l.zaloga;
     if (r.typ === 'zbadaj') {
       if (op.rodzaj !== 'znalezisko') return 'Tu nie ma czego szukać';
@@ -271,40 +246,35 @@ export class Kraina {
       if (op.rodzaj !== 'stado') return 'Tu nie ma na co polować';
       if (l.budowa !== null) return 'Oswojonych zwierząt się nie poluje';
       if (!l.sztuk) return 'Stado wybito do ostatniej sztuki';
-    } else if (r.typ === 'bij') {
-      if ((op.rodzaj !== 'legowisko' && op.rodzaj !== 'lud') || l.pusta) return 'Tu nie ma z kim walczyć';
-      if (z?.gracz === g) return 'Płacą Ci już hołd';
     } else {
-      if (!(op.skarb || op.moc || l.typ === 'straznica' || (op.rodzaj === 'lud' && z?.gracz === g))) return op.rodzaj === 'stado' ? 'Tych zwierząt nie da się oswoić' : 'Tego miejsca się nie obsadza';
-      if (z?.gracz === g && !ile(r.wojsko)) return 'Twoja załoga już tu stoi';
+      if (!(this.doObsady(l) || (op.rodzaj === 'lud' && z))) return op.rodzaj === 'stado' ? 'Tych zwierząt nie da się oswoić' : 'Tego miejsca się nie obsadza';
       if (op.rodzaj === 'stado' && l.budowa === null) {
         if (o.kierunek !== OSWAJA) return `Oswajać potrafią tylko w osadzie o kierunku ${KIERUNKI[OSWAJA].nazwa}`;
         if (l.sztuk < 2) return 'Za mało zwierząt, żeby je oswoić';
       }
+      // Własnej załodze i cudzemu miejscu potrzeba samych żołnierzy
+      const roty = this.wskazani(g, r.roty), n = roty.reduce((q, p) => q + p.ludzie.length, 0);
+      if (z) return n ? null : z.gracz === g ? 'Zaznacz oddział, który ma tu stanąć' : 'Pilnuje tego rywal: zaznacz oddział i zaatakuj';
+      if (l.oplacil === g) return 'Twoi żołnierze już tam idą';
+      const jest = n + this.wyznaczeni(g, l) + (r.roty.length ? 0 : ile(bezMachin(s.wojna.wojsko(o))));
+      if ((op.wojownicy ?? 0) > jest) return `Musi tu stanąć ${op.wojownicy} żołnierzy, ${r.roty.length ? 'idzie' : 'w osadzie jest'} ${jest}`;
     }
     if (this.idzie(g, l.id)) return 'Twoi ludzie już się tym zajmują';
     const pilne = this.pilnowane(g, l);
-    if (pilne && r.typ !== 'bij' && !(l.typ === 'straznica' && z && z.gracz !== g)) return pilne;
-    const p = this.potrzeba(o, l, r.typ, 'wojsko' in r ? r.wojsko : {});
-    if (!Number.isFinite(p.eskorta)) return 'Nie da się tam dojść';
+    if (pilne) return pilne;
+    const p = this.potrzeba(o, l, r.typ);
+    if (!Number.isFinite(p.marsz)) return 'Nie da się tam dojść';
     if (p.ludzie && o.ludzie - p.ludzie < NAJMNIEJ_LUDZI) return `Za mało ludzi: pójdzie ${p.ludzie}, a ${NAJMNIEJ_LUDZI} musi zostać`;
-    const brakWojska = this.brakWojska(o, p.wojsko, p.min, p.eskorta >= p.min && p.eskorta > 0);
-    if (brakWojska) return brakWojska;
     const brak = p.material - s.gracze[g].material;
     return brak > 0 ? `Brakuje materiałów: ${Math.ceil(brak)}` : null;
   }
+  private wskazani(g: number, ids: number[]): Rota[] { return this.s.wojna.pole.roty.filter((q) => q.gracz === g && ids.includes(q.id)); }
   /** Czy z tej osady da się wysłać poselstwo; o tym, czy lud je przyjmie, decydują `ludy.ts`. */
   czemuNiePosel(g: number, o: Osada, l: Lokacja): string | null {
     if (this.oddzialy.some((q) => q.gracz === g && q.miejsce === l.id && q.cel === 'posel' && q.faza !== 'powrot')) return 'Twoje poselstwo jest już w drodze';
     const p = this.potrzeba(o, l, 'posel');
-    if (!Number.isFinite(p.eskorta)) return 'Nie da się tam dojść';
+    if (!Number.isFinite(p.marsz)) return 'Nie da się tam dojść';
     return o.ludzie - p.ludzie < NAJMNIEJ_LUDZI ? `Za mało ludzi: pójdzie ${p.ludzie}, a ${NAJMNIEJ_LUDZI} musi zostać` : null;
-  }
-  private brakWojska(o: Osada, w: Wojsko, min: number, daleko = false): string | null {
-    if (min > ile(w) && !ile(o.wojsko)) return `Nie ma tu wojska${min > 1 ? `, a potrzeba ${min} żołnierzy` : ''}`;
-    if (min > ile(w) && min === 1) return 'Wybierz, kto ma iść';
-    if (min > ile(w)) return `${daleko ? 'Daleko' : 'Za mało wojska'}: potrzeba ${min} żołnierzy, ${ile(w) < ile(o.wojsko) ? `idzie ${ile(w)}` : `w osadzie jest ${ile(o.wojsko)}`}`;
-    return zawiera(o.wojsko, w) ? null : 'Nie ma tylu żołnierzy w osadzie';
   }
 
   /** Wykonuje rozkaz, który przeszedł już przez `czemuNie`. */
@@ -312,72 +282,48 @@ export class Kraina {
     const { s } = this;
     if (r.typ === 'posel' || r.typ === 'popros' || r.typ === 'zlup') { s.ludy.wykonaj(g, r); return; }
     if (r.typ === 'zawroc') { const q = this.oddzialy.find((p) => p.id === r.oddzial)!; q.lup = q.towar ?? { material: q.wiezie || undefined }; q.wiezie = 0; q.towar = undefined; this.zawroc(q); return; }
-    if (r.typ === 'dalej') {
-      const q = this.oddzialy.find((p) => p.id === r.oddzial)!, cel = s.osada(r.cel), droga = this.zObozu(q, cel);
-      Object.assign(q, { miejsce: cel.id, droga, dlugosc: dlugosc(droga), przeszla: 0, faza: 'tam', praca: 0, zPola: true });
-      s.zdarzenia.push({ typ: 'wojna', co: 'idzie', kto: g, na: cel.gracz, miejsce: cel.id, oddzial: q.id });
-      return;
+    if (r.typ === 'wycofaj') { const l = this.lokacja(r.lokacja)!; s.wojna.doDomu(s.wojna.straz(l)); this.doDomu(l); this.przelicz(); return; }
+    const o = s.osada(r.osada), l = this.lokacja(r.lokacja)!, p = this.potrzeba(o, l, r.typ);
+    if (r.typ === 'zajmij') {
+      const roty = this.wskazani(g, r.roty), brakuje = r.roty.length ? 0 : p.min - this.wyznaczeni(g, l);
+      s.wojna.obsada(brakuje > 0 ? s.wojna.wydziel(o, brakuje) : roty, l);
+      if (l.zaloga) return;
+      if (!p.ludzie) { s.gracze[g].material -= p.material; l.oplacil = g; return; }
     }
-    if (r.typ === 'wycofaj') { this.doDomu(this.lokacja(r.lokacja)!); this.przelicz(); return; }
-    if (r.typ === 'odeslij') {
-      const l = this.lokacja(r.lokacja)!, z = l.zaloga!, zostaje = wez(z.wojsko, this.straz(l)), wojsko = { ...z.wojsko };
-      odejmij(wojsko, zostaje); z.wojsko = zostaje;
-      this.dodaj({ gracz: g, osada: z.osada, miejsce: l.id, cel: 'zajmij', wojsko, droga: [...z.droga].reverse(), faza: 'powrot' });
-      return;
-    }
-    const o = s.osada(r.osada);
-    if (r.typ === 'atakuj' || r.typ === 'wesprzyj') {
-      const cel = s.osada(r.cel);
-      const q = this.wyslij(o, r.typ, cel.id, { ludzie: 0, wojsko: r.wojsko, material: 0, praca: 0 }, r.typ === 'atakuj' ? s.podMury(s.doOsady(o, cel), cel) : s.doOsady(o, cel));
-      if (r.typ === 'atakuj') s.zdarzenia.push({ typ: 'wojna', co: 'idzie', kto: g, na: cel.gracz, miejsce: cel.id, oddzial: q.id });
-      return;
-    }
-    const l = this.lokacja(r.lokacja)!, p = this.potrzeba(o, l, r.typ, 'wojsko' in r ? r.wojsko : {});
-    const q = this.wyslij(o, r.typ, l.id, p, this.doMiejsca(o, l));
+    this.wyslij(o, r.typ, l.id, p, this.doMiejsca(o, l));
     s.gracze[g].material -= p.material;
     this.zglos('wyruszyli', g, l);
-    if (r.typ === 'bij') s.ludy.napasc(g, l);
-    if (l.zaloga && l.zaloga.gracz !== g) s.zdarzenia.push({ typ: 'wojna', co: 'idzie', kto: g, na: l.zaloga.gracz, miejsce: l.id, oddzial: q.id });
   }
   /** Droga do lokacji; u ludu kończy się przed bramą. */
   doMiejsca(o: Osada, l: Lokacja): Punkt[] {
     const droga = this.s.drogaZ(o, l.x, l.z), i = opis(l).rodzaj === 'lud' ? droga.findIndex((p) => odl(p, l) <= opis(l).r + 2) : -1;
     return i < 0 ? droga : droga.slice(0, Math.max(2, i + 1));
   }
-  /** Droga z obozu na zgliszczach pod mury następnej osady. */
-  private zObozu(q: Oddzial, cel: Osada): Punkt[] {
-    const p = naDrodze(q.droga, q.dlugosc), droga = this.s.teren.droga(this.s.dojscia(cel), p.x, p.z).reverse();
-    return droga.length ? this.s.podMury(droga, cel) : [];
-  }
-  /** Zwycięzcy zostają na zgliszczach i zabierają łup; kto nie dostanie rozkazu, wraca sam. */
-  obozuj(zwyciezcy: Oddzial[], lup: Lup): void {
-    zwyciezcy.forEach((q, i) => {
-      if (!i) q.lup = { material: (q.lup.material ?? 0) + (lup.material ?? 0), zywnosc: (q.lup.zywnosc ?? 0) + (lup.zywnosc ?? 0), ludzie: (q.lup.ludzie ?? 0) + (lup.ludzie ?? 0) };
-      // Sojusznicy zrobili swoje i wracają, własne wojsko czeka
-      if (!this.s.ludy.lud(q.osada) && this.s.osady.some((o) => o.gracz !== q.gracz)) { q.faza = 'oboz'; q.praca = OBOZ; q.przeszla = q.dlugosc; } else this.zawroc(q);
-    });
-  }
   wyslijPosla(o: Osada, l: Lokacja, sprawa: Sprawa, towar: Lup): void {
     Object.assign(this.wyslij(o, 'posel', l.id, this.potrzeba(o, l, 'posel'), this.doMiejsca(o, l)), { sprawa, towar: { ...towar } });
     this.zglos('wyruszyli', o.gracz, l);
   }
-  private wyslij(o: Osada, cel: Cel, miejsce: number, p: { ludzie: number; wojsko: Wojsko; material: number; praca: number }, droga: Punkt[]): Oddzial {
-    o.ludzie -= p.ludzie; odejmij(o.wojsko, p.wojsko);
-    return this.dodaj({ gracz: o.gracz, osada: o.id, miejsce, cel, ludzie: p.ludzie, wojsko: { ...p.wojsko }, droga, faza: 'tam', praca: p.praca, wiezie: p.material });
+  private wyslij(o: Osada, cel: Cel, miejsce: number, p: Potrzeba, droga: Punkt[]): Oddzial {
+    o.ludzie -= p.ludzie;
+    return this.dodaj({ gracz: o.gracz, osada: o.id, miejsce, cel, ludzie: p.ludzie, wojsko: {}, droga, praca: p.praca, wiezie: p.material });
   }
-  /** Wspólne dla wypraw graczy i bossów. */
   dodaj(q: Pick<Oddzial, 'gracz' | 'osada' | 'miejsce' | 'cel' | 'wojsko' | 'droga'> & Partial<Oddzial>): Oddzial {
-    const nowy: Oddzial = { id: this.nowyId(), ludzie: 0, dlugosc: dlugosc(q.droga), przeszla: 0, faza: 'tam', praca: 0, wiezie: 0, lup: {}, moc: 1, ...q };
+    const nowy: Oddzial = { id: this.nowyId(), ludzie: 0, dlugosc: dlugosc(q.droga), przeszla: 0, faza: 'tam', praca: 0, wiezie: 0, lup: {}, ...q };
     this.oddzialy.push(nowy);
     return nowy;
+  }
+  /** Łup zdobyty przez wojsko jedzie wozem do najbliższej osady zwycięzcy. Kto go dogoni, ten ma go dla siebie. */
+  wozem(g: number, skad: Punkt, lup: Lup, miejsce = 0): void {
+    const { s } = this, o = s.osadyGracza(g).map((q) => ({ q, k: s.daleko(q, skad.x, skad.z) })).filter((q) => Number.isFinite(q.k)).sort((a, b) => a.k - b.k)[0]?.q;
+    if (!o || !(lup.material || lup.zywnosc || lup.ludzie)) return;
+    this.dodaj({ gracz: g, osada: o.id, miejsce, cel: 'lup', wojsko: {}, droga: s.teren.droga(s.dojscia(o), skad.x, skad.z).reverse(), faza: 'powrot', lup: { ...lup } });
   }
   private zglos(co: ZdarzenieTerenu['co'], gracz: number, l: Lokacja, reszta: Partial<ZdarzenieTerenu> = {}): void { this.s.zdarzenia.push({ typ: 'teren', co, gracz, lokacja: l.id, ...reszta }); }
 
   // ───────── Upływ czasu ─────────
   krok(): void {
     for (const q of [...this.oddzialy]) {
-      if (q.faza === 'walka' || !this.oddzialy.includes(q)) continue;
-      if (q.faza === 'oboz') { if ((q.praca -= TIK) <= 0) this.zawroc(q); continue; }
+      if (!this.oddzialy.includes(q)) continue;
       if (q.faza === 'praca') { if ((q.praca -= TIK) <= 0) { if (q.cel === 'podkop') this.podkopane(q); else if (q.cel === 'mgla') { this.s.ludy.zaslon(q); this.zawroc(q); } else this.zrobione(q, this.lokacja(q.miejsce)!); } continue; }
       if (q.faza !== 'czeka') {
         q.przeszla += this.predkosc(q.gracz) * TIK;
@@ -386,31 +332,69 @@ export class Kraina {
       if (q.faza === 'powrot') this.wDomu(q);
       else this.naMiejscu(q);
     }
+    if (Math.round(this.s.czas / TIK) % 2) this.napady();
     for (const l of this.lokacje) {
+      if (this.doObsady(l) || l.zaloga) this.czyje(l);
       if (l.zaloga && l.budowa) {
-        l.budowa = Math.max(0, l.budowa - (l.zaloga.ludzie + ile(l.zaloga.wojsko)) * this.tempoOdbudowy(l.zaloga.gracz, this.s.osada(l.zaloga.osada)) * TIK);
+        l.budowa = Math.max(0, l.budowa - (l.zaloga.ludzie + this.naStrazy(l.zaloga.gracz, l)) * this.tempoOdbudowy(l.zaloga.gracz, this.s.osada(l.zaloga.osada)) * TIK);
         if (!l.budowa) { this.przelicz(); this.zglos('odbudowali', l.zaloga.gracz, l); }
       }
       if (l.budowa === null && l.sztuk >= 2 && l.sztuk < STADO && (l.odrodzi -= TIK) <= 0) { l.odrodzi = ODRADZA; l.sztuk++; }
     }
   }
-  /** Oddział doszedł do celu albo czeka tam na swoją kolej. */
-  private naMiejscu(q: Oddzial): void {
-    const { wojna } = this.s;
-    if (q.cel === 'atakuj' || q.cel === 'wesprzyj' || q.cel === 'podkop' || q.cel === 'mgla') {
-      if (!this.s.osady.some((o) => o.id === q.miejsce)) this.zawroc(q);
-      else if (q.cel === 'podkop' || q.cel === 'mgla') q.faza = 'praca';
-      else if (q.cel === 'atakuj') wojna.zacznij(q);
-      else if (wojna.zagrozona(q.miejsce)) q.faza = 'czeka';
-      else this.zawroc(q);
+  /** Miejsce należy do tego, kto przy nim stoi. Cudze przechodzi z rąk do rąk, gdy nie ma już kto go bronić. */
+  private czyje(l: Lokacja): void {
+    const { s } = this, z = l.zaloga, stoja = s.gracze.filter((g) => this.naStrazy(g.id, l));
+    if (z) {
+      const wrog = stoja.find((g) => g.id !== z.gracz);
+      if (wrog && !stoja.some((g) => g.id === z.gracz)) { this.obsadz(wrog.id, l, 0); return; }
+      // Bez robotników i bez żołnierzy nikt już tego nie pilnuje
+      if (!z.ludzie && !s.wojna.straz(l).length) { this.doDomu(l); this.przelicz(); }
       return;
     }
+    if (l.oplacil !== undefined && l.budowa === null && !s.wojna.pole.roty.some((q) => q.straz === l.id && q.gracz === l.oplacil)) { s.gracze[l.oplacil].material += opis(l).koszt ?? 0; l.oplacil = undefined; }
+    if (stoja.length !== 1 || opis(l).rodzaj === 'lud') return;
+    const g = stoja[0].id, op = opis(l);
+    if (l.budowa !== null) { if (!op.ludzie || this.naStrazy(g, l)) this.obsadz(g, l, 0); return; }
+    // Wielkie miejsca i strażnice odbudowują sami żołnierze
+    if (!op.ludzie && l.oplacil === g && this.naStrazy(g, l) >= (op.wojownicy ?? 1)) this.obsadz(g, l, 0);
+  }
+  /** Żołnierze rywala łapią na drodze ludzi bez broni: łup i towar biorą sobie, a ludzie uciekają do domu. */
+  private napady(): void {
+    const { s } = this, roty = s.wojna.pole.roty.filter((q) => q.gracz >= 0 && !q.straz && q.faza !== 'walczy');
+    const lapie = (g: number, p: Punkt) => roty.find((q) => q.gracz !== g && odl(q, p) < 8 && q.ludzie.some((u) => odl(u, p) < 3.2) && s.teren.prosto(q.ludzie[0].x, q.ludzie[0].z, p.x, p.z));
+    for (const q of [...this.oddzialy]) {
+      if (q.sploszeni || q.cel === 'podkop' || q.cel === 'mgla') continue;
+      const p = this.gdzie(q), kto = lapie(q.gracz, p);
+      if (!kto) continue;
+      const lup: Lup = { material: (q.lup.material ?? 0) + (q.towar?.material ?? 0) + q.wiezie || undefined, zywnosc: (q.lup.zywnosc ?? 0) + (q.towar?.zywnosc ?? 0) || undefined };
+      s.zdarzenia.push({ typ: 'teren', co: 'napad', gracz: q.gracz, lokacja: q.miejsce, lup, rywal: kto.gracz, gdzie: { x: p.x, z: p.z } });
+      q.lup = {}; q.towar = undefined; q.wiezie = 0; q.sploszeni = true;
+      this.wozem(kto.gracz, p, lup);
+      if (q.faza !== 'powrot') this.zawroc(q); else if (!q.ludzie && !ile(q.wojsko)) this.usun(q);
+    }
+    for (const w of [...s.wyprawy]) {
+      const p = this.gdzie(w), kto = lapie(w.gracz, p);
+      if (!kto) continue;
+      s.wyprawy.splice(s.wyprawy.indexOf(w), 1);
+      const lup = { material: Math.round(w.wiezie * 0.5) };
+      s.zdarzenia.push({ typ: 'teren', co: 'napad', gracz: w.gracz, lokacja: 0, lup, rywal: kto.gracz, gdzie: { x: p.x, z: p.z } });
+      this.wozem(kto.gracz, p, lup);
+      const dom = s.osady.find((o) => o.id === w.z) ?? s.osadyGracza(w.gracz)[0];
+      if (dom) this.dodaj({ gracz: w.gracz, osada: dom.id, miejsce: 0, cel: 'lup', wojsko: {}, ludzie: w.ludzie, droga: s.teren.droga(s.dojscia(dom), p.x, p.z).reverse(), faza: 'powrot', sploszeni: true });
+    }
+  }
+  /** Oddział doszedł do celu albo czeka tam na swoją kolej. */
+  private naMiejscu(q: Oddzial): void {
+    const { s } = this;
+    if (q.cel === 'podkop' || q.cel === 'mgla') { if (s.osady.some((o) => o.id === q.miejsce)) q.faza = 'praca'; else this.zawroc(q); return; }
     const l = this.lokacja(q.miejsce);
-    if (!l || ((q.cel === 'bij' || q.cel === 'zajmij') && l.pusta)) { if (l) this.zglos('spoznieni', q.gracz, l); this.zawroc(q); return; }
-    if (q.cel === 'bij' && l.zaloga?.gracz === q.gracz) this.obsadz(q, l);
-    else if (q.cel === 'bij' || (q.cel === 'zajmij' && l.zaloga && l.zaloga.gracz !== q.gracz)) wojna.zacznij(q);
-    else if (q.cel === 'zajmij') this.obsadz(q, l);
-    else q.faza = 'praca';
+    if (q.cel !== 'zajmij') { q.faza = 'praca'; return; }
+    // Ktoś był szybszy: robotnicy wracają z materiałami
+    if (!l || l.pusta || (l.zaloga && l.zaloga.gracz !== q.gracz) || s.gracze.some((g) => g.id !== q.gracz && this.naStrazy(g.id, l))) { if (l) this.zglos('spoznieni', q.gracz, l); q.lup = { material: q.wiezie || undefined }; this.zawroc(q); return; }
+    if (this.naStrazy(q.gracz, l) < (opis(l).wojownicy ?? 0)) { q.faza = 'czeka'; return; }
+    this.usun(q);
+    this.obsadz(q.gracz, l, q.ludzie, q.osada, q.wiezie);
   }
   /** Gwarkowie skończyli kopać: mur nad podkopem się zapada. */
   private podkopane(q: Oddzial): void {
@@ -435,27 +419,26 @@ export class Kraina {
     this.s.wersja++;
     this.zawroc(q);
   }
-  /** Załoga zostaje na miejscu. Jeśli wcześniej trzymał je rywal, jego wojsko już poległo, a robotnicy wracają do siebie. */
-  obsadz(q: Oddzial, l: Lokacja): void {
-    const z = l.zaloga, g = this.s.gracze[q.gracz];
-    this.usun(q);
-    if (z?.gracz === q.gracz) { z.ludzie += q.ludzie; dodaj(z.wojsko, q.wojsko); }
-    else {
-      if (z) { this.doDomu(l, {}, false); this.s.ludy.przejety(l, q.gracz); }
-      l.zaloga = { gracz: q.gracz, osada: q.osada, ludzie: q.ludzie, wojsko: q.wojsko, droga: q.droga };
-      if (l.budowa === null) l.budowa = opis(l).praca; else g.material += q.wiezie;
-      this.zglos('zajeli', q.gracz, l);
-      if (l.budzi) { l.budzi = false; this.s.wojna.zbudz(q.gracz, l); }
-    }
+  /** Miejsce przechodzi do gracza `g`. Robotnicy poprzedniego właściciela wracają do siebie. */
+  obsadz(g: number, l: Lokacja, ludzie: number, osada?: number, wiezie = 0): void {
+    const { s } = this, z = l.zaloga;
+    if (z?.gracz === g) { z.ludzie += ludzie; s.gracze[g].material += wiezie; this.przelicz(); return; }
+    const dom = osada ?? s.osadyGracza(g).map((o) => ({ o, k: s.daleko(o, l.x, l.z) })).sort((a, b) => a.k - b.k)[0]?.o.id;
+    if (dom === undefined) return;
+    if (z) { this.doDomu(l, {}, false); s.ludy.przejety(l, g); }
+    l.zaloga = { gracz: g, osada: dom, ludzie, droga: s.teren.droga(s.dojscia(s.osada(dom)), l.x, l.z) };
+    if (l.budowa === null) l.budowa = opis(l).praca; else s.gracze[g].material += wiezie;
+    l.oplacil = undefined;
+    this.zglos('zajeli', g, l, z ? { rywal: z.gracz } : {});
+    if (l.budzi) { l.budzi = false; s.wojna.zbudz(g, l); }
     this.przelicz();
   }
   usun(q: Oddzial): void { const i = this.oddzialy.indexOf(q); if (i >= 0) this.oddzialy.splice(i, 1); }
   zawroc(q: Oddzial): void {
-    // Boss nie ma dokąd wracać: rozpływa się we mgle
-    if (q.gracz === MGLA || (!q.ludzie && !ile(q.wojsko))) { this.usun(q); return; }
-    // Kto szedł prosto spod innej osady, ten musi dopiero znaleźć drogę do domu
+    if (!q.ludzie && !ile(q.wojsko)) { this.usun(q); return; }
+    // Dom przepadł, gdy byli w drodze: muszą znaleźć drogę do następnego
     if (q.zPola) {
-      const p = naDrodze(q.droga, q.faza === 'tam' ? q.przeszla : q.dlugosc), droga = this.s.teren.droga(this.s.dojscia(this.s.osada(q.osada)), p.x, p.z).reverse();
+      const p = this.gdzie(q), droga = this.s.teren.droga(this.s.dojscia(this.s.osada(q.osada)), p.x, p.z).reverse();
       Object.assign(q, { droga, dlugosc: dlugosc(droga), przeszla: 0, faza: 'powrot', zPola: false });
       return;
     }
@@ -463,22 +446,22 @@ export class Kraina {
     q.droga = [...q.droga].reverse(); q.faza = 'powrot';
   }
   /** Załoga zabiera łup i wraca; miejsce zostaje puste. */
-  wycofajZ(l: Lokacja, lup: Lup): void { this.doDomu(l, lup); this.przelicz(); }
-  /** Odsyła załogę do jej osady. */
+  wycofajZ(l: Lokacja, lup: Lup): void { this.s.wojna.doDomu(this.s.wojna.straz(l)); this.wozem(l.zaloga!.gracz, l, lup, l.id); this.doDomu(l); this.przelicz(); }
+  /** Odsyła robotników do ich osady i zostawia miejsce puste. */
   private doDomu(l: Lokacja, lup: Lup = {}, wolni = true): void {
     const z = l.zaloga!;
     l.zaloga = null;
     if (wolni) this.s.ludy.uwolnij(l);
-    if (z.ludzie || ile(z.wojsko)) this.dodaj({ gracz: z.gracz, osada: z.osada, miejsce: l.id, cel: 'zajmij', ludzie: z.ludzie, wojsko: z.wojsko, droga: [...z.droga].reverse(), faza: 'powrot', lup: { ...lup } });
+    if (z.ludzie) this.dodaj({ gracz: z.gracz, osada: z.osada, miejsce: l.id, cel: 'zajmij', ludzie: z.ludzie, wojsko: {}, droga: [...z.droga].reverse(), faza: 'powrot', lup: { ...lup } });
   }
   private wDomu(q: Oddzial): void {
-    const g = this.s.gracze[q.gracz], l = this.lokacja(q.miejsce), lud = this.s.ludy.lud(q.osada), o = lud ? this.s.osadyGracza(q.gracz)[0] : this.s.osada(q.osada);
+    const { s } = this, g = s.gracze[q.gracz], l = this.lokacja(q.miejsce), lud = s.ludy.lud(q.osada), o = lud ? undefined : s.osady.find((p) => p.id === q.osada);
     this.usun(q);
-    // Wojsko ludu zostaje u siebie, a łup oddaje sojusznikowi
-    if (lud) { if (this.s.ludy.wolny(lud)) dodaj(lud.miejsce.bestie, q.wojsko); } else dodaj(o.wojsko, q.wojsko);
-    if (o) o.ludzie += q.ludzie + (q.lup.ludzie ?? 0);
+    // Wojsko ludu zostaje u siebie
+    if (lud) { if (s.ludy.wolny(lud)) for (const k of rodzaje(q.wojsko)) s.wojna.osiedl(q.wojsko[k]!, k, LUD, lud.miejsce); return; }
+    if (o) { o.ludzie += q.ludzie + (q.lup.ludzie ?? 0); for (const k of rodzaje(q.wojsko)) s.wojna.wyszkoleni(o, k, q.wojsko[k]!); }
     g.zywnosc += q.lup.zywnosc ?? 0; g.material += q.lup.material ?? 0;
-    if (l && (q.lup.zywnosc || q.lup.material || q.lup.ludzie)) this.zglos('wrocili', q.gracz, l, { lup: q.lup });
+    if (q.lup.zywnosc || q.lup.material || q.lup.ludzie) s.zdarzenia.push({ typ: 'teren', co: 'wrocili', gracz: q.gracz, lokacja: l?.id ?? 0, lup: q.lup, dom: q.osada });
   }
   /** Osada przestała istnieć: jej ludzie poza nią wracają do najbliższej innej, a bez niej idą w rozsypkę. */
   bezDomu(o: Osada, nowa: Osada | null): void {
@@ -486,19 +469,22 @@ export class Kraina {
       if (!nowa) { l.zaloga = null; this.s.ludy.uwolnij(l); continue; }
       l.zaloga.osada = nowa.id; l.zaloga.droga = this.s.teren.droga(this.s.dojscia(nowa), l.x, l.z);
     }
-    for (const q of [...this.oddzialy]) if (q.osada === o.id && q.gracz !== MGLA) {
+    for (const q of [...this.oddzialy]) if (q.osada === o.id) {
       if (!nowa) { this.usun(q); continue; }
       q.osada = nowa.id;
       if (q.faza !== 'powrot') { q.zPola = true; continue; }
       const { x, z } = naDrodze(q.droga, q.przeszla), droga = this.s.teren.droga(this.s.dojscia(nowa), x, z).reverse();
       Object.assign(q, { droga, dlugosc: dlugosc(droga), przeszla: 0 });
     }
+    if (nowa) for (const q of this.s.wojna.pole.roty) for (const u of q.ludzie) if (u.dom === o.id) u.dom = nowa.id;
     this.przelicz();
   }
   /** Po każdej zmianie załóg: kto ma jakie skarby i moce i dokąd jeżdżą wozy. */
   przelicz(): void {
     this.skarby = this.s.gracze.map((g) => new Set(this.lokacje.flatMap((l) => { const { skarb, moc } = opis(l), k = skarb ?? moc; return k && l.zaloga?.gracz === g.id && l.budowa === 0 ? [k] : []; })));
+    for (const q of this.s.wojna.pole.roty) { const l = q.straz && q.gracz >= 0 ? this.lokacja(q.straz) : undefined; if (l) q.moc = l.typ === 'straznica' && l.budowa === 0 && l.zaloga?.gracz === q.gracz ? OBRONA_STRAZNICY : 1; }
     this.s.wersja++;
     for (const g of this.s.gracze) this.s.wytyczSzlaki(g.id);
   }
 }
+export const bezMachin = (w: Wojsko): Wojsko => { const out: Wojsko = {}; for (const k of JEDNOSTEK) if (!MACHINY.includes(k) && w[k]) out[k] = w[k]; return out; };

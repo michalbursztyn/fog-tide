@@ -22,7 +22,9 @@ export class Scena {
   private grupa = new THREE.Group(); private trawy: THREE.Mesh[] = []; private znaczniki = new THREE.Group(); private sRT!: THREE.WebGLRenderTarget; private fRT!: THREE.WebGLRenderTarget; private oRT!: THREE.WebGLRenderTarget; private cRT: THREE.WebGLRenderTarget; private gRT: THREE.WebGLRenderTarget;
   private quad: THREE.Mesh; private qs = new THREE.Scene(); private qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private pyl!: THREE.Points; private box = { value: new THREE.Vector4(N / 2, N / 2, 0, 60) }; private ph: number[] = [0, 0];
   private F = { tDepth: { value: null as THREE.Texture | null }, uInv: { value: new THREE.Matrix4() }, uFwd: { value: new THREE.Vector3() }, uMgSl: { value: new THREE.Vector3() }, uMgCi: { value: new THREE.Vector3() }, uMgGl: { value: new THREE.Vector3() }, uMgla: { value: 0.6 }, uOpar: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 1, -99)) } };
-  private O = { tScene: { value: null as THREE.Texture | null }, tFog: { value: null as THREE.Texture | null }, tDepth: this.F.tDepth, uInv: this.F.uInv, uPx: { value: new THREE.Vector2() }, uHaze: { value: new THREE.Vector3() }, uCienie: { value: new THREE.Vector3() }, uSwiatla: { value: new THREE.Vector3() }, uZakres: { value: DALEKO - BLISKO }, uEksp: { value: 1 }, uNas: { value: 0.9 }, uTy: { value: 6 }, uHz: { value: 0.015 } };
+  private O = { tScene: { value: null as THREE.Texture | null }, tFog: { value: null as THREE.Texture | null }, tDepth: this.F.tDepth, uInv: this.F.uInv, uPx: { value: new THREE.Vector2() }, uHaze: { value: new THREE.Vector3() }, uCienie: { value: new THREE.Vector3() }, uSwiatla: { value: new THREE.Vector3() }, uZakres: { value: DALEKO - BLISKO }, uEksp: { value: 1 }, uNas: { value: 0.9 }, uTy: { value: 6 }, uHz: { value: 0.015 }, uMgSl: this.F.uMgSl, uMgCi: this.F.uMgCi, uMgGl: this.F.uMgGl, tWojna: { value: null as THREE.DataTexture | null }, uWojna: { value: 0 } };
+  /** Mgła wojny: co widać i co odkryto, w siatce o boku `bok`. Obraz dochodzi do niej płynnie. */
+  private wojna = { bok: 0, cel: new Float32Array(0), jest: new Float32Array(0), tex: new Uint8Array(0), rusza: false }; private wojnaCel = 0;
   private E = { t: { value: null as THREE.Texture | null }, uE: { value: new THREE.Vector2() }, uR: { value: new THREE.Vector2() }, uO: { value: new THREE.Vector2() }, uSkala: { value: 3 } };
   private mM = mgla(this.F); private mO = obraz(this.O); private mE = naEkran(this.E); readonly mat = { teren: teren(), kol: rzecz(true), stoi: rzecz(false), zywe: rzecz(false, true), cien: cienRzeczy(), trawa: trawa(), woda: woda(), gleba: new THREE.MeshBasicMaterial() }; private geo = new Map<string, THREE.BufferGeometry>();
   /** Rzeczy i kępy traw w koszykach 8×8 pól, żeby dało się je usunąć w wybranym miejscu. */
@@ -147,6 +149,20 @@ export class Scena {
   }
   private quadPass(m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget | null): void { this.quad.material = m; this.renderer.setRenderTarget(t); this.renderer.render(this.qs, this.qc); }
 
+  /** Podaje nową mgłę wojny albo ją zdejmuje. Brzegi rozmywa, żeby nie było widać kratek; `odRazu` pomija płynne przejście. */
+  mglaWojny(widac: Uint8Array | null, odkryte: Uint8Array | null = null, bok = 0, odRazu = false): void {
+    this.wojnaCel = widac ? 1 : 0; if (odRazu) this.O.uWojna.value = this.wojnaCel; if (!widac || !odkryte) return;
+    const w = this.wojna;
+    if (w.bok !== bok) { w.bok = bok; w.cel = new Float32Array(bok * bok * 2); w.jest = new Float32Array(bok * bok * 2); w.tex = new Uint8Array(bok * bok * 4); this.O.tWojna.value?.dispose(); const t = (this.O.tWojna.value = new THREE.DataTexture(w.tex as never, bok, bok)); t.minFilter = t.magFilter = THREE.LinearFilter; odRazu = true; }
+    for (let z = 0; z < bok; z++) for (let x = 0; x < bok; x++) { let a = 0, b = 0, n = 0; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Z = z + dz; if (X < 0 || Z < 0 || X >= bok || Z >= bok) continue; const k = (dx ? 1 : 2) * (dz ? 1 : 2), i = Z * bok + X; a += widac[i] * k; b += odkryte[i] * k; n += k; } const i = (z * bok + x) * 2; w.cel[i] = a / n; w.cel[i + 1] = b / n; }
+    if (odRazu) w.jest.set(w.cel); w.rusza = true;
+  }
+  private plynnaWojna(dt: number): void {
+    const u = this.O.uWojna, w = this.wojna; u.value += (this.wojnaCel - u.value) * (1 - Math.exp(-dt * 3)); if (Math.abs(this.wojnaCel - u.value) < 0.005) u.value = this.wojnaCel; if (!w.rusza) return;
+    const k = 1 - Math.exp(-dt * 4.5); let naj = 0; for (let i = 0; i < w.cel.length; i++) { const d = w.cel[i] - w.jest[i]; if (d) { w.jest[i] += d * k; if (Math.abs(d) > naj) naj = Math.abs(d); w.tex[(i >> 1) * 4 + (i & 1)] = w.jest[i] * 255; } else w.tex[(i >> 1) * 4 + (i & 1)] = w.cel[i] * 255; }
+    if (naj < 0.004) { w.jest.set(w.cel); w.rusza = false; } this.O.tWojna.value!.needsUpdate = true;
+  }
+
   /** Miejsca, w których mgła podnosi się sama: środek, promień i wysokość nad ziemią. Najwyżej cztery naraz. */
   opary(l: { x: number; z: number; r: number; h: number }[]): void { this.F.uOpar.value.forEach((v, i) => { const q = l[i]; if (q) v.set(q.x, q.z, q.r, this.swiat.wys(q.x, q.z) + q.h); else v.set(0, 0, 1, -99); }); }
 
@@ -155,7 +171,7 @@ export class Scena {
   skocz(): void { Object.assign(this.jest, this.cel); this.jest.y = this.grunt(); this.mglaJest = this.mglaCel; }
   private grunt(): number { const w = this.swiat, j = this.jest; let s = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) s += w.wys(j.x + a * 7, j.z + b * 7) / 9; return s; }
   klatka(dt: number): void {
-    const j = this.jest, c = this.cel, k = 1 - Math.exp(-dt * 6.5), r = this.renderer, [w, h] = this.ph; U.uTime.value += dt; for (const q of ['x', 'z', 'widok', 'obrot', 'nachyl'] as const) { j[q] += (c[q] - j[q]) * k; if (Math.abs(c[q] - j[q]) < 1e-4) j[q] = c[q]; } j.y += (this.grunt() - j.y) * (1 - Math.exp(-dt * 2.2)); this.mglaJest += (this.mglaCel - this.mglaJest) * (1 - Math.exp(-dt * 3));
+    const j = this.jest, c = this.cel, k = 1 - Math.exp(-dt * 6.5), r = this.renderer, [w, h] = this.ph; U.uTime.value += dt; for (const q of ['x', 'z', 'widok', 'obrot', 'nachyl'] as const) { j[q] += (c[q] - j[q]) * k; if (Math.abs(c[q] - j[q]) < 1e-4) j[q] = c[q]; } j.y += (this.grunt() - j.y) * (1 - Math.exp(-dt * 2.2)); this.mglaJest += (this.mglaCel - this.mglaJest) * (1 - Math.exp(-dt * 3)); this.plynnaWojna(dt);
     const cp = Math.cos(j.nachyl), fwd = new THREE.Vector3(-Math.sin(j.obrot) * cp, -Math.sin(j.nachyl), -Math.cos(j.obrot) * cp), cel = new THREE.Vector3(j.x, j.y, j.z), cam = this.camera; cam.position.copy(cel).addScaledVector(fwd, -ODSUN); cam.lookAt(cel); cam.updateMatrixWorld();
     const rt = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), tx = j.widok / (h - 2), a = cel.dot(rt) / tx, b = cel.dot(up) / tx, ra = Math.round(a), rb = Math.round(b);
     cam.position.addScaledVector(rt, (ra - a) * tx).addScaledVector(up, (rb - b) * tx); cam.updateMatrixWorld(); cam.left = (-w * tx) / 2; cam.right = (w * tx) / 2; cam.top = (h * tx) / 2; cam.bottom = (-h * tx) / 2; cam.updateProjectionMatrix(); this.E.uO.value.set(a - ra, b - rb);

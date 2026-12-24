@@ -1,154 +1,385 @@
-// Bitwy, które trwają na mapie, i bossy z mgły. Samo starcie liczy `walka.ts`; tutaj jest to, kto w nim stoi i co z niego wynika.
-import { hypot } from '../mapa/liczby';
+// Wojna na mapie: czyje są oddziały, co stoi na ich drodze, kto zginął i co z tego wynika. Samo chodzenie i bicie
+// się liczy `pole.ts`; tutaj są osady, mury, bitwy, o których warto powiedzieć graczowi, trofea i bossy z mgły.
+import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
-import { MGLA, opis, type Lokacja, type Oddzial } from './lokacje';
+import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
-import type { Osada, Stan } from './stan';
-import { ile, kto, przewidz, rodzaje, runda, strona, type Prognoza, type Starcie, type Strona, type Wojsko } from './walka';
+import { Pole, srodek, zycie, type Forteca, type Otoczenie, type Premie, type Rota, type Zolnierz } from './pole';
+import { DZIEDZINIEC, PROMIEN_DWORU, granica, type Osada, type Stan } from './stan';
+import { W_ROCIE, strzelec } from './szyk';
+import { przewidz, rodzaje, strona, type Prognoza, type Starcie, type Strona, type Wojsko } from './walka';
 import {
-  BOSS, BOSSY, BUDYNKI, DWOR, GHUL_Z, KRATER_ATAK, NAPRAWA, OBRONA_STRAZNICY, OBRONA_ZA_POZIOM, PRADAB_ZYCIE, TIK, WIEZA_BIJE, WIEZA_WYZEJ, type Boss, type Ktokolwiek, type Lup,
+  LUP_WAROWNI, BITWA, BOSS, BOSSY, BRAMA_WOJSKU, BUDYNKI, DWOR, GHUL_Z, JEDNOSTEK, KONIE_WOJSKU, KRATER_ATAK, MACHINY, NAPRAWA, POCZATEK, POZIOMY_OSADY, PRADAB_ZYCIE, TIK, WIEZA_BIJE, WIEZA_SIEGA, WIEZA_WYZEJ,
+  type Boss, type Jednostka, type Ktokolwiek, type Lup,
 } from './zasady';
 
-export interface Bitwa {
-  id: number; /** Numer osady albo lokacji. */ miejsce: number;
+/** Bitwa trwa, dopóki w okolicy padają ciosy. */
+export interface Bitwa extends Punkt {
+  id: number; /** Numer osady albo lokacji, o którą walczą; 0 w otwartym polu. */ miejsce: number;
   /** Kto atakuje: numer gracza albo `MGLA`. */ kto: number; /** Kto się broni: gracz, `MGLA`, gdy to bestie, albo `LUD`. */ na: number;
-  czas: number; rany: [number, number]; polegli: [Wojsko, Wojsko]; murStal: boolean;
+  od: number; /** Kiedy padł ostatni cios. */ ostatni: number; polegli: [Wojsko, Wojsko]; /** Materiały, które Warownie obu stron zebrały z pokonanych. */ zebrane: [number, number];
 }
 export interface ZdarzenieWojny {
-  typ: 'wojna'; co: 'idzie' | 'walka' | 'mur' | 'wynik' | 'zburzona' | 'budzi' | 'rusza' | 'padl' | 'spladrowal' | 'podkopany';
+  typ: 'wojna'; co: 'idzie' | 'walka' | 'mur' | 'wynik' | 'zburzona' | 'budzi' | 'rusza' | 'padl' | 'spladrowal' | 'podkopany' | 'zdobyte';
   /** Kto to zrobił i komu; `MGLA` to bestie albo boss, `LUD` to mieszkańcy, którzy nie są niczyi. */
-  kto: number; na: number; miejsce: number; oddzial?: number; /** Runął drugi mur twierdzy, a nie pierwszy. */ drugi?: boolean;
-  wygrana?: boolean; polegli?: [Wojsko, Wojsko]; lup?: Lup; boss?: Boss; nazwa?: string; gdzie?: Punkt;
+  kto: number; na: number; miejsce: number; /** Runął drugi mur twierdzy, a nie pierwszy. */ drugi?: boolean;
+  wygrana?: boolean; polegli?: [Wojsko, Wojsko]; zebrane?: [number, number]; lup?: Lup; boss?: Boss; nazwa?: string; gdzie?: Punkt; ilu?: number;
 }
+export type RozkazWojska =
+  /** Oddziały idą w szyku na wskazane miejsce; `naRote` i `naOsade` znaczą, że mają kogoś albo coś zaatakować. */
+  | { typ: 'marsz'; roty: number[]; x: number; z: number; kat: number; szer: number; naRote?: number; naOsade?: number }
+  | { typ: 'stoj'; roty: number[] }
+  /** Do najbliższej własnej osady. */
+  | { typ: 'dodomu'; roty: number[] }
+  /** Bez liczby dzieli na pół, z liczbą odłącza tylu żołnierzy. */
+  | { typ: 'podziel'; roty: number[]; ilu?: number }
+  | { typ: 'polacz'; roty: number[] }
+  /** Dokąd idą świeżo wyszkoleni z tej osady; bez punktu zostają w niej. */
+  | { typ: 'zbiorka'; osada: number; x?: number; z?: number };
+export const rozkazWojska = (r: { typ: string }): r is RozkazWojska => ['marsz', 'stoj', 'dodomu', 'podziel', 'polacz', 'zbiorka'].includes(r.typ);
 
+const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
 /** Kto po śmierci może wstać jako ghul. */
 const czlowiek = (k: Ktokolwiek): boolean => ['wojownik', 'lucznik', 'zbrojny', 'konny', 'lowca', 'mlotnik', 'mglarz'].includes(k);
 
-export class Wojna {
+export class Wojna implements Otoczenie {
+  readonly pole: Pole;
   bitwy: Bitwa[] = [];
   /** Ile bossów wyszło już z mgły. */
   obudzone = 0;
-  constructor(private readonly s: Stan, private readonly nowyId: () => number) {}
+  readonly teren;
+  private forty: Forteca[] = [];
+  private runely: { id: number; kto: number }[] = [];
+  /** Kiedy ostatnio ostrzegł gracza o wojsku pod tym miejscem. */
+  private readonly ostrzegl = new Map<string, number>();
+  /** Ilu poległych czeka na powrót spod wierzby. */
+  private readonly wierzba: number[];
+  constructor(private readonly s: Stan, private readonly nowyId: () => number) {
+    this.teren = s.teren; this.pole = new Pole(this, nowyId);
+    this.wierzba = s.gracze.map(() => 0);
+  }
+  /** Bestie w legowiskach, wojsko ludów i pierwsza drużyna każdego gracza. */
+  zasiedl(): void {
+    const { s } = this;
+    for (const l of s.kraina.lokacje) { for (const k of rodzaje(l.poczatek)) this.osiedl(l.poczatek[k]!, k, MGLA, l); l.poczatek = {}; }
+    for (const { miejsce, typ } of s.ludy.lista) for (const k of rodzaje(opisLudu({ typ }).wojsko)) this.osiedl(opisLudu({ typ }).wojsko[k as Jednostka]!, k, LUD, miejsce);
+    for (const o of s.osady) for (const k of JEDNOSTEK) if (POCZATEK[k]) this.wyszkoleni(o, k, POCZATEK[k]!, true);
+  }
+
+  // ───────── To, o co pyta pole bitwy ─────────
+  fortece(): Forteca[] {
+    const { s } = this, out: Forteca[] = [];
+    for (const o of s.osady) {
+      const r = granica(o.poziom), cicho = s.ludy.zaslona(o.id) > 0, strzelcy: Forteca['strzelcy'] = cicho ? [] : [{ id: o.id, x: o.x, z: o.z, wys: 6 + o.poziom * 2, zasieg: r + 3, sila: DWOR.atak[o.poziom] }];
+      if (!cicho) for (const b of s.gotowe(o.id, 'wieza')) if (b.pracuje >= BUDYNKI.wieza.ludzie) { const wyzej = s.wyzej(o, b.x, b.z) > 0; strzelcy.push({ id: b.id, x: b.x, z: b.z, wys: 7, zasieg: WIEZA_SIEGA + (wyzej ? 4 : 0), sila: WIEZA_BIJE * (wyzej ? WIEZA_WYZEJ : 1) }); }
+      out.push({ id: o.id, gracz: o.gracz, x: o.x, z: o.z, r, mur: o.murZycie, r2: PROMIEN_DWORU[o.poziom] + 5, drugiMur: o.drugiMur, dwor: o.dwor, rd: PROMIEN_DWORU[o.poziom], strzelcy });
+    }
+    for (const l of s.ludy.lista) if (s.ludy.wolny(l)) {
+      const { miejsce: m } = l, r = opis(m).r + 1;
+      out.push({ id: m.id, gracz: LUD, x: m.x, z: m.z, r, mur: l.mur, r2: 0, drugiMur: 0, dwor: l.dwor, rd: 3.4, strzelcy: [{ id: m.id, x: m.x, z: m.z, wys: 6, zasieg: r + 7, sila: opisLudu(l).strzaly }] });
+    }
+    return (this.forty = out);
+  }
+  premie(g: number): Premie {
+    if (g < 0) return { atak: 1, zycie: 1, calun: false, miecz: false, luska: false, predkosc: 1 };
+    const { kraina } = this.s, { trofea } = this.s.gracze[g];
+    return {
+      atak: kraina.ma(g, 'krater') ? KRATER_ATAK : 1, zycie: kraina.ma(g, 'pradab') ? PRADAB_ZYCIE : 1, calun: trofea.includes('zmora'), miecz: trofea.includes('kosciej'), luska: trofea.includes('zmij'),
+      predkosc: (kraina.ma(g, 'konie') ? KONIE_WOJSKU : 1) * (kraina.ma(g, 'brama') ? BRAMA_WOJSKU : 1),
+    };
+  }
+  wrogie(a: Rota, b: Rota): boolean {
+    if (a.gracz === b.gracz) return false;
+    if (a.gracz >= 0 && b.gracz >= 0) return true;
+    const lud = a.gracz === LUD ? a : b.gracz === LUD ? b : null, inny = lud === a ? b : a;
+    if (!lud) return true;
+    // Lud bije tylko tego, kto na niego napadł
+    return inny.gracz >= 0 && (this.s.ludy.lud(lud.straz)?.uraza[inny.gracz] ?? 0) > this.s.czas;
+  }
+  wrogaForteca(a: Rota, f: Forteca): boolean {
+    if (f.gracz >= 0) return a.gracz !== f.gracz && a.gracz !== LUD;
+    return a.gracz >= 0 && (this.s.ludy.lud(f.id)?.uraza[a.gracz] ?? 0) > this.s.czas;
+  }
+  trafil(kto: number, kogo: number, gdzie: Punkt, f?: Forteca): void {
+    const { s } = this;
+    let b = this.bitwy.find((q) => ((q.kto === kto && q.na === kogo) || (q.kto === kogo && q.na === kto)) && odl(q, gdzie) < BITWA.zasieg);
+    if (!b) {
+      const miejsce = f?.id ?? this.tutaj(gdzie), pan = this.pan(miejsce), odwrotnie = pan === kto || (pan === null && kto < 0 && kogo >= 0);
+      b = { id: this.nowyId(), miejsce, x: gdzie.x, z: gdzie.z, kto: odwrotnie ? kogo : kto, na: odwrotnie ? kto : kogo, od: s.czas, ostatni: s.czas, polegli: [{}, {}], zebrane: [0, 0] };
+      this.bitwy.push(b);
+      s.zdarzenia.push({ typ: 'wojna', co: 'walka', kto: b.kto, na: b.na, miejsce, gdzie: { x: b.x, z: b.z } });
+    }
+    b.ostatni = s.czas;
+    if (f && !b.miejsce) b.miejsce = f.id;
+    b.x += (gdzie.x - b.x) * 0.03; b.z += (gdzie.z - b.z) * 0.03;
+  }
+  /** Osada albo lokacja, przy której leży ten punkt; 0 w otwartym polu. */
+  private tutaj(p: Punkt): number {
+    const { s } = this;
+    return (s.osady.find((o) => odl(o, p) < granica(o.poziom) + 12) ?? s.kraina.lokacje.find((l) => !l.pusta && odl(l, p) < opis(l).r + 14 && (l.zaloga || opis(l).rodzaj === 'legowisko' || opis(l).rodzaj === 'lud')))?.id ?? 0;
+  }
+  /** Do kogo należy to miejsce; null, gdy do nikogo. */
+  private pan(miejsce: number): number | null {
+    const o = this.s.osady.find((q) => q.id === miejsce), l = this.s.kraina.lokacja(miejsce);
+    return o ? o.gracz : l ? (l.zaloga?.gracz ?? (opis(l).rodzaj === 'lud' ? LUD : opis(l).rodzaj === 'legowisko' ? MGLA : null)) : null;
+  }
+  padl(q: Rota, u: Zolnierz, kto: number): void {
+    const { s } = this, p = { x: u.x, z: u.z }, b = this.bitwy.find((r) => (r.kto === q.gracz || r.na === q.gracz) && odl(r, p) < BITWA.zasieg + 10);
+    if (b) { const w = b.polegli[b.kto === q.gracz ? 0 : 1]; w[q.kto] = (w[q.kto] ?? 0) + 1; }
+    if (q.gracz >= 0 && !q.do && s.kraina.ma(q.gracz, 'wierzba') && ++this.wierzba[q.gracz] % 2 === 0) {
+      const dom = s.osady.find((o) => o.id === u.dom) ?? s.osadyGracza(q.gracz)[0];
+      if (dom) this.wyszkoleni(dom, q.kto, 1);
+    }
+    if (kto >= 0 && kto !== q.gracz && s.osadyGracza(kto).some((o) => o.kierunek === 'wojna')) { s.gracze[kto].material += LUP_WAROWNI; if (b && (b.kto === kto || b.na === kto)) b.zebrane[b.kto === kto ? 0 : 1] += LUP_WAROWNI; }
+    if (kto >= 0 && czlowiek(q.kto)) {
+      const g = this.pole.roty.find((r) => r.gracz === kto && r.kto === 'ghulOswojony' && r.ludzie.length < W_ROCIE && odl(srodek(r), p) < BITWA.ghule);
+      if (g && ++g.zjedli % GHUL_Z === 0) { const n = this.pole.dolacz(g, g.ludzie[0]?.dom ?? 0, p); n.cios = 1; }
+    }
+    if ((BOSSY as Ktokolwiek[]).includes(q.kto)) this.padlBoss(q.kto as Boss, kto, p);
+    const l = q.gracz === MGLA && q.straz ? s.kraina.lokacja(q.straz) : undefined;
+    if (l && kto >= 0 && !q.ludzie.length && !this.pole.roty.some((r) => r !== q && r.straz === l.id && r.gracz === MGLA)) this.oczyszczone(l, kto);
+  }
+  runal(f: Forteca, co: 'mur' | 'drugiMur' | 'dwor', kto: number): void {
+    if (co === 'dwor') { this.runely.push({ id: f.id, kto }); return; }
+    this.s.wersja++;
+    this.s.zdarzenia.push({ typ: 'wojna', co: 'mur', kto, na: f.gracz, miejsce: f.id, drugi: co === 'drugiMur' || undefined });
+  }
 
   // ───────── Odczyt ─────────
   bitwa(miejsce: number): Bitwa | undefined { return this.bitwy.find((b) => b.miejsce === miejsce); }
-  /** Wrogie oddziały, które idą na tę osadę albo już pod nią stoją. */
-  wrogowie(osada: number): Oddzial[] { return this.s.kraina.oddzialy.filter((q) => q.miejsce === osada && q.cel === 'atakuj' && q.faza !== 'powrot'); }
+  rotyGracza(g: number): Rota[] { return this.pole.roty.filter((q) => q.gracz === g); }
+  /** Wolne oddziały w tej osadzie: nikogo innego nie pilnują i stoją w jej obrębie. */
+  wOsadzie(o: Osada): Rota[] { const r = granica(o.poziom) + 7; return this.pole.roty.filter((q) => q.gracz === o.gracz && !q.straz && !q.do && odl(srodek(q), o) < r); }
+  /** Kto z wojska jest teraz w osadzie. */
+  wojsko(o: Osada): Wojsko { return this.sklad(this.wOsadzie(o)); }
+  sklad(roty: Rota[]): Wojsko { const w: Wojsko = {}; for (const q of roty) w[q.kto] = (w[q.kto] ?? 0) + q.ludzie.length; return w; }
+  /** Straż lokacji: żołnierze załogi, bestie albo wojsko ludu. */
+  straz(l: Lokacja): Rota[] { const g = l.zaloga?.gracz; return this.pole.roty.filter((q) => q.straz === l.id && (g === undefined ? q.gracz < 0 : q.gracz === g)); }
+  bronia(l: Lokacja): Wojsko { return this.sklad(this.straz(l)); }
+  /** Żołnierze, którzy zajmują miejsce w tej osadzie, gdziekolwiek są. */
+  zDomu(dom: number): number { let n = 0; for (const q of this.pole.roty) for (const u of q.ludzie) if (u.dom === dom) n++; return n; }
+  /** Ilu żołnierzy gracza stoi w jego osadach, a ilu jest poza nimi: ci drudzy z Ziołami nie jedzą z zapasów. */
+  jedzacy(g: number): { wDomu: number; poza: number } {
+    const domy = this.s.osadyGracza(g);
+    let wDomu = 0, poza = 0;
+    for (const q of this.pole.roty) if (q.gracz === g && !q.do) { if (domy.some((o) => odl(o, q) < granica(o.poziom) + 7)) wDomu += q.ludzie.length; else poza += q.ludzie.length; }
+    return { wDomu, poza };
+  }
+  /** Wrogie oddziały, które mają zaatakować tę osadę albo już są blisko niej. */
+  wrogowie(osada: number): Rota[] {
+    const o = this.s.osada(osada), r = granica(o.poziom) + BITWA.alarm;
+    return this.pole.roty.filter((q) => q.gracz !== o.gracz && q.gracz !== LUD && !q.straz && ((q.gracz === MGLA && q.cel?.id === osada) || odl(srodek(q), o) < r));
+  }
   zagrozona(osada: number): boolean { return !!this.bitwa(osada) || this.wrogowie(osada).length > 0; }
   /** Wieże, które mają obsadę, i to, jak mocno strzelają razem z głównym budynkiem. */
   strzaly(o: Osada): number {
     if (this.s.ludy.zaslona(o.id)) return 0;
     return DWOR.atak[o.poziom] + this.s.gotowe(o.id, 'wieza').filter((b) => b.pracuje >= BUDYNKI.wieza.ludzie).reduce((n, b) => n + WIEZA_BIJE * (this.s.wyzej(o, b.x, b.z) > 0 ? WIEZA_WYZEJ : 1), 0);
   }
-  /** O ile mocniej biją obrońcy tej lokacji: wysokość i strażnica. */
-  premiaMiejsca(l: Lokacja): number { return l.zaloga ? 1 + l.poziom * OBRONA_ZA_POZIOM + (l.typ === 'straznica' && l.budowa === 0 ? OBRONA_STRAZNICY : 0) : 1; }
-  /** Strona gracza z jego mocami i trofeami; bestie mają tylko swoją siłę. */
   private strona(g: number, grupy: Wojsko[], moc = 1): Strona {
-    if (g === MGLA) return strona(grupy, { sila: moc, zycie: moc, bestie: true });
-    const { kraina } = this.s, { trofea } = this.s.gracze[g];
-    return strona(grupy, { sila: moc * (kraina.ma(g, 'krater') ? KRATER_ATAK : 1), zycie: kraina.ma(g, 'pradab') ? PRADAB_ZYCIE : 1, calun: trofea.includes('zmora'), miecz: trofea.includes('kosciej'), luska: trofea.includes('zmij') });
+    if (g < 0) return strona(grupy, { sila: moc, zycie: moc, bestie: g === MGLA });
+    const { atak, zycie: z, ...reszta } = this.premie(g);
+    return strona(grupy, { ...reszta, sila: moc * atak, zycie: z * moc });
   }
-  /** Walka o to miejsce z tymi, którzy teraz tam są; `atakuje` podstawia oddział, który dopiero miałby przyjść. */
-  starcie(miejsce: number, atakuje?: { gracz: number; wojsko: Wojsko; moc?: number }): Starcie | null {
-    const { s } = this, o = s.osady.find((q) => q.id === miejsce), l = s.kraina.lokacja(miejsce), b = this.bitwa(miejsce);
-    const nasi = b ? s.kraina.oddzialy.filter((q) => q.miejsce === miejsce && q.faza === 'walka' && q.gracz === b.kto) : [], g = atakuje?.gracz ?? b?.kto;
-    if (g === undefined) return null;
-    const atak = this.strona(g, atakuje ? [atakuje.wojsko, ...(b?.kto === g ? nasi.map((q) => q.wojsko) : [])] : nasi.map((q) => q.wojsko), atakuje?.moc ?? nasi[0]?.moc);
-    let out: Starcie;
-    if (o) {
-      const pomoc = s.kraina.oddzialy.filter((q) => q.miejsce === miejsce && q.cel === 'wesprzyj' && q.faza === 'czeka');
-      out = { atak, obrona: this.strona(o.gracz, [o.wojsko, ...pomoc.map((q) => q.wojsko)]), mur: o.murZycie, drugiMur: o.drugiMur, dwor: o.dwor, strzaly: this.strzaly(o), czas: 0 };
-    } else if (l) {
-      const lud = l.zaloga ? undefined : s.ludy.lud(l.id);
-      const obrona = l.zaloga ? this.strona(l.zaloga.gracz, [l.zaloga.wojsko], this.premiaMiejsca(l)) : lud ? strona([l.bestie]) : this.strona(MGLA, [l.bestie], l.moc);
-      out = { atak, obrona, mur: lud?.mur ?? 0, drugiMur: 0, dwor: lud?.dwor ?? 0, strzaly: lud ? opisLudu(lud).strzaly : 0, czas: 0 };
-    } else return null;
-    if (b && b.kto === g) { out.czas = b.czas; [out.atak.rany, out.obrona.rany] = b.rany; }
+  /** Szacunek walki o to miejsce: kto tam broni, jaki stoi mur i jak mocno strzelają. */
+  starcie(miejsce: number, atakuje: { gracz: number; wojsko: Wojsko; moc?: number }): Starcie | null {
+    const { s } = this, o = s.osady.find((q) => q.id === miejsce), l = s.kraina.lokacja(miejsce), atak = this.strona(atakuje.gracz, [atakuje.wojsko], atakuje.moc);
+    if (o) return { atak, obrona: this.strona(o.gracz, [this.wojsko(o)]), mur: o.murZycie, drugiMur: o.drugiMur, dwor: o.dwor, strzaly: this.strzaly(o), czas: 0 };
+    if (!l) return null;
+    const lud = l.zaloga ? undefined : s.ludy.lud(l.id), roty = this.straz(l);
+    return { atak, obrona: this.strona(l.zaloga?.gracz ?? (lud ? LUD : MGLA), [this.sklad(roty)], roty[0]?.moc ?? 1), mur: lud?.mur ?? 0, drugiMur: 0, dwor: lud?.dwor ?? 0, strzaly: lud ? opisLudu(lud).strzaly : 0, czas: 0 };
+  }
+  /** Jak zapewne skończy się atak tego wojska, jeśli nikt więcej nie dojdzie. Ustawienie i teren mogą to zmienić. */
+  prognoza(gracz: number, wojsko: Wojsko, miejsce: number): Prognoza | null { const st = this.starcie(miejsce, { gracz, wojsko }); return st && przewidz(st); }
+  /** Szacunek starcia oddziałów w otwartym polu. */
+  wPolu(moi: Rota[], ich: Rota[]): Prognoza { return przewidz({ atak: this.strona(moi[0]?.gracz ?? MGLA, [this.sklad(moi)], moi[0]?.moc), obrona: this.strona(ich[0]?.gracz ?? MGLA, [this.sklad(ich)], ich[0]?.moc), mur: 0, drugiMur: 0, dwor: 0, strzaly: 0, czas: 0 }); }
+
+  // ───────── Skład wojska ─────────
+  /** Nowi żołnierze stają w osadzie: najpierw uzupełniają niepełne oddziały, potem tworzą nowe. */
+  wyszkoleni(o: Osada, kto: Ktokolwiek, ilu: number, odRazu = false): void {
+    const wyjscie = { x: o.x, z: o.z + PROMIEN_DWORU[o.poziom] + 1.6 }, zbiorka = odRazu ? null : o.zbiorka;
+    for (let n = ilu; n > 0;) {
+      const q = zbiorka ? undefined : this.wOsadzie(o).find((r) => r.kto === kto && r.ludzie.length < W_ROCIE && r.faza === 'stoi' && r.moc === 1);
+      if (q) { this.pole.dolacz(q, o.id, wyjscie); n--; continue; }
+      const m = Math.min(n, W_ROCIE), post = this.plac(o), r = odRazu ? this.pole.postaw(o.gracz, kto, m, o.id, post) : this.pole.postaw(o.gracz, kto, m, o.id, post, 0, 1, wyjscie);
+      if (zbiorka && !this.pole.marsz([r], zbiorka, atan2(zbiorka.z - o.z, zbiorka.x - o.x)).length) r.zbiorka = true;
+      n -= m;
+    }
+  }
+  /** Wolne miejsce, na którym oddział czeka w osadzie: równo, blisko środka i nie pod budynkiem. */
+  plac(o: Osada, bez?: Rota): Punkt & { kat: number } {
+    const { s } = this, wrog = s.osady.filter((q) => q.gracz !== o.gracz && s.mgla.zna(o.gracz, q)).sort((a, b) => odl(a, o) - odl(b, o))[0], przod = wrog ? atan2(wrog.z - o.z, wrog.x - o.x) : 1.5708, inni = this.pole.roty.filter((q) => q !== bez && odl(q.post, o) < 60);
+    const wolno = (x: number, z: number) => s.teren.najblizsze(x, z, 0) >= 0 && !s.teren.zabudowane(x, z);
+    let best: Punkt | null = null, naj = Infinity;
+    for (let d = DZIEDZINIEC + 2; d < POZIOMY_OSADY[o.poziom].teren; d += 3.2) for (let i = 0; i < 20; i++) {
+      const a = przod + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * 6.2832) / 20, x = o.x + cos(a) * d, z = o.z + sin(a) * d, koszt = d + Math.ceil(i / 2) * 0.9;
+      if (koszt >= naj || !wolno(x, z) || !wolno(x + 1.6, z) || !wolno(x - 1.6, z) || !wolno(x, z + 1.6) || !wolno(x, z - 1.6)) continue;
+      if (inni.some((q) => odl(q.post, { x, z }) < 5.4) || s.budynki.some((b) => odl(b, { x, z }) < BUDYNKI[b.rodzaj].r + 2) || !s.dojda(o, x, z)) continue;
+      naj = koszt; best = { x, z };
+    }
+    const p = best ?? { x: o.x, z: o.z + DZIEDZINIEC + 1 };
+    return { ...p, kat: atan2(p.z - o.z, p.x - o.x) };
+  }
+  /** Miejsce straży przy lokacji: kolejne oddziały stają dookoła. */
+  posterunek(l: Punkt, r: number, nr: number, ku = 1.5708): Punkt & { kat: number } {
+    for (let i = 0; i < 24; i++) {
+      const a = ku + (nr * 2.0944 + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * 6.2832) / 24), d = r + (i > 12 ? 0.5 : 1.8), x = l.x + cos(a) * d, z = l.z + sin(a) * d;
+      if (this.teren.prosto(l.x, l.z, x, z) || i === 23) return { x, z, kat: a };
+    }
+    return { x: l.x, z: l.z, kat: ku };
+  }
+  /** Dokłada żołnierzy do straży tego miejsca. */
+  osiedl(ilu: number, kto: Ktokolwiek, g: number, l: Lokacja, moc = 1): void {
+    for (let n = ilu; n > 0;) {
+      const roty = this.straz(l), q = roty.find((r) => r.kto === kto && r.ludzie.length < W_ROCIE && r.faza === 'stoi');
+      const post = this.posterunek(l, opis(l).rodzaj === 'lud' ? 5 : 1, roty.length), m = q ? 1 : Math.min(n, W_ROCIE);
+      if (q) this.pole.dolacz(q, l.id, q); else this.pole.postaw(g, kto, m, l.id, post, l.id, moc);
+      n -= m;
+    }
+  }
+  /** Zabiera ludziom z tych oddziałów `ilu` żołnierzy: znikają z pola i idą w kolumnie z ludem. */
+  zabierz(roty: Rota[], ilu: number): Wojsko {
+    const w: Wojsko = {};
+    for (const q of roty) while (ilu > 0 && q.ludzie.length) { q.ludzie.pop(); ilu--; w[q.kto] = (w[q.kto] ?? 0) + 1; }
+    this.pole.roty = this.pole.roty.filter((q) => q.ludzie.length);
+    return w;
+  }
+  /** Wybiera spośród wolnych oddziałów osady dokładnie tylu żołnierzy; większy oddział dzieli. Machin nie bierze. */
+  wydziel(o: Osada, ilu: number): Rota[] {
+    const out: Rota[] = [];
+    for (const q of this.wOsadzie(o).filter((r) => r.faza !== 'walczy' && !MACHINY.includes(r.kto as Jednostka)).sort((a, b) => JEDNOSTEK.indexOf(a.kto as Jednostka) - JEDNOSTEK.indexOf(b.kto as Jednostka) || a.ludzie.length - b.ludzie.length || a.id - b.id)) {
+      if (ilu <= 0) break;
+      const r = q.ludzie.length > ilu ? this.pole.podziel(q, ilu)! : q;
+      out.push(r); ilu -= r.ludzie.length;
+    }
     return out;
   }
-  /** Jak skończy się atak tego wojska, jeśli nic się po drodze nie zmieni. */
-  prognoza(gracz: number, wojsko: Wojsko, miejsce: number): Prognoza | null { const st = this.starcie(miejsce, { gracz, wojsko }); return st && przewidz(st); }
-
-  // ───────── Bitwy ─────────
-  /** Oddział dotarł do wroga. Gdy ktoś inny już tu walczy, czeka na swoją kolej. */
-  zacznij(q: Oddzial): void {
-    const { s } = this, b = this.bitwa(q.miejsce), l = s.kraina.lokacja(q.miejsce);
-    if (b && b.kto !== q.gracz) { q.faza = 'czeka'; return; }
-    q.faza = 'walka';
-    if (b) return;
-    const o = s.osady.find((p) => p.id === q.miejsce), lud = o ? undefined : s.ludy.lud(q.miejsce), na = o ? o.gracz : (l!.zaloga?.gracz ?? (lud ? LUD : MGLA));
-    this.bitwy.push({ id: this.nowyId(), miejsce: q.miejsce, kto: q.gracz, na, czas: 0, rany: [0, 0], polegli: [{}, {}], murStal: (o ? o.murZycie : na === LUD ? lud!.mur : 0) > 0 });
-    s.zdarzenia.push({ typ: 'wojna', co: 'walka', kto: q.gracz, na, miejsce: q.miejsce });
-    s.wersja++;
-  }
-  krok(): void {
-    const { s } = this;
-    for (const b of [...this.bitwy]) {
-      const st = this.starcie(b.miejsce);
-      if (!st || !st.atak.grupy.length) { this.koniec(b, false); continue; }
-      runda(st, b.polegli);
-      b.czas = st.czas; b.rany = [st.atak.rany, st.obrona.rany];
-      const o = s.osady.find((q) => q.id === b.miejsce), lud = b.na === LUD ? s.ludy.lud(b.miejsce) : undefined;
-      if (lud) {
-        lud.mur = st.mur; lud.dwor = st.dwor;
-        if (b.murStal && !st.mur) { b.murStal = false; s.wersja++; s.zdarzenia.push({ typ: 'wojna', co: 'mur', kto: b.kto, na: LUD, miejsce: b.miejsce }); }
-      }
-      if (o) {
-        const drugiStal = o.drugiMur > 0;
-        o.murZycie = st.mur; o.drugiMur = st.drugiMur; o.dwor = st.dwor;
-        if (b.murStal && !st.mur) { b.murStal = false; s.wersja++; s.zdarzenia.push({ typ: 'wojna', co: 'mur', kto: b.kto, na: b.na, miejsce: o.id }); }
-        if (drugiStal && !st.drugiMur) { s.wersja++; s.zdarzenia.push({ typ: 'wojna', co: 'mur', drugi: true, kto: b.kto, na: b.na, miejsce: o.id }); }
-        // Boss nie burzy osady: gdy nie ma już kto jej bronić, bierze swoje i odchodzi
-        if (b.kto === MGLA && ile(st.atak.grupy[0]) && !st.mur && !st.drugiMur && !st.obrona.grupy.some(ile)) { this.spladruj(o); this.koniec(b, true); continue; }
-      }
-      const kto_ = kto(st);
-      if (kto_) this.koniec(b, kto_ === 'atak');
+  /** Oddział przestaje pilnować lokacji i znów jest wolny. */
+  zwolnij(q: Rota): void { q.straz = 0; q.moc = 1; }
+  doDomu(roty: Rota[]): void {
+    for (const q of roty) {
+      const s = srodek(q), o = this.s.osadyGracza(q.gracz).sort((a, b) => odl(a, s) - odl(b, s))[0];
+      if (!o) continue;
+      this.zwolnij(q);
+      this.pole.poslij(q, this.plac(o, q));
     }
+  }
+
+  // ───────── Rozkazy ─────────
+  private moje(g: number, ids: number[]): Rota[] { const nr_ = new Set(ids); return this.pole.roty.filter((q) => q.gracz === g && nr_.has(q.id)); }
+  czemuNie(g: number, r: RozkazWojska): string | null {
+    const { s } = this;
+    if (r.typ === 'zbiorka') {
+      if (s.osady.find((q) => q.id === r.osada)?.gracz !== g) return 'To nie jest Twoja osada';
+      return r.x === undefined || r.z === undefined || s.teren.najblizsze(r.x, r.z) >= 0 ? null : 'Nie da się tam dojść';
+    }
+    const roty = this.moje(g, r.roty);
+    if (!roty.length) return 'Nikt nie jest zaznaczony';
+    if (r.typ === 'podziel') return roty.some((q) => q.ludzie.length > (r.ilu ?? 1)) ? null : 'Tego oddziału nie da się już podzielić';
+    if (r.typ !== 'marsz') return null;
+    if (r.naOsade) {
+      const o = s.osady.find((q) => q.id === r.naOsade), l = s.ludy.lud(r.naOsade);
+      if (!o && !l) return 'Tej osady już nie ma';
+      if (o ? o.gracz === g : l!.miejsce.zaloga?.gracz === g) return 'To Twoje miejsce';
+      if (l?.miejsce.pusta) return 'Nikt tu już nie mieszka';
+      if (!(o ? s.mgla.zna(g, o) : s.mgla.odkryl(g, l!.miejsce))) return 'Tego miejsca jeszcze nie odkryłeś';
+    }
+    const c = srodek(roty[0]);
+    return s.teren.najblizsze(r.x, r.z) < 0 || !s.teren.polaczone(c.x, c.z, r.x, r.z) ? 'Nie da się tam dojść' : null;
+  }
+  wykonaj(g: number, r: RozkazWojska): void {
+    const { s, pole } = this;
+    if (r.typ === 'zbiorka') { s.osada(r.osada).zbiorka = r.x === undefined || r.z === undefined ? null : { x: r.x, z: r.z }; return; }
+    const roty = this.moje(g, r.roty);
+    if (r.typ === 'podziel') { for (const q of roty) pole.podziel(q, r.ilu ?? Math.floor(q.ludzie.length / 2)); return; }
+    if (r.typ === 'polacz') { pole.polacz(roty); return; }
+    if (r.typ === 'stoj') { for (const q of roty) pole.stoj(q); return; }
+    if (r.typ === 'dodomu') { this.doDomu(roty); return; }
+    for (const q of roty) this.zwolnij(q);
+    if (r.naOsade) {
+      const lud = s.ludy.lud(r.naOsade);
+      if (lud && s.ludy.wolny(lud)) s.ludy.napasc(g, lud.miejsce);
+      // Lud, którego pilnuje rywal, to zwykła lokacja: trzeba pobić jego straż
+      if (lud && !s.ludy.wolny(lud)) { this.obsada(roty, lud.miejsce); return; }
+      this.naOsade(roty, r.naOsade);
+      return;
+    }
+    pole.marsz(roty, { x: r.x, z: r.z }, r.kat, r.szer, r.naRote && pole.rota(r.naRote) ? { co: 'rota', id: r.naRote } : null);
+  }
+  /** Oddziały idą pod mury i zaczynają szturm. */
+  naOsade(roty: Rota[], id: number): Rota[] {
+    const o = this.s.osady.find((q) => q.id === id), l = this.s.kraina.lokacja(id), m: Punkt = o ?? l!, r = o ? granica(o.poziom) : opis(l!).r + 1, c = srodek(roty[0]), droga = this.teren.trasa(c.x, c.z, m.x, m.z + (o ? PROMIEN_DWORU[0] + 2 : 0));
+    const pod = droga.find((p) => odl(p, m) <= r + 2.5) ?? c;
+    return this.pole.marsz(roty, pod, atan2(m.z - pod.z, m.x - pod.x), 0, { co: 'forteca', id });
+  }
+  /** Oddziały idą pilnować lokacji. */
+  obsada(roty: Rota[], l: Lokacja): void {
+    const stoi = this.pole.roty.filter((q) => q.straz === l.id && !roty.includes(q)).length;
+    roty.forEach((q, i) => { q.straz = l.id; q.moc = 1; const c = srodek(q); this.pole.poslij(q, this.posterunek(l, opis(l).r, stoi + i, atan2(c.z - l.z, c.x - l.x))); });
+  }
+
+  // ───────── Upływ czasu ─────────
+  krok(): void {
+    const { s, pole } = this;
+    pole.krok();
+    for (const f of this.forty) {
+      const o = s.osady.find((q) => q.id === f.id), l = o ? undefined : s.ludy.lud(f.id);
+      if (o) { o.murZycie = f.mur; o.drugiMur = f.drugiMur; o.dwor = f.dwor; } else if (l) { l.mur = f.mur; l.dwor = f.dwor; }
+    }
+    this.forty = [];
+    for (const q of pole.roty) if (q.gracz === MGLA && !q.straz && q.cel?.co === 'forteca') this.plondruje(q, q.cel.id);
+    for (const { id, kto } of this.runely.splice(0)) this.zdobyta(id, kto);
+    for (const b of [...this.bitwy]) if (s.czas - b.ostatni > BITWA.cisza) this.koniec(b);
     for (const o of s.osady) if (!this.bitwa(o.id)) {
       o.murZycie = Math.min(s.zycieMuru(o), o.murZycie + (o.mur ? NAPRAWA * TIK : 0));
       o.dwor = Math.min(DWOR.zycie[o.poziom], o.dwor + NAPRAWA * TIK);
       o.drugiMur = Math.min(s.zycieDrugiegoMuru(o), o.drugiMur + NAPRAWA * TIK);
     }
     for (const l of s.kraina.lokacje) if (l.zbiera && !l.pusta && !this.bitwa(l.id) && (l.zbiera = Math.max(0, l.zbiera - TIK)) === 0) this.wyrusza(l);
+    // Sojusznicy oddani pod komendę wracają do siebie, gdy minie ich czas i nikt ich nie trzyma
+    for (const q of pole.roty) if (q.do && s.czas >= q.do && q.faza !== 'walczy') s.ludy.wracaj(q);
+    if (Math.round(s.czas / TIK) % 4 === 1) this.wypatruj();
   }
-  private koniec(b: Bitwa, wygrana: boolean): void {
-    const { s } = this, { kraina } = s, l = kraina.lokacja(b.miejsce), o = s.osady.find((q) => q.id === b.miejsce);
-    const nasi = kraina.oddzialy.filter((q) => q.miejsce === b.miejsce && q.faza === 'walka' && q.gracz === b.kto);
+  /** Ostrzega, gdy wojsko rywala pierwszy raz pokaże się w pobliżu czegoś, co należy do gracza. */
+  private wypatruj(): void {
+    const { s } = this;
+    for (const { id: g } of s.gracze) {
+      const moje = [...s.osadyGracza(g).map((o) => ({ id: o.id, x: o.x, z: o.z, r: granica(o.poziom) + BITWA.alarm })), ...s.kraina.lokacje.filter((l) => l.zaloga?.gracz === g).map((l) => ({ id: l.id, x: l.x, z: l.z, r: opis(l).r + BITWA.alarm }))];
+      for (const m of moje) {
+        let ilu = 0, kto = 0, gdzie: Punkt | null = null;
+        for (const q of this.pole.roty) if (q.gracz !== g && q.gracz !== LUD && !q.straz && odl(q, m) < m.r && s.mgla.widzi(g, q)) { ilu += q.ludzie.length; kto = q.gracz; gdzie ??= { x: q.x, z: q.z }; }
+        const k = `${g}|${m.id}`;
+        if (!ilu) continue;
+        if (s.czas - (this.ostrzegl.get(k) ?? -999) > BITWA.znow) s.zdarzenia.push({ typ: 'wojna', co: 'idzie', kto, na: g, miejsce: m.id, ilu, gdzie: gdzie! });
+        this.ostrzegl.set(k, s.czas);
+      }
+    }
+  }
+  private koniec(b: Bitwa): void {
+    const { s } = this, zyje = (g: number) => this.pole.roty.some((q) => q.gracz === g && odl(srodek(q), b) < BITWA.zasieg);
     this.bitwy.splice(this.bitwy.indexOf(b), 1);
     s.wersja++;
-    s.zdarzenia.push({ typ: 'wojna', co: 'wynik', kto: b.kto, na: b.na, miejsce: b.miejsce, wygrana, polegli: b.polegli });
-    // Wierzba oddaje co drugiego poległego jego osadzie
-    this.wracaja(b.kto, b.polegli[0], nasi[0]?.osada);
-    this.wracaja(b.na, b.polegli[1], o?.id ?? l?.zaloga?.osada);
-    const boss = rodzaje(b.polegli[b.kto === MGLA ? 0 : 1]).find((k): k is Boss => (BOSSY as Ktokolwiek[]).includes(k));
-    if (boss) this.padl(boss, b.kto === MGLA ? b.na : b.kto, b.miejsce, nasi[0]);
-    this.wstaja(b, wygrana, nasi, o, l);
-    if (!wygrana) { for (const q of nasi) kraina.zawroc(q); return; }
-    if (o) {
-      if (b.kto === MGLA) for (const q of nasi) kraina.usun(q);
-      else s.zburz(o, nasi);
-      return;
+    // Kto odszedł, ten przegrał; gdy zostali jedni i drudzy, nikt niczego nie rozstrzygnął na korzyść atakujących
+    s.zdarzenia.push({ typ: 'wojna', co: 'wynik', kto: b.kto, na: b.na, miejsce: b.miejsce, gdzie: { x: b.x, z: b.z }, wygrana: zyje(b.kto) && !zyje(b.na), polegli: b.polegli, zebrane: b.zebrane });
+  }
+  /** Główny budynek runął: osada przestaje istnieć, a lud zaczyna płacić hołd. */
+  private zdobyta(id: number, kto: number): void {
+    const { s } = this, o = s.osady.find((q) => q.id === id), l = s.ludy.lud(id);
+    if (o) { if (kto === MGLA) this.spladruj(o); else s.zburz(o, kto); return; }
+    if (l && kto >= 0 && s.ludy.wolny(l)) {
+      for (const q of this.pole.roty.filter((r) => r.straz === id && r.gracz === LUD)) this.pole.usun(q);
+      const roty = this.rotyGracza(kto).filter((q) => q.cel?.id === id).sort((a, b) => b.ludzie.length - a.ludzie.length || a.id - b.id);
+      s.ludy.podbij(kto, l.miejsce);
+      if (roty[0]) this.obsada([roty[0]], l.miejsce);
     }
-    if (!l) return;
-    if (b.na === LUD) { const [q, ...reszta] = nasi; s.ludy.podbij(q, l); for (const p of reszta) kraina.obsadz(p, l); return; }
-    if (l.zaloga || nasi[0]?.cel === 'zajmij') { const [q, ...reszta] = nasi; kraina.obsadz(q, l); for (const p of reszta) kraina.zawroc(p); return; }
-    l.pusta = true;
-    if (b.kto !== MGLA) s.gracze[b.kto].pokonal = true;
-    if (l.typ !== 'boss') s.ludy.czyn(b.kto, 'legowisko', l.id);
-    if (nasi[0]) nasi[0].lup = { ...l.lup };
-    for (const q of nasi) kraina.zawroc(q);
   }
-  /** Zwycięzca, który ma ghule, dostaje następne: co trzeci poległy wróg wstaje i idzie z nimi. Bestii i machin to nie dotyczy. */
-  private wstaja(b: Bitwa, wygrana: boolean, nasi: Oddzial[], o?: Osada, l?: Lokacja): void {
-    const grupy = wygrana ? nasi.map((q) => q.wojsko) : [o?.wojsko ?? l?.zaloga?.wojsko ?? {}], zGhulem = grupy.find((w) => w.ghulOswojony);
-    if (!zGhulem) return;
-    const ludzi = rodzaje(b.polegli[wygrana ? 1 : 0]).filter(czlowiek).reduce((n, k) => n + b.polegli[wygrana ? 1 : 0][k]!, 0);
-    zGhulem.ghulOswojony! += Math.min(zGhulem.ghulOswojony!, Math.floor(ludzi / GHUL_Z));
-  }
-  private wracaja(g: number, polegli: Wojsko, osada?: number): void {
-    if (g < 0 || !this.s.kraina.ma(g, 'wierzba')) return;
-    const dom = this.s.osady.find((o) => o.id === osada) ?? this.s.osadyGracza(g)[0];
-    if (dom) for (const k of rodzaje(polegli)) { const n = Math.floor(polegli[k]! / 2); if (n) dom.wojsko[k] = (dom.wojsko[k] ?? 0) + n; }
+  /** Legowisko bez bestii: łup jedzie wozem do najbliższej osady zwycięzcy. */
+  private oczyszczone(l: Lokacja, g: number): void {
+    const { s } = this;
+    if (l.pusta) return;
+    l.pusta = true; s.gracze[g].pokonal = true; s.wersja++;
+    if (l.typ !== 'boss') { s.ludy.czyn(g, 'legowisko', l.id); s.kraina.wozem(g, l, l.lup, l.id); }
+    s.zdarzenia.push({ typ: 'wojna', co: 'zdobyte', kto: g, na: MGLA, miejsce: l.id, lup: l.lup });
   }
 
   // ───────── Bossy z mgły ─────────
@@ -159,7 +390,9 @@ export class Wojna {
     s.ludy.czyn(g, 'budzi', l.id);
     const p = this.zMgly(naKogo);
     if (!p) return;
-    const nowy = s.kraina.boss(p, boss, moc, naKogo);
+    const nowy = s.kraina.boss(p, naKogo);
+    this.osiedl(1, boss, MGLA, nowy, moc);
+    for (const { id } of s.gracze) s.mgla.odslon(id, p, 11);
     s.zdarzenia.push({ typ: 'wojna', co: 'budzi', kto: MGLA, na: naKogo, miejsce: nowy.id, boss });
   }
   /** Miejsce, w którym zbiera się mgła: nisko, z dala od osad i w podobnej odległości od celu. */
@@ -171,32 +404,49 @@ export class Wojna {
     return kand.sort((a, b) => Math.abs(a.k - 170) + a.p.poziom * 40 - Math.abs(b.k - 170) - b.p.poziom * 40)[0]?.p ?? null;
   }
   private wyrusza(l: Lokacja): void {
-    const { s } = this, zywi = s.osadyGracza(l.naKogo).length ? l.naKogo : s.osady[0]?.gracz;
+    const { s } = this, zywi = s.osadyGracza(l.naKogo).length ? l.naKogo : s.osady[0]?.gracz, boss = this.straz(l)[0];
     l.pusta = true;
     const cel = s.osadyGracza(zywi ?? 0).map((o) => ({ o, k: s.dojscia(o).koszt[s.teren.najblizsze(l.x, l.z)] })).sort((a, b) => a.k - b.k)[0]?.o;
-    if (!cel) return;
-    const q = s.kraina.dodaj({ gracz: MGLA, osada: 0, miejsce: cel.id, cel: 'atakuj', wojsko: { ...l.bestie }, droga: s.podMury(s.teren.droga(s.dojscia(cel), l.x, l.z).reverse(), cel), moc: l.moc });
+    if (!cel || !boss) return;
+    boss.straz = 0;
+    this.naOsade([boss], cel.id);
     s.wersja++;
-    s.zdarzenia.push({ typ: 'wojna', co: 'rusza', kto: MGLA, na: cel.gracz, miejsce: cel.id, oddzial: q.id, boss: rodzaje(q.wojsko)[0] as Boss });
+    s.zdarzenia.push({ typ: 'wojna', co: 'rusza', kto: MGLA, na: cel.gracz, miejsce: cel.id, boss: boss.kto as Boss });
   }
-  private padl(boss: Boss, g: number, miejsce: number, oddzial?: Oddzial): void {
-    if (g === MGLA) return;
+  private padlBoss(boss: Boss, g: number, gdzie: Punkt): void {
+    if (g < 0) return;
     const { s } = this, gracz = s.gracze[g];
     gracz.pokonal = true;
     if (!gracz.trofea.includes(boss)) gracz.trofea.push(boss);
-    // Pod własną osadą łup leży od razu na miejscu, z drogi trzeba go dopiero przynieść
-    if (!oddzial || oddzial.gracz !== g) { gracz.material += BOSS.lup.material!; gracz.zywnosc += BOSS.lup.zywnosc!; }
-    s.ludy.czyn(g, 'boss', miejsce);
-    s.zdarzenia.push({ typ: 'wojna', co: 'padl', kto: g, na: MGLA, miejsce, boss, lup: BOSS.lup });
+    s.kraina.wozem(g, gdzie, BOSS.lup);
+    s.ludy.czyn(g, 'boss', 0);
+    s.zdarzenia.push({ typ: 'wojna', co: 'padl', kto: g, na: MGLA, miejsce: this.tutaj(gdzie), gdzie, boss, lup: BOSS.lup });
+  }
+  /** Boss nie burzy osady: gdy nie ma już kto jej bronić, bierze swoje i odchodzi. */
+  private plondruje(q: Rota, id: number): void {
+    const o = this.s.osady.find((p) => p.id === id), c = srodek(q);
+    if (!o) { this.pole.usun(q); return; }
+    if (q.faza !== 'walczy' || o.murZycie > 0 || o.drugiMur > 0 || odl(c, o) > PROMIEN_DWORU[o.poziom] + 4 || this.rotyGracza(o.gracz).some((r) => !strzelec(r.kto) && odl(srodek(r), c) < 14)) return;
+    this.spladruj(o);
   }
   private spladruj(o: Osada): void {
     const { s } = this, g = s.gracze[o.gracz], lup = { material: Math.round(g.material * BOSS.zabiera), zywnosc: Math.round(g.zywnosc * BOSS.zabiera) };
-    g.material -= lup.material; g.zywnosc -= lup.zywnosc;
-    const stoja = s.budynkiOsady(o.id).filter((b) => !b.budowa && !b.schody).sort((a, b) => hypot(a.x - o.x, a.z - o.z) - hypot(b.x - o.x, b.z - o.z) || a.id - b.id);
+    g.material -= lup.material; g.zywnosc -= lup.zywnosc; o.dwor = Math.max(o.dwor, DWOR.zycie[o.poziom] * 0.4);
+    for (const q of this.pole.roty.filter((r) => r.gracz === MGLA && !r.straz && r.cel?.id === o.id)) this.pole.usun(q);
+    const stoja = s.budynkiOsady(o.id).filter((b) => !b.budowa && !b.schody).sort((a, b) => odl(a, o) - odl(b, o) || a.id - b.id);
     s.usunBudynki(stoja.slice(0, BOSS.niszczy));
     s.wytyczSzlaki(o.gracz);
+    s.wersja++;
     s.zdarzenia.push({ typ: 'wojna', co: 'spladrowal', kto: MGLA, na: o.gracz, miejsce: o.id, lup });
   }
   /** Nazwa miejsca do wieści i paneli. */
-  nazwa(miejsce: number): string { const o = this.s.osady.find((q) => q.id === miejsce), l = this.s.kraina.lokacja(miejsce); return o ? o.nazwa : l ? opis(l).nazwa : ''; }
+  nazwa(miejsce: number, gdzie?: Punkt): string {
+    const { s } = this, o = s.osady.find((q) => q.id === miejsce), l = s.kraina.lokacja(miejsce);
+    if (o) return o.nazwa;
+    if (l) return opis(l).nazwa;
+    if (!gdzie) return '';
+    const blisko = [...s.osady.map((q) => ({ n: q.nazwa, d: odl(q, gdzie) }))].sort((a, b) => a.d - b.d)[0];
+    return blisko && blisko.d < 90 ? `pole koło osady ${blisko.n}` : 'otwarte pole';
+  }
 }
+export { zycie };
