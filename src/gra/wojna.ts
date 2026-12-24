@@ -1,4 +1,5 @@
 // Bitwy, które trwają na mapie, i bossy z mgły. Samo starcie liczy `walka.ts`; tutaj jest to, kto w nim stoi i co z niego wynika.
+import { hypot } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
 import { MGLA, opis, type Lokacja, type Oddzial } from './lokacje';
 import { LUD, opisLudu } from './ludy';
@@ -165,7 +166,7 @@ export class Wojna {
   private zMgly(g: number): Punkt | null {
     const { s } = this, { swiat } = s.teren, dom = s.osadyGracza(g).map((o) => s.dojscia(o).koszt);
     const kand = [...swiat.miejsca, ...swiat.osady]
-      .filter((p) => !s.osady.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 50) && !s.kraina.lokacje.some((l) => !l.pusta && Math.hypot(l.x - p.x, l.z - p.z) < 13))
+      .filter((p) => !s.osady.some((o) => hypot(o.x - p.x, o.z - p.z) < 50) && !s.kraina.lokacje.some((l) => !l.pusta && hypot(l.x - p.x, l.z - p.z) < 13))
       .map((p) => ({ p, k: Math.min(...dom.map((d) => d[s.teren.najblizsze(p.x, p.z)])) })).filter((q) => Number.isFinite(q.k));
     return kand.sort((a, b) => Math.abs(a.k - 170) + a.p.poziom * 40 - Math.abs(b.k - 170) - b.p.poziom * 40)[0]?.p ?? null;
   }
@@ -191,7 +192,7 @@ export class Wojna {
   private spladruj(o: Osada): void {
     const { s } = this, g = s.gracze[o.gracz], lup = { material: Math.round(g.material * BOSS.zabiera), zywnosc: Math.round(g.zywnosc * BOSS.zabiera) };
     g.material -= lup.material; g.zywnosc -= lup.zywnosc;
-    const stoja = s.budynkiOsady(o.id).filter((b) => !b.budowa && !b.schody).sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z) || a.id - b.id);
+    const stoja = s.budynkiOsady(o.id).filter((b) => !b.budowa && !b.schody).sort((a, b) => hypot(a.x - o.x, a.z - o.z) - hypot(b.x - o.x, b.z - o.z) || a.id - b.id);
     s.usunBudynki(stoja.slice(0, BOSS.niszczy));
     s.wytyczSzlaki(o.gracz);
     s.zdarzenia.push({ typ: 'wojna', co: 'spladrowal', kto: MGLA, na: o.gracz, miejsce: o.id, lup });

@@ -189,7 +189,7 @@ export const INNY_BIOM = 1.5;
 export const SZLAKOW = [2, 4];
 
 /** Koszt kolejnej osady, gdy gracz ma ich już `ile`. */
-export const kosztOsadnikow = (ile: number) => ({ ludzie: 8 + 3 * (ile - 1) + (ile - 1) ** 2, material: 60 + 50 * (ile - 1) + 20 * (ile - 1) ** 2, zywnosc: 40 + 30 * (ile - 1) + 5 * (ile - 1) ** 2 });
+export const kosztOsadnikow = (ile: number) => ({ ludzie: 8 + 3 * (ile - 1) + (ile - 1) * (ile - 1), material: 60 + 50 * (ile - 1) + 20 * (ile - 1) * (ile - 1), zywnosc: 40 + 30 * (ile - 1) + 5 * (ile - 1) * (ile - 1) });
 /** Tylu mieszkańców musi zostać w osadzie, z której wychodzą osadnicy. */
 export const ZOSTAJE = 6;
 /** Do tej długości drogi osadnicy idą sami; dalej na każde `CO_ILE` potrzebny jest wojownik. */

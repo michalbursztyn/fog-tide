@@ -1,8 +1,9 @@
 // Wojenna połowa bota: kogo szkolić, kiedy stawiać mur, na kogo iść i kiedy się wycofać.
 // Zanim gdzieś pójdzie, liczy wynik tą samą prognozą, którą gracz widzi w panelu.
+import { hypot } from '../mapa/liczby';
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { opisLudu, type Lud } from './ludy';
-import type { Osada, Stan } from './stan';
+import type { Osada, Rozkaz, Stan } from './stan';
 import { dodaj, ile, przewidz, type Prognoza, type Wojsko } from './walka';
 import { JEDNOSTEK, MACHINY, MURY, PODKOP, SOJUSZ_DO, SZKOLENIE, TIK, UMOWA, type Jednostka } from './zasady';
 
@@ -13,15 +14,16 @@ export function zaplanuj(s: Stan, skad: Osada[], cel: Osada, ludy: Lud[] = []): 
   return { cel: cel.id, dojda, oddzialy: marsz.map(({ o, t }) => ({ skad: o.id, kiedy: dojda - t })) };
 }
 /** Wysyła tych, na których przyszła pora. Zwraca `false`, gdy nie ma już na co czekać. */
-export function ruszaj(s: Stan, g: number, n: Napasc): boolean {
+/** `wydaj` oddaje rozkaz tam, gdzie trzeba: w grze przez internet najpierw musi dolecieć do rywala. */
+export function ruszaj(s: Stan, g: number, n: Napasc, wydaj: (r: Rozkaz) => unknown = (r) => s.rozkaz(g, r)): boolean {
   const cel = s.osady.find((o) => o.id === n.cel);
   if (!cel) return false;
   for (const q of n.oddzialy.filter((p) => s.czas >= p.kiedy)) {
     const o = s.osadyGracza(g).find((p) => p.id === q.skad), l = s.ludy.lud(q.skad), t = l ? s.ludy.marsz(l, cel) : o ? s.kraina.droga(o, cel).t : Infinity;
     // Od planowania mogły powstać schody i zrobiło się bliżej: wtedy ten oddział czeka dłużej
     if (Number.isFinite(t) && n.dojda - t > s.czas + TIK) { q.kiedy = n.dojda - t; continue; }
-    if (l) s.rozkaz(g, { typ: 'popros', lokacja: q.skad, co: 'atak', cel: n.cel });
-    if (o && ile(o.wojsko)) s.rozkaz(g, { typ: 'atakuj', osada: o.id, cel: n.cel, wojsko: { ...(q.wojsko ?? o.wojsko) } });
+    if (l) wydaj({ typ: 'popros', lokacja: q.skad, co: 'atak', cel: n.cel });
+    if (o && ile(o.wojsko)) wydaj({ typ: 'atakuj', osada: o.id, cel: n.cel, wojsko: { ...(q.wojsko ?? o.wojsko) } });
     n.oddzialy.splice(n.oddzialy.indexOf(q), 1);
   }
   return n.oddzialy.length > 0;
@@ -87,7 +89,7 @@ export class Dowodca {
   private umacniaj(s: Stan, osady: Osada[], wolno: number): number {
     if (s.czas < 420 || osady.some((o) => o.umacnia)) return 0;
     // Najpierw mocny mur w osadzie rzemieślników, potem osada najbliżej rywala
-    const wrogie = s.osady.filter((o) => o.gracz !== this.gracz), dal = (o: Osada) => Math.min(...wrogie.map((q) => Math.hypot(q.x - o.x, q.z - o.z)));
+    const wrogie = s.osady.filter((o) => o.gracz !== this.gracz), dal = (o: Osada) => Math.min(...wrogie.map((q) => hypot(q.x - o.x, q.z - o.z)));
     const o = osady.filter((q) => MURY[q.mur + 1] && q.poziom >= MURY[q.mur + 1].poziom).sort((a, b) => a.mur - b.mur || Number(b.kierunek === 'rzemioslo') - Number(a.kierunek === 'rzemioslo') || dal(a) - dal(b))[0];
     if (!o) return 0;
     // Pierwsza palisada nie czeka na nadmiar: kto jej nie ma, traci osadę w pierwszym szturmie. Następne stają co kilka minut

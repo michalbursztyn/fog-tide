@@ -1,5 +1,6 @@
 // Stan gry i jej reguły, bez grafiki i bez losowości: te same rozkazy dają zawsze tę samą grę.
 // Człowiek, bot, a później gracz po sieci wydają te same rozkazy i podlegają tym samym zakazom.
+import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import { hash } from '../mapa/szum';
 import { NAZWY, pole, type Punkt } from '../mapa/swiat';
 import { Kraina, oswoi, przeswit, opis, poleceniePoza, rozstaw, type Lokacja, type Oddzial, type RozkazTerenu, type ZdarzenieTerenu } from './lokacje';
@@ -100,9 +101,9 @@ export const PROMIEN_DWORU = [4.4, 5.2, 6];
 export const granica = (poziom: number) => POZIOMY_OSADY[poziom].teren + 4.5;
 /** Tyle miejsca zostaje dookoła głównego budynku: tam leżą skarby i chodzą ludzie. */
 export const DZIEDZINIEC = PROMIEN_DWORU[2] + 1.2;
-const odl = (a: Punkt, b: Punkt) => Math.hypot(a.x - b.x, a.z - b.z);
+const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
 /** Budynki stoją przodem do głównego, a przystań wychodzi pomostem na wodę. */
-export const obrotBudynku = (s: Stan, o: Osada, r: Rodzaj, p: Punkt): number => (r === 'przystan' ? s.katWody(p.x, p.z) : null) ?? Math.atan2(o.z - p.z, o.x - p.x);
+export const obrotBudynku = (s: Stan, o: Osada, r: Rodzaj, p: Punkt): number => (r === 'przystan' ? s.katWody(p.x, p.z) : null) ?? atan2(o.z - p.z, o.x - p.x);
 
 export class Stan {
   czas = 0;
@@ -295,8 +296,8 @@ export class Stan {
   katWody(x: number, z: number): number | null {
     let sx = 0, sz = 0, n = 0;
     // Kałuża nie wystarczy: woda ma być przy końcu pomostu i jeszcze kawałek dalej
-    for (let k = 0; k < 16; k++) { const a = k * 0.3927, c = Math.cos(a), q = Math.sin(a), gleboko = (d: number) => this.teren.woda(x + c * d, z + q * d) > GLEBOKO; if (gleboko(DO_WODY) && gleboko(DO_WODY + 3)) { sx += c; sz += q; n++; } }
-    return n > 2 ? Math.atan2(sz, sx) : null;
+    for (let k = 0; k < 16; k++) { const a = k * 0.3927, c = cos(a), q = sin(a), gleboko = (d: number) => this.teren.woda(x + c * d, z + q * d) > GLEBOKO; if (gleboko(DO_WODY) && gleboko(DO_WODY + 3)) { sx += c; sz += q; n++; } }
+    return n > 2 ? atan2(sz, sx) : null;
   }
   /** Ile przystani, które nie dzielą się rybami, zmieści się nad wodą wokół tej osady. */
   miejscNadWoda(o: Osada): number {
@@ -304,7 +305,7 @@ export class Stan {
     if (bylo !== undefined) return bylo;
     const R = POZIOMY_OSADY[2].teren, wolne: Punkt[] = [], { r, zasieg } = BUDYNKI.przystan;
     for (let i = 0; i < 260; i++) {
-      const a = i * 2.39996, d = DZIEDZINIEC + r + (R - DZIEDZINIEC - r) * Math.sqrt((i + 0.5) / 260), p = { x: o.x + Math.cos(a) * d, z: o.z + Math.sin(a) * d };
+      const a = i * 2.39996, d = DZIEDZINIEC + r + (R - DZIEDZINIEC - r) * Math.sqrt((i + 0.5) / 260), p = { x: o.x + cos(a) * d, z: o.z + sin(a) * d };
       if (wolne.every((q) => odl(p, q) > zasieg!) && this.katWody(p.x, p.z) !== null && !this.teren.przeszkoda(p.x, p.z, r, SPADEK) && this.dojda(o, p.x, p.z)) wolne.push(p);
     }
     this.nadWoda.set(o.id, wolne.length);

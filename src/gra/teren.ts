@@ -1,4 +1,5 @@
 // Pytania, które gra zadaje mapie: czy tu równo, ile drzew, gdzie skała, którędy dojść.
+import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import { G, Kolejka, N, lin, pole, type Punkt, type Swiat } from '../mapa/swiat';
 import type { Rozsyp } from '../mapa/rozsyp';
 import { noise } from '../mapa/szum';
@@ -45,7 +46,7 @@ export class Teren {
     let min = 1e9, max = -1e9;
     for (let b = -r; b <= r; b += r / 3) {
       for (let a = -r; a <= r; a += r / 3) {
-        if (Math.hypot(a, b) > r * 1.05) continue;
+        if (hypot(a, b) > r * 1.05) continue;
         const y = this.swiat.wys(x + a, z + b);
         min = Math.min(min, y); max = Math.max(max, y);
       }
@@ -65,7 +66,7 @@ export class Teren {
     const od = (v: number) => Math.max(0, ((v - r) / KOSZYK) | 0), po = (v: number) => Math.min(KOSZY - 1, ((v + r) / KOSZYK) | 0);
     for (let b = od(z); b <= po(z); b++) {
       for (let a = od(x); a <= po(x); a++) {
-        for (const i of this.kosze[b * KOSZY + a]) if (Math.hypot(this.drzewa[i].x - x, this.drzewa[i].z - z) <= r) out.push(i);
+        for (const i of this.kosze[b * KOSZY + a]) if (hypot(this.drzewa[i].x - x, this.drzewa[i].z - z) <= r) out.push(i);
       }
     }
     return out;
@@ -75,11 +76,11 @@ export class Teren {
   przeszkoda(x: number, z: number, r: number, spadek: number, brodzi = 0): string | null {
     if (x < r + 2 || z < r + 2 || x > N - r - 2 || z > N - r - 2) return 'Za blisko krańca mapy';
     for (let b = -r; b <= r; b += r / 3) {
-      for (let a = -r; a <= r; a += r / 3) if (Math.hypot(a, b) <= r * 1.05 && this.woda(x + a, z + b) > (brodzi || -0.05)) return 'Za mokro';
+      for (let a = -r; a <= r; a += r / 3) if (hypot(a, b) <= r * 1.05 && this.woda(x + a, z + b) > (brodzi || -0.05)) return 'Za mokro';
     }
     const [min, max] = this.zakres(x, z, r);
     if (max - min > spadek) return 'Za stromo';
-    const znak = this.swiat.znaki.find((p) => Math.hypot(p.x - x, p.z - z) < Math.min(p.r, 9) + r);
+    const znak = this.swiat.znaki.find((p) => hypot(p.x - x, p.z - z) < Math.min(p.r, 9) + r);
     return znak ? 'Tego miejsca lepiej nie ruszać' : null;
   }
 
@@ -114,7 +115,7 @@ export class Teren {
     if (!k) return 'Schody stawia się na skalnej ścianie';
     // Prostopadle do krawędzi, w stronę wyższego tarasu
     let nx = lin(sdf[k], x + 1.5, z) - lin(sdf[k], x - 1.5, z), nz = lin(sdf[k], x, z + 1.5) - lin(sdf[k], x, z - 1.5);
-    const l = Math.hypot(nx, nz) || 1, od = lin(sdf[k], x, z);
+    const l = hypot(nx, nz) || 1, od = lin(sdf[k], x, z);
     nx /= l; nz /= l;
     const na = (t: number): Punkt => ({ x: x + nx * (t - od), z: z + nz * (t - od) }), y = (t: number) => { const p = na(t); return wys(p.x, p.z); };
     let tg = -2.5;
@@ -129,14 +130,14 @@ export class Teren {
     if (Math.min(dol.x, dol.z, gora.x, gora.z) < 4 || Math.max(dol.x, dol.z, gora.x, gora.z) > N - 4) return 'Za blisko krańca mapy';
     if (this.woda(dol.x, dol.z) > 0.2) return 'Za mokro';
     if (this.najblizsze(dol.x, dol.z, 1) < 0 || this.najblizsze(gora.x, gora.z, 1) < 0) return 'Za stromo';
-    return { dol, gora, yDol, yGora, dlugosc: tg - td, kat: Math.atan2(nz, nx) };
+    return { dol, gora, yDol, yGora, dlugosc: tg - td, kat: atan2(nz, nx) };
   }
   /** Ustawia przejścia na nowo: teren mapy i wszystkie gotowe schody. */
   otworz(schody: Schody[]): void {
     this.chodliwe.set(this.swiat.chodliwe);
     this.naSchodach.clear();
     for (const s of schody) {
-      const nx = Math.cos(s.kat), nz = Math.sin(s.kat);
+      const nx = cos(s.kat), nz = sin(s.kat);
       for (let t = -0.8; t <= s.dlugosc + 0.8; t += 0.3) {
         for (const b of [-0.6, 0, 0.6]) {
           const i = pole(s.dol.x + nx * t - nz * b, s.dol.z + nz * t + nx * b);
@@ -163,7 +164,7 @@ export class Teren {
           if (!this.chodliwe[j]) continue;
           const skok = Math.abs(this.wys(j) - this.wys(i));
           if (skok > 1.7) continue; // na schody wchodzi się końcami, nie z boku
-          const g = c + Math.hypot(a, b) * (this.trud[j] + skok * 1.2);
+          const g = c + hypot(a, b) * (this.trud[j] + skok * 1.2);
           if (g < koszt[j]) { koszt[j] = g; skad[j] = i; kol.push(g, j); }
         }
       }
@@ -189,24 +190,24 @@ export class Teren {
 
 /** Wysokość stopnia schodów w danym punkcie. */
 function stopien(s: Schody, x: number, z: number): number {
-  const t = ((x - s.dol.x) * Math.cos(s.kat) + (z - s.dol.z) * Math.sin(s.kat)) / s.dlugosc;
+  const t = ((x - s.dol.x) * cos(s.kat) + (z - s.dol.z) * sin(s.kat)) / s.dlugosc;
   return s.yDol + (s.yGora - s.yDol) * Math.min(1, Math.max(0, t));
 }
 /** Odległość punktu od odcinka schodów. */
 export function odSchodow(s: Schody, x: number, z: number): number {
-  const t = Math.min(s.dlugosc, Math.max(0, (x - s.dol.x) * Math.cos(s.kat) + (z - s.dol.z) * Math.sin(s.kat)));
-  return Math.hypot(x - s.dol.x - Math.cos(s.kat) * t, z - s.dol.z - Math.sin(s.kat) * t);
+  const t = Math.min(s.dlugosc, Math.max(0, (x - s.dol.x) * cos(s.kat) + (z - s.dol.z) * sin(s.kat)));
+  return hypot(x - s.dol.x - cos(s.kat) * t, z - s.dol.z - sin(s.kat) * t);
 }
 
-export const dlugosc = (d: Punkt[]) => d.reduce((s, p, i) => (i ? s + Math.hypot(p.x - d[i - 1].x, p.z - d[i - 1].z) : 0), 0);
+export const dlugosc = (d: Punkt[]) => d.reduce((s, p, i) => (i ? s + hypot(p.x - d[i - 1].x, p.z - d[i - 1].z) : 0), 0);
 /** Punkt na drodze po przejściu danej odległości i kierunek marszu. */
 export function naDrodze(d: Punkt[], ile: number): { x: number; z: number; kat: number } {
   let zostalo = Math.max(0, ile);
   for (let i = 1; i < d.length; i++) {
-    const a = d[i - 1], b = d[i], l = Math.hypot(b.x - a.x, b.z - a.z);
+    const a = d[i - 1], b = d[i], l = hypot(b.x - a.x, b.z - a.z);
     if (zostalo <= l || i === d.length - 1) {
       const t = l ? Math.min(1, zostalo / l) : 0;
-      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, kat: Math.atan2(b.z - a.z, b.x - a.x) };
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, kat: atan2(b.z - a.z, b.x - a.x) };
     }
     zostalo -= l;
   }

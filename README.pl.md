@@ -8,7 +8,7 @@
 
 ![Oblężenie: niebieska armia przebiła palisadę](docs/screenshots/siege.jpg)
 
-> **Gra w trakcie tworzenia.** Ta gałąź to nowa wersja [Przypływu Mgły](https://github.com/michalbursztyn/fog-tide/tree/main), napisana od zera w 3D. Wersja 2D z multiplayerem przez internet zostaje na `main`. Gra działa w przeglądarce na komputerze, z myszą.
+> **Gra w trakcie tworzenia.** Ta gałąź to nowa wersja [Przypływu Mgły](https://github.com/michalbursztyn/fog-tide/tree/main), napisana od zera w 3D. Wersja 2D zostaje na `main`. Gra działa w przeglądarce na komputerze, z myszą.
 
 ## O grze
 
@@ -21,11 +21,16 @@
 - **Dwa ludy: można je zjednać albo pokonać.** Gwarkowie to górnicy z kamiennej osady, a Mglarze mieszkają na palach w bagiennej mgle. Dary i przysługi budują zaufanie, z zaufania jest handel, a potem sojusz: bronią Twoich osad, idą z Tobą na wojnę, uczą jednostki, której nikt inny nie wyszkoli, podkopują mury albo zasłaniają mgłą wieże wroga. Po pokonaniu ich wybierasz: stały hołd albo jeden duży łup, po którym zostają same ruiny.
 - **Z mgły wychodzą bossy.** Budzi je ten, kto pierwszy zajmie wielkie miejsce. Boss zbiera siły i rusza na osadę, a po pokonaniu zostawia trofeum na całą partię.
 - **Koniec bez dobijania.** Wojsko, które zburzyło osadę, może od razu ruszyć pod następną, a kto nie ma już szans, prosi o pokój. Na koniec kronika pokazuje siłę obu stron przez całą partię.
+- **Sam albo ze znajomym.** Trzech rywali komputerowych o różnej sile albo partia przez internet: jedna osoba wysyła kod zaproszenia, druga odsyła swój, a przeglądarki łączą się bezpośrednio.
+- **Nic nie ginie.** Partia zapisuje się sama, także po zerwaniu połączenia, i oboje mogą do niej wrócić. Skończoną można obejrzeć jeszcze raz, z dowolnej strony.
+- **Samouczek w prawdziwej partii.** Dziesięć krótkich kroków ze strzałką, w co kliknąć, a potem gra po prostu toczy się dalej.
 - **Bez ukrytych szans.** Przed każdą walką gra pokazuje wynik, policzony tym samym kodem, który potem rozegra bitwę.
 
 | | |
 | --- | --- |
 | ![Boss zbiera siły we mgle](docs/screenshots/boss.jpg) | ![Osada za murem](docs/screenshots/town.jpg) |
+
+![Powtórka skończonej partii: osada za palisadą i pasek powtórki](docs/screenshots/replay.jpg)
 
 | Osada Mglarzy nocą | Osada Gwarków |
 | --- | --- |
@@ -37,7 +42,9 @@
 - **Jedno wejście.** Gracz, rywal i skrypty balansu wysyłają te same rozkazy. `czemuNie(rozkaz)` zwraca powód odmowy, a gra pokazuje dokładnie to zdanie.
 - **Wszystkie liczby w jednym pliku,** `src/gra/zasady.ts`, więc opis na ekranie nie rozjedzie się z obliczeniami.
 - **Balans jest mierzony.** `scripts/` rozgrywa całe partie botów bez grafiki, z obu stron każdej mapy.
-- **Wszystko powstaje w kodzie,** bez plików graficznych, a gotowa gra to jeden plik HTML, który działa też bez internetu.
+- **Partia to numer mapy i lista rozkazów.** Zasady nie losują, więc ta sama lista daje tę samą partię co do bitu. Na tym stoją zapis, powtórka i gra przez internet: cała partia waży około 15 kB i odtwarza się w niecałą sekundę.
+- **Gra przez internet bez serwera gry.** Obie przeglądarki liczą tę samą partię i przez WebRTC wymieniają tylko rozkazy, cztery małe paczki na sekundę. Co dziesięć sekund porównują skrót całego stanu i umieją odbudować go z rozkazów. Sinusy i odległości liczy `src/mapa/liczby.ts`, bo wbudowane funkcje mogą się między przeglądarkami różnić na ostatnim miejscu.
+- **Wszystko powstaje w kodzie,** bez plików graficznych i dźwiękowych, a gotowa gra to jeden plik HTML, który z rywalem komputerowym działa też bez internetu.
 
 ## Uruchomienie
 
@@ -49,7 +56,12 @@ npm run dev        # http://localhost:5199
 npm run build      # jeden plik: dist/index.html
 npm run balance -- 13,22 75 rozwoj:zwr/rozwoj:szr   # mapy, minuty, plany
 npm run balance:all  # 64 partie naraz i jedno podsumowanie
+npm run sync         # dwa udawane komputery z opóźnieniem i zrywanym łączem muszą skończyć tą samą partią
 ```
+
+## Gra ze znajomym
+
+Oboje potrzebujecie tej samej wersji pliku. Jedna osoba wybiera „Zaproś” i wysyła kod dowolnym komunikatorem, druga wybiera „Mam zaproszenie”, wkleja go i odsyła swój kod. W kodach jest adres komputera w sieci, więc wysyłajcie je tylko komuś, kogo znacie. O ten adres gra pyta publiczne serwery STUN, a sama partia leci prosto między dwoma komputerami. Niektóre sieci firmowe i komórkowe blokują takie połączenia i wtedy partia się nie zacznie.
 
 ## O autorze
 

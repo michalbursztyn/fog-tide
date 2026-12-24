@@ -1,5 +1,6 @@
 // Ludy, które mieszkają na mapie i nie należą do żadnego gracza: czego chcą, komu ufają i co potrafią dla sojusznika.
 // Rządzą się po swojemu, więc po pokonaniu nikt nie przejmuje ich osady: płacą hołd albo znikają z mapy.
+import { cos, hypot, potega, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
 import { opis, type Lokacja, type Oddzial } from './lokacje';
 import type { Stan } from './stan';
@@ -54,7 +55,7 @@ export interface Lud {
   pamieta: { gracz: number; ile: number; za: string }[];
 }
 
-const odl = (a: Punkt, b: Punkt) => Math.hypot(a.x - b.x, a.z - b.z);
+const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
 export const opisLudu = (l: Lud): OpisLudu => LUDY[l.typ];
 /** Wielkość osady ludu: 0, 1 albo 2. */
 export const rozmiar = (l: Lud): number => STAN_LUDU.progi.filter((p) => l.dobrobyt >= p).length;
@@ -80,7 +81,7 @@ export class Ludy {
   /** Ile na minutę przysyłają temu graczowi. */
   handel(g: number, l: Lud): number { return !this.umowa(g, l) || !this.s.osadyGracza(g).length ? 0 : l.sojusznik === g ? HANDEL.sojusz : HANDEL.umowa; }
   /** Co trzeba dać w darze; każdy następny dar od tego samego gracza jest większy. */
-  dar(g: number, l: Lud): Lup { return { [opisLudu(l).chce]: Math.round((DAR.ile * DAR.drozej ** l.dary[g]) / 5) * 5 }; }
+  dar(g: number, l: Lud): Lup { return { [opisLudu(l).chce]: Math.round((DAR.ile * potega(DAR.drozej, l.dary[g])) / 5) * 5 }; }
   /** Ile zapasów wiezie poselstwo w tej sprawie. */
   towar(g: number, l: Lud, sprawa: Sprawa): Lup {
     if (sprawa === 'dar') return this.dar(g, l);
@@ -99,7 +100,7 @@ export class Ludy {
   podOsade(): (Punkt & { biom: number })[] {
     return this.lista.filter((l) => l.miejsce.pusta).flatMap(({ miejsce: m }) => {
       for (let k = 0; k < 400; k++) {
-        const d = Math.sqrt(k / 400) * (RUINY.r - 0.5), a = k * 2.39996, p = { x: m.x + Math.cos(a) * d, z: m.z + Math.sin(a) * d, biom: m.biom };
+        const d = Math.sqrt(k / 400) * (RUINY.r - 0.5), a = k * 2.39996, p = { x: m.x + cos(a) * d, z: m.z + sin(a) * d, biom: m.biom };
         if (!this.s.teren.przeszkoda(p.x, p.z, OSADA_PLAC.r, OSADA_PLAC.spadek)) return [p];
       }
       return [];

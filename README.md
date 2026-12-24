@@ -14,7 +14,7 @@
 
 ![A siege: the blue army has broken through the palisade](docs/screenshots/siege.jpg)
 
-> **Work in progress.** This branch is a new version of [Fog Tide](https://github.com/michalbursztyn/fog-tide/tree/main), rebuilt from scratch in 3D. The 2D game with online multiplayer stays on `main`. The game is in Polish and is made for a desktop browser with a mouse.
+> **Work in progress.** This branch is a new version of [Fog Tide](https://github.com/michalbursztyn/fog-tide/tree/main), rebuilt from scratch in 3D. The 2D game stays on `main`. The game is in Polish and is made for a desktop browser with a mouse.
 
 ## The game
 
@@ -27,11 +27,16 @@
 - **Two peoples to win over or to conquer.** The Gwarkowie are miners in a stone village; the Mglarze live on stilts in the swamp fog. Gifts and favours earn their trust, trust brings trade and then an alliance: they defend your towns, join your attacks, teach you a unit nobody else can train, dig under walls or blind enemy towers with fog. Beat them instead and you choose between a steady tribute and one big plunder that leaves only ruins.
 - **The fog brings bosses.** Whoever claims a great place first wakes one. It gathers strength and then marches on a town. Beating it leaves a trophy that lasts for the whole match.
 - **No mopping up.** An army that has razed a town can march straight on to the next one, and a side with no chance left asks for peace. At the end a chronicle shows the strength of both sides through the whole match.
+- **Alone or against a friend.** Three computer rivals of different strength, or a match over the internet: one player sends an invitation code, the other sends a code back, and the two browsers connect directly.
+- **Nothing gets lost.** A match saves itself, also when the connection drops, and both players can pick it up later. A finished match can be watched again from any angle.
+- **A tutorial inside a real match.** Ten short steps with an arrow showing where to click, and then the match simply goes on.
 - **No hidden odds.** Before every fight the game shows the result, worked out with the same code that will run the battle.
 
 | | |
 | --- | --- |
 | ![A boss gathering strength in the fog at night](docs/screenshots/boss.jpg) | ![A walled town on a terrace](docs/screenshots/town.jpg) |
+
+![Watching a finished match: a walled town and the replay bar](docs/screenshots/replay.jpg)
 
 | A village of the Mglarze at night | The village of the Gwarkowie |
 | --- | --- |
@@ -43,8 +48,10 @@
 - **One way in.** The player, the computer rival and the balance scripts all send the same typed orders. `czemuNie(order)` returns the reason an order is refused, and the interface shows exactly that sentence.
 - **Every number in one file.** Panels, hints and bots read `src/gra/zasady.ts`, so a description on the screen cannot drift away from what the game calculates.
 - **Balance is measured.** `scripts/` plays whole matches between bots without graphics, on both sides of each map, and reports who wins, how long it takes and what happened on the way.
-- **Everything is made in code.** The world comes from a seed; terrain, buildings, soldiers and beasts are built from simple shapes. The scene is drawn at a low resolution, which gives real 3D light and shadow a pixel-art look.
-- **It ships as one HTML file** that also works offline.
+- **A match is a map number and a list of orders.** Because the rules never roll dice, replaying the list gives the same match down to the last bit. Saves, replays and online play all rest on that: a whole match takes about 15 kB and replays in under a second.
+- **Online play without a game server.** Both browsers run the same match in lockstep over WebRTC and exchange only orders, four small packets a second. They compare a checksum of the whole state every ten seconds and can rebuild it from the orders. Trigonometry and roots of sums are written in `src/mapa/liczby.ts`, because the built-in functions may differ in the last digit between browsers.
+- **Everything is made in code.** The world comes from a seed; terrain, buildings, soldiers and beasts are built from simple shapes, and every sound is synthesised. The scene is drawn at a low resolution, which gives real 3D light and shadow a pixel-art look.
+- **It ships as one HTML file** that also works offline against the computer.
 
 | Folder | What is inside |
 | --- | --- |
@@ -52,8 +59,10 @@
 | `src/gra/stan.ts`, `lokacje.ts`, `wojna.ts`, `walka.ts` | the rules: settlements, places outside them, sieges and bosses, a single fight |
 | `src/gra/ludy.ts` | the peoples: trust, requests, alliances, tribute and plunder |
 | `src/gra/bot.ts`, `dowodca.ts`, `dyplomata.ts` | the computer rival: economy, war and diplomacy |
+| `src/gra/partia.ts`, `wspolna.ts`, `lacze.ts` | a match as a list of orders, the shared clock and the direct connection |
+| `src/gra/dzwiek.ts`, `syntezator.ts` | sound and music |
 | `src/gra/widok*.ts`, `modele*.ts`, `mury.ts` | what you see: models, crowds, walls, battles |
-| `src/gra/main.ts`, `panel*.ts` | input, panels, alerts and hints |
+| `src/gra/main.ts`, `panel*.ts`, `menu.ts`, `samouczek.ts` | input, panels, alerts, hints, menu and tutorial |
 | `scripts/` | matches without graphics: balance, map fairness, value of each treasure |
 
 ## Run it
@@ -66,13 +75,18 @@ npm run dev        # http://localhost:5199
 npm run build      # one file: dist/index.html
 npm run balance -- 13,22 75 rozwoj:zwr/rozwoj:szr   # maps, minutes, plans
 npm run balance:all  # 64 matches in parallel and one summary
+npm run sync         # two simulated computers with lag and dropped connections must end in the same match
 ```
 
 Plans are written as a style and the directions of the next settlements: `z` Food, `r` Crafts, `w` War, `s` Trade.
 
+## Playing with a friend
+
+Both players need the same version of the file. One chooses "Zaproś" (Invite) and sends the code by any messenger; the other chooses "Mam zaproszenie" (I have an invitation), pastes it and sends back the reply code. The codes contain the network address of the computer, so send them only to people you know. The game asks public STUN servers what that address is; the match itself goes straight between the two computers. Some company and mobile networks block direct connections, and then the match will not start.
+
 ## What's next
 
-Tuning whole matches, then playing against other people.
+Matches between people, an English version and a link that opens the game right away.
 
 ## About
 

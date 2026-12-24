@@ -18,7 +18,7 @@ for (const u of ukl) {
     }, () => {
       if (opis !== 'przebieg' || s.czas % 60) return;
       const g = s.gracze[0];
-      console.log(`   ${cz()} żywność ${g.zywnosc.toFixed(0)} (${g.bilans.zywnosc.toFixed(0)}), materiały ${g.material.toFixed(0)} (${g.bilans.material.toFixed(0)}), ${s.osadyGracza(0).map((o) => `${o.nazwa}: poz ${o.poziom + 1}, ludzie ${s.mieszkancy(o)}/${s.miejsc(o)}, wolni ${o.wolni}, poza ${s.kraina.poza(o.id).ludzie}, woj ${o.wojownicy}, bud ${s.budynkiOsady(o.id).map((b) => b.rodzaj[0] + (b.budowa ? '.' : '')).join('')}`).join(' | ')}`);
+      console.log(`   ${cz()} żywność ${g.zywnosc.toFixed(0)} (${g.bilans.zywnosc.toFixed(0)}), materiały ${g.material.toFixed(0)} (${g.bilans.material.toFixed(0)}), ${s.osadyGracza(0).map((o) => `${o.nazwa}: poz ${o.poziom + 1}, ludzie ${s.mieszkancy(o)}/${s.miejsc(o)}, wolni ${o.wolni}, poza ${s.kraina.poza(o.id).ludzie}, woj ${s.wojskaOsady(o)}, bud ${s.budynkiOsady(o.id).map((b) => b.rodzaj[0] + (b.budowa ? '.' : '')).join('')}`).join(' | ')}`);
     });
     console.log(`u${u} ${p} ${minuty} min: ` + wyniki.map((r, g) => `[${r.punkty}] osad ${s.osadyGracza(g).length}, ludzi ${r.ludzi}, żyw ${r.zywnosc.toFixed(0)}, mat ${r.material.toFixed(0)}, zapas ${s.gracze[g].zywnosc.toFixed(0)}/${s.gracze[g].material.toFixed(0)}, skarby ${SKARBOW.filter((q) => s.kraina.ma(g, q)).join(' ') || 'brak'}`).join('  ||  ') + `  głód ${glodne}, ${(performance.now() - t0).toFixed(0)} ms`);
     if (opis) kiedy.forEach((k, g) => console.log(`   ${g}: ${k.join(', ')}`));

@@ -13,10 +13,11 @@ export const plan = (t: string): Plan => { const [styl, reszta] = t.split(':'), 
 
 const gotowe = new Map<number, { w: ReturnType<typeof stworz>; sztuki: ReturnType<typeof rozsyp>['sztuki'] }>();
 /** Mapa liczy się raz, mecze na niej są osobne. */
-export function nowyStan(uklad: number): Stan {
+export function nowyTeren(uklad: number): Teren {
   const m = gotowe.get(uklad) ?? gotowe.set(uklad, (() => { const w = stworz(uklad); return { w, sztuki: rozsyp(w, true).sztuki }; })()).get(uklad)!;
-  return new Stan(new Teren(m.w, m.sztuki), ['Zachód', 'Wschód']);
+  return new Teren(m.w, m.sztuki);
 }
+export const nowyStan = (uklad: number): Stan => new Stan(nowyTeren(uklad), ['Zachód', 'Wschód']);
 export interface Wynik { ludzi: number; zywnosc: number; material: number; punkty: number }
 
 /** Rozgrywa mecz i zwraca wynik obu stron: ludzie, produkcja i wartość tego, co zbudowano, w jednej liczbie do porównań. */

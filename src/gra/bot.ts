@@ -1,4 +1,5 @@
 // Bot gra tymi samymi rozkazami co człowiek i nie widzi niczego więcej. Prowadzi rywala, a w testach pilnuje balansu.
+import { cos, hypot, sin } from '../mapa/liczby';
 import { BIOMOW, TOPIEL, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
 import { Dowodca } from './dowodca';
@@ -93,7 +94,7 @@ export class Bot {
       const tu = ODNOGI[q].biomy.includes(o.biom) ? 1 : 0, nowa = (mam.has(q) ? 0 : 0.6) + hash(Math.round(o.x), Math.round(o.z), ODNOG.indexOf(q)) * 0.9;
       if (q === 'rybacy') return Math.min(4, s.miejscNadWoda(o)) * 0.45 + tu * 0.5 + (ZIEMIA[o.biom].pole < 1 ? 0.8 : 0) + (g.bilans.zywnosc < 12 ? 0.6 : 0) + nowa;
       // Drugi mur najbardziej przydaje się wysoko i blisko rywala
-      if (q === 'twierdza') return s.teren.poziom(o.x, o.z) * 0.35 + tu + (s.osady.some((r) => r.gracz !== o.gracz && Math.hypot(r.x - o.x, r.z - o.z) < 150) ? 1.2 : 0.5) + nowa;
+      if (q === 'twierdza') return s.teren.poziom(o.x, o.z) * 0.35 + tu + (s.osady.some((r) => r.gracz !== o.gracz && hypot(r.x - o.x, r.z - o.z) < 150) ? 1.2 : 0.5) + nowa;
       if (q === 'latarnicy') return Math.min(4, s.osadyGracza(this.gracz).length + s.kraina.lokacje.filter((l) => l.zaloga?.gracz === this.gracz).length) * 0.35 + nowa;
       if (q === 'kupcy') return s.krain(this.gracz) * 0.35 + nowa;
       return 0.7 + tu + nowa;
@@ -188,7 +189,7 @@ export class Bot {
     const nr = Math.floor(s.czas / 20);
     if (this.szukal.get(o.id) === nr || wolno < s.kosztBudynku(o, 'schody')) return false;
     this.szukal.set(o.id, nr);
-    const R = POZIOMY_OSADY[o.poziom].teren, proby = Array.from({ length: 60 }, (_, i) => { const a = i * 2.39996, d = 8 + (R - 8) * Math.sqrt((i + 0.5) / 60); return { x: o.x + Math.cos(a) * d, z: o.z + Math.sin(a) * d }; });
+    const R = POZIOMY_OSADY[o.poziom].teren, proby = Array.from({ length: 60 }, (_, i) => { const a = i * 2.39996, d = 8 + (R - 8) * Math.sqrt((i + 0.5) / 60); return { x: o.x + cos(a) * d, z: o.z + sin(a) * d }; });
     const wolne = proby.filter((p) => !s.czemuNieTu(o, 'pole', p.x, p.z)).length;
     if (wolne >= 7 || s.budynkiOsady(o.id).filter((b) => b.schody).length > o.poziom + 1) return false;
     const odciete = proby.filter((p) => s.czemuNieTu(o, 'pole', p.x, p.z)?.startsWith('Nie ma tu'));
@@ -199,7 +200,7 @@ export class Bot {
       if (typeof t === 'string') continue;
       const nowy = s.dojda(o, t.dol.x, t.dol.z) ? t.gora : t.dol;
       if (s.dojda(o, nowy.x, nowy.z)) continue;
-      const ile = odciete.filter((q) => Math.hypot(q.x - nowy.x, q.z - nowy.z) < 20 && s.teren.poziom(q.x, q.z) === s.teren.poziom(nowy.x, nowy.z)).length;
+      const ile = odciete.filter((q) => hypot(q.x - nowy.x, q.z - nowy.z) < 20 && s.teren.poziom(q.x, q.z) === s.teren.poziom(nowy.x, nowy.z)).length;
       if (ile > naj) { naj = ile; best = p; }
     }
     return !!best && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj: 'schody', x: best.x, z: best.z, obrot: 0 });
@@ -219,11 +220,11 @@ export class Bot {
     const R = POZIOMY_OSADY[o.poziom].teren, op = BUDYNKI[rodzaj], od = DZIEDZINIEC + op.r;
     let best: Punkt | null = null, naj = rodzaj === 'przystan' ? 0.7 : rodzaj === 'drwal' || rodzaj === 'kamieniolom' ? 0.3 : -99;
     for (let i = 0; i < 90; i++) {
-      const a = i * 2.39996 + o.id, d = od + 0.5 + (R - od - 0.6) * Math.sqrt((i + hash(i, o.id, 5)) / 90), x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
+      const a = i * 2.39996 + o.id, d = od + 0.5 + (R - od - 0.6) * Math.sqrt((i + hash(i, o.id, 5)) / 90), x = o.x + cos(a) * d, z = o.z + sin(a) * d;
       if (s.czemuNieTu(o, rodzaj, x, z)) continue;
       const blisko = d / R;
       const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'wieza' ? (s.wyzej(o, x, z) > 0 ? 1 : 0) - Math.abs(blisko - 0.75) : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z).ile - Math.abs(blisko - 0.65) * 0.3
-        : op.kierunek ? s.budynkiOsady(o.id).filter((b) => (rodzaj === 'mlyn' ? b.rodzaj === 'pole' : b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom') && Math.hypot(b.x - x, b.z - z) < (op.zasieg ?? 0)).length + (rodzaj === 'mlyn' && s.wyzej(o, x, z) > 0 ? 1.5 : 0) - blisko * 0.3
+        : op.kierunek ? s.budynkiOsady(o.id).filter((b) => (rodzaj === 'mlyn' ? b.rodzaj === 'pole' : b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom') && hypot(b.x - x, b.z - z) < (op.zasieg ?? 0)).length + (rodzaj === 'mlyn' && s.wyzej(o, x, z) > 0 ? 1.5 : 0) - blisko * 0.3
           : s.ocena(o, rodzaj, x, z).ile - blisko * 0.05;
       if (w > naj) { naj = w; best = { x, z }; }
     }

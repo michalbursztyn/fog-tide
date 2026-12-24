@@ -4,12 +4,14 @@ import './style.css';
 import { U } from '../mapa/material';
 import { PORY, Scena } from '../mapa/scena';
 import { N, NAZWY, UKLADY_GRY, stworz, type Punkt, type Swiat } from '../mapa/swiat';
-import { hash } from '../mapa/szum';
-import { Bot, RYWALE, type Plan } from './bot';
+import { Bot } from './bot';
 import { ruszaj, zaplanuj, type Napasc } from './dowodca';
+import { Dzwiek, type Otoczenie } from './dzwiek';
 import { MGLA, opis, oswoi, type Oddzial, type Lokacja, type ZdarzenieTerenu } from './lokacje';
 import { Kronika } from './kronika';
+import { Lacze, znajdzKod } from './lacze';
 import { opisLudu, type Pomoc, type Sprawa, type ZdarzenieLudu } from './ludy';
+import { Menu } from './menu';
 import { modelDworu } from './modele';
 import './modeleOdnog';
 import { BARWA_LUDU } from './modeleLudow';
@@ -17,24 +19,39 @@ import { akcja, liczba, mala, minuty, odmiana, opisLupu, osob, pasekPracy, proc,
 import { cele, idacy, panelLokacji, skad } from './panelLokacji';
 import { oCoProsza, panelLudu, pomocLudow, posel, skadPosel } from './panelLudu';
 import { NIC, atak, obrona, pomoc, skadAtak, szkolenie, umocnienia, wybrane as wybraneWojsko, zabrani, zagrozenie, type Wybor } from './panelWojny';
-import { PROMIEN_DWORU, Stan, obrotBudynku, type Budynek, type Osada, type Zdarzenie } from './stan';
+import { czytaj, pisz, zapisana } from './pamiec';
+import { Partia, Powtorka, WERSJA, odcisk, type Zapis } from './partia';
+import { Samouczek, bezRak, type Widziane } from './samouczek';
+import { PROMIEN_DWORU, Stan, obrotBudynku, type Budynek, type Osada, type Rozkaz, type Zdarzenie } from './stan';
+import type { Probka } from './syntezator';
 import { Teren, dlugosc, naDrodze } from './teren';
 import { dodaj, ile, przewidz, rodzaje, type Wojsko } from './walka';
 import { BARWY, Widok } from './widok';
 import type { ZdarzenieWojny } from './wojna';
+import { Wspolna, ZLA_WERSJA, powitanie, type Wiesc } from './wspolna';
 import {
   BUDYNKI, DRZEW_NA_DRWALA, JEDNOSTKI, KIERUNKI, KIERUNKOW, KOMPANIA, KURS, MOCE, ODNOG, ODNOGI, WYKOP, odnogi, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, RODZAJE,
   SKARBOW, SKARBY, SZLAKOW, TIK, TROFEA, WIELKIE, WIEZA_BIJE, WIEZA_WYZEJ, WIEZ, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZOSTAJE, type Jednostka, type Kierunek, type Odnoga, type Rodzaj,
 } from './zasady';
 
-const JA = 0;
+/** Którym graczem jest ten, kto siedzi przed ekranem. Sam gra zawsze jako 0, ze znajomym także jako 1. */
+let JA = 0;
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const znak = (v: number) => { const r = Math.round(v); return `<small class="${r < 0 ? 'minus' : 'plus'}">${r < 0 ? '−' : '+'}${Math.abs(r)} na min</small>`; };
 
 const canvas = $<HTMLCanvasElement>('#c');
 const scena = new Scena(canvas);
-let swiat: Swiat, stan: Stan, widok: Widok, rywal: Bot;
-let uklad = Number(new URLSearchParams(location.search).get('mapa')) || UKLADY_GRY[0];
+let swiat!: Swiat, stan!: Stan, widok!: Widok, partia!: Partia;
+/** Gra ze znajomym: wspólny zegar i połączenie. */
+let wspolna: Wspolna | null = null, lacze: Lacze | null = null, odbudowy = 0, doOdbudowy = false;
+let powtorka: Powtorka | null = null, samouczek: Samouczek | null = null;
+/** Zanim ktoś zacznie grać, kamera krąży nad mapą, a za menu nic się nie dzieje. */
+let wstep = true;
+/** Podczas odtwarzania i nadrabiania zdarzenia liczą się do kroniki, ale nic nie wyskakuje i nic nie gra. */
+let cicho = false;
+const dzwiek = new Dzwiek();
+const zAdresu = Number(new URLSearchParams(location.search).get('mapa')) || 0;
+let uklad = zAdresu || czytaj<number>('mapa') || UKLADY_GRY[0];
 let predkosc = 1, przedPauza = 1, reszta = 0;
 
 type Tryb = { typ: 'buduj'; rodzaj: Rodzaj } | { typ: 'osadnicy'; osada: number };
@@ -43,31 +60,158 @@ let wybrane: { typ: 'osada' | 'budynek' | 'lokacja'; id: number } | null = null;
 let wyslij: Wybor = NIC;
 /** Atak z kilku osad: kto daleko, rusza pierwszy, a reszta czeka na swoją porę. */
 let napasc: Napasc | null = null;
-let trudnosc = 1;
+let trudnosc = czytaj<number>('rywal') ?? 1;
 const ZERO = { zburzone: 0, stracone: 0, bossy: 0, polegli: 0, pokonani: 0 };
 let wynik = { ...ZERO }, kronika = new Kronika();
 let obrot = 0, mysz = { x: 0, y: 0, nad: false };
 
-function nowaGra(nr: number): void {
-  uklad = nr;
-  widok?.usun();
-  swiat = stworz(nr);
-  scena.ustaw(swiat);
-  stan = new Stan(new Teren(swiat, scena.rozsypane.sztuki), ['Ty', 'Rywal']);
-  // Rywal gra tymi samymi rozkazami co człowiek; kierunki zależą od mapy, więc mecze się różnią
-  const plany: Plan['kierunki'][] = [['zywnosc', 'rzemioslo', 'szlaki'], ['rzemioslo', 'zywnosc', 'wojna'], ['wojna', 'zywnosc', 'rzemioslo'], ['szlaki', 'zywnosc', 'rzemioslo']];
-  rywal = new Bot(1, { styl: 'rozwoj', kierunki: plany[Math.floor(hash(nr, 3, 9) * plany.length)], atakOd: RYWALE[trudnosc].atakOd });
-  stan.gracze[1].zbiera = RYWALE[trudnosc].zbiera;
-  widok = new Widok(scena, stan);
+const nastepna = () => UKLADY_GRY[(UKLADY_GRY.indexOf(uklad) + 1) % UKLADY_GRY.length];
+const noweId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (v) => v.toString(36)).join('');
+/** Stawia nową, pustą partię na podanej mapie. Świeża mapa, na której nikt jeszcze nie grał, zostaje, jak jest. */
+function otworz(nr: number, id: string, ja: number): void {
+  JA = ja; powtorka = null; samouczek = null; napasc = null;
+  if (nr !== uklad || !partia || partia.tiki || partia.rozkazy.length || partia.bot) {
+    uklad = nr;
+    widok?.usun();
+    swiat = stworz(nr);
+    scena.ustaw(swiat);
+    partia = new Partia(id, nr, new Teren(swiat, scena.rozsypane.sztuki));
+    widok = new Widok(scena, partia.stan);
+  } else partia = Object.assign(partia, { id });
+  stan = partia.stan;
   if (!predkosc) predkosc = przedPauza;
-  tryb = null; wybrane = null; reszta = 0; wyslij = NIC; napasc = null; wynik = { ...ZERO }; kronika = new Kronika(); radaDo = 0;
-  $('#ekran').hidden = true;
-  const p = swiat.starty[JA];
-  Object.assign(scena.cel, { x: p.x, z: p.z, widok: 62, obrot: -0.5, nachyl: 0.7 });
+  tryb = null; wybrane = null; reszta = 0; wyslij = NIC; wynik = { ...ZERO }; kronika = new Kronika(ja); radaDo = 0;
+  canvas.classList.remove('stawia');
+  document.documentElement.style.setProperty('--ja', BARWY[ja]); document.documentElement.style.setProperty('--on', BARWY[1 - ja]);
+  $('#wiesci').replaceChildren();
   scena.mglaCel = -0.5;
-  scena.skocz();
-  odswiezPanele(true);
 }
+/** Kamera nad własnym obozem. `lot` to dolot z miejsca, w którym była; bez niego skok. */
+function doDomu(lot = false): void {
+  const p = stan.osadyGracza(JA)[0] ?? swiat.starty[JA];
+  Object.assign(scena.cel, { x: p.x, z: p.z, widok: 62, obrot: -0.5, nachyl: 0.7 });
+  if (!lot) scena.skocz();
+}
+function graj(lot = false): void {
+  const krazyla = wstep;
+  wstep = false; document.body.classList.remove('wstep'); document.body.classList.toggle('film', !!powtorka);
+  menu.zamknij(); doDomu(lot && krazyla); odswiezPanele(true);
+}
+function nowaGra(nr: number, id = noweId()): void {
+  rozlacz(); otworz(nr, id, 0);
+  partia.wpuscBota({ gracz: 1, od: 0, trudnosc });
+  pisz('mapa', nr); graj(true);
+}
+/** Wraca do przerwanej partii: rozkazy z zapisu lecą od początku, co trwa ułamek sekundy. */
+function wczytaj(z: Zapis): void {
+  otworz(z.mapa, z.id, z.ja);
+  const p = new Powtorka(partia, z);
+  cicho = true; while (p.tik()) { kronika.krok(stan); zdarzenia(); } cicho = false;
+}
+function ogladaj(z: Zapis, od = 0): void {
+  rozlacz(); otworz(z.mapa, z.id, z.ja);
+  powtorka = new Powtorka(partia, z); predkosc = przedPauza = 2;
+  if (od) przewin(od);
+  graj();
+}
+/** Przewija powtórkę do podanego tiku. Do tyłu można tylko od początku. */
+function przewin(tik: number): void {
+  if (!powtorka) return;
+  if (tik < partia.tiki) { const { z } = powtorka, c = { ...scena.cel }, v = predkosc; ogladaj(z, tik); predkosc = v; Object.assign(scena.cel, c); scena.skocz(); return; }
+  cicho = true; while (partia.tiki < tik && powtorka.tik()) { kronika.krok(stan); zdarzenia(); } cicho = false;
+  reszta = 0;
+}
+/** Każda zmiana mapy trwa sekundę albo dwie, więc najpierw pokazuje się napis. */
+function potem(co: () => void): void {
+  const n = $('#laduje'); n.hidden = false; buduje = true;
+  // Zwykły zegar, a nie klatka obrazu: znajomy zwykle siedzi wtedy w komunikatorze, a karta z grą jest w tle
+  setTimeout(() => { co(); n.hidden = true; buduje = false; ost = performance.now(); for (const t of listy.splice(0)) odbierz(t); }, 60);
+}
+let buduje = false;
+const listy: string[] = [];
+/** Rozkaz gracza. Sam wykonuje się od razu, ze znajomym leci do obu komputerów, a w powtórce nic już nie zmieni. */
+function rozkaz(r: Rozkaz): string | null {
+  const zle = powtorka ? 'To jest powtórka' : wspolna ? wspolna.rozkaz(r) : partia.rozkaz(JA, r);
+  if (!zle) dzwiek.graj(r.typ === 'buduj' || r.typ === 'umocnij' || r.typ === 'ulepsz' ? 'postaw' : r.typ === 'atakuj' || r.typ === 'bij' ? 'beben' : 'klik');
+  return zle;
+}
+/** Zapis partii, do której można wrócić, albo skończonej, którą można obejrzeć. */
+function zapisz(): void {
+  if (powtorka || wstep || partia.tiki < 40) return;
+  const m = partia.bot ? 'sam' : 'siec';
+  if (stan.wygral === null) pisz(m, partia.zapis(JA)); else { pisz(m, null); pisz('film', partia.zapis(JA)); }
+}
+
+// ───────── Gra ze znajomym ─────────
+function rozlacz(): void { wspolna?.pozegnaj(); lacze?.zamknij(); lacze = null; wspolna = null; }
+function podepnij(l: Lacze, gospodarz: boolean): void {
+  lacze?.zamknij(); lacze = l;
+  l.naTekst = (t) => { if (lacze !== l) return; if (buduje) listy.push(t); else odbierz(t); };
+  l.naKoniec = (bylo) => { if (lacze !== l) return; lacze = null; if (bylo) zerwane('Połączenie przerwane', 'Gra czeka i niczego nie zgubi.'); else menu.stan('Nie udało się połączyć. Najczęściej blokuje to sieć w pracy albo w telefonie. Spróbujcie z innej sieci i z nowym zaproszeniem.', true); };
+  // Gospodarz mówi, w co gramy: dalej w przerwaną partię albo w nową na następnej mapie
+  l.naOtwarcie = () => { if (gospodarz) { if (wspolna && stan.wygral === null) { wspolna.podlacz((t) => l.wyslij(t)); wspolna.witaj(); graj(); } else nowaWspolna(0, true); } };
+}
+/** Zegar gry we dwoje zawsze rusza od zwykłego tempa. */
+function nowyZegar(l: Lacze | null): void { wspolna = new Wspolna(partia, JA, (t) => l?.wyslij(t), zSieci); odbudowy = 0; predkosc = przedPauza = 1; chceRewanz = [false, false]; pisz('mapa', partia.mapa); }
+function nowaWspolna(ja: number, gospodarz: boolean, nr = nastepna(), id = noweId()): void {
+  potem(() => { const l = lacze; otworz(nr, id, ja); nowyZegar(l); if (gospodarz) wspolna!.witaj(); graj(); });
+}
+function odbierz(t: string): void {
+  const p = powitanie(t);
+  if (!p) { wspolna?.odbierz(t); return; }
+  if (p.wersja !== WERSJA) { lacze?.wyslij(ZLA_WERSJA); zSieci('wersja'); return; }
+  if (!p.odp && !(wspolna && partia.id === p.id && !partia.bot)) {
+    // Nowa partia albo powrót do niej z zapisu, gdy strona była w międzyczasie zamknięta
+    const z = zapisana('siec'), moja = z?.id === p.id && z.ja === 1 - p.ja ? z : null;
+    listy.unshift(t);
+    potem(() => { const l = lacze; if (moja) wczytaj(moja); else otworz(p.mapa, p.id, 1 - p.ja); nowyZegar(l); graj(); });
+    return;
+  }
+  if (!wspolna) return;
+  if (!p.odp) { const l = lacze; wspolna.podlacz((q) => l?.wyslij(q)); wspolna.witaj(true); graj(); }
+  wspolna.przywitany(p.ile);
+  wiesc('Połączono z rywalem'); dzwiek.graj('skarb');
+}
+let chceRewanz = [false, false];
+function rewanz(): void {
+  if (!chceRewanz.every(Boolean)) return;
+  // Nową mapę wybiera zawsze ten sam komputer, a strony się zamieniają
+  if (JA === 0) nowaWspolna(1, true); else menu.stan('Rywal przygotowuje mapę…');
+}
+function zSieci(w: Wiesc): void {
+  if (w === 'rozjazd') doOdbudowy = true;
+  if (w === 'rewanz') { chceRewanz[1] = true; if (menu.karta !== 'koniec') ekranKonca(); menu.stan('Rywal proponuje rewanż.'); rewanz(); }
+  if (w === 'wersja') { lacze?.zamknij(); lacze = null; if (menu.karta !== 'zapros' && menu.karta !== 'dolacz') menu.dolacz(); menu.stan('Macie różne wersje gry. Weźcie oboje ten sam plik i spróbujcie jeszcze raz.', true); }
+  if (w === 'pa') { lacze?.zamknij(); lacze = null; zerwane('Rywal wyszedł z gry', 'Partia jest zapisana, więc można do niej wrócić.'); }
+}
+function zerwane(tytul: string, tekst: string): void {
+  if (!wspolna) return;
+  wspolna.podlacz(() => {}); zapisz();
+  if (stan.wygral === null) menu.zerwane(tytul, tekst); else if (menu.karta === 'koniec') { wspolna = null; ekranKonca(); menu.stan('Rywal wyszedł z gry.'); }
+}
+/** Stany obu komputerów się różnią. To się nie powinno zdarzyć, ale z rozkazów da się wszystko policzyć od nowa. */
+function odbuduj(): void {
+  doOdbudowy = false;
+  if (!wspolna) return;
+  if (++odbudowy > 2) { lacze?.zamknij(); lacze = null; zerwane('Nie da się grać dalej razem', 'Oba komputery policzyły tę samą partię inaczej.'); return; }
+  widok.usun();
+  partia = new Partia(partia.id, partia.mapa, new Teren(swiat, scena.rozsypane.sztuki)); stan = partia.stan; widok = new Widok(scena, stan);
+  wspolna = wspolna.odNowa(partia); wynik = { ...ZERO }; kronika = new Kronika(JA); wybrane = null; tryb = null; reszta = 0;
+}
+const menu: Menu = new Menu({
+  sam: (t) => { trudnosc = t; pisz('rywal', t); potem(() => nowaGra(partia.tiki || partia.bot || partia.rozkazy.length ? nastepna() : uklad)); },
+  samouczek: () => { trudnosc = 0; potem(() => { nowaGra(UKLADY_GRY[0]); trudnosc = czytaj<number>('rywal') ?? 1; samouczek = new Samouczek(); odswiezPanele(true); }); },
+  wczytaj: (z) => potem(() => { rozlacz(); wczytaj(z); if (z.bot) { graj(); return; } nowyZegar(null); graj(); menu.zerwane('Partia ze znajomym', `Stanęła po ${minuty(stan.czas)}. Umówcie się i połączcie jeszcze raz.`); }),
+  film: (z) => potem(() => ogladaj(z)),
+  zapros: async () => { const q = await Lacze.zapros(); podepnij(q.lacze, true); return q.kod; },
+  odpowiedz: async (o) => { const q = await Lacze.odpowiedz(o); podepnij(q.lacze, false); return q.kod; },
+  przyjmij: async (o) => { await lacze?.przyjmij(o); },
+  zBotem: () => { rozlacz(); partia.wpuscBota({ gracz: 1 - JA, od: partia.tiki, trudnosc: 1 }); pisz('siec', null); zapisz(); menu.zamknij(); wiesc('Rywalem dowodzi teraz bot'); },
+  rewanz: () => { chceRewanz[0] = true; wspolna?.rewanz(); menu.stan('Czekam, aż rywal też się zgodzi.'); rewanz(); },
+  poddaj: () => { const zle = rozkaz({ typ: 'poddaj' }); wiesc(zle ?? 'Rywal dostał prośbę o pokój', !!zle); },
+  wyjdz: () => { zapisz(); rozlacz(); wstep = true; document.body.classList.add('wstep'); menu.start(); },
+  dzwiek: (n) => dzwiek.graj(n),
+}, () => ({ trwa: !wstep && !powtorka && stan.wygral === null, siec: !!wspolna, polaczeni: !!wspolna?.razem && !!lacze, sam: zapisana('sam'), zSieci: zapisana('siec'), film: zapisana('film'), nowicjusz: !czytaj('byl'), trudnosc }));
 
 // ───────── Napisy ─────────
 /** Zmienia element tylko wtedy, gdy treść jest inna, żeby nie gubić kliknięć i zaznaczenia klawiaturą. */
@@ -77,7 +221,7 @@ function wpisz(el: HTMLElement, html: string): boolean {
   return true;
 }
 function wiesc(tekst: string, pilne = false): void {
-  if (!tekst) return;
+  if (!tekst || cicho) return;
   const p = document.createElement('p');
   p.textContent = tekst; if (pilne) p.className = 'pilne';
   $('#wiesci').append(p);
@@ -103,8 +247,18 @@ function zasoby(): void {
 const zaIle = (q: { dlugosc: number; przeszla: number; gracz: number }) => (q.dlugosc - q.przeszla) / stan.kraina.predkosc(q.gracz);
 /** Wszystko, co teraz grozi graczowi, i jego własne bitwy. Zostaje na ekranie, dopóki trwa. */
 function alarmy(): void {
+  if (stan.wygral !== null) { wpisz($('#alarmy'), ''); return; }
   const { kraina, wojna } = stan, out: string[] = [], pokazO = (id: number) => (stan.osady.some((o) => o.id === id) ? `<button data-o="${id}">Pokaż</button>` : `<button data-l="${id}">Pokaż</button>`);
-  if (stan.poddaje !== null && stan.poddaje !== JA) out.push('<p class="dobrze"><b>Rywal prosi o pokój.</b> Nie ma już sił, żeby wygrać. <button data-pokoj="1">Przyjmij i wygraj</button> <button data-pokoj="0">Walcz dalej</button></p>');
+  if (wspolna && stan.wygral === null) {
+    const cisza = Math.floor((performance.now() - wspolna.slychac) / 1000);
+    if (!wspolna.razem) out.push('<p><b>Nie ma połączenia z rywalem.</b> Gra czeka. <button data-siec="zerwane">Co dalej</button></p>');
+    else if (cisza > 4) out.push(`<p><b>Nie słychać rywala od ${cisza} s.</b> Gra czeka, aż wróci.</p>`);
+    else if (!wspolna.jegoTempo) out.push('<p><b>Rywal wstrzymał grę.</b></p>');
+    else if (wspolna.jegoTempo < predkosc) out.push(`<p class="dobrze"><b>Tempo ${wspolna.jegoTempo}×.</b> Szybciej będzie, gdy rywal też przyspieszy.</p>`);
+    else if (!predkosc) out.push('<p class="dobrze"><b>Pauza.</b> Rywal też czeka, a rozkazy wykonają się po wznowieniu.</p>');
+  }
+  if (stan.poddaje === JA) out.push('<p class="dobrze"><b>Prosisz o pokój.</b> Czekasz na odpowiedź rywala.</p>');
+  if (stan.poddaje !== null && stan.poddaje !== JA) out.push(`<p class="dobrze"><b>Rywal prosi o pokój.</b> ${partia.bot ? 'Nie ma już sił, żeby wygrać.' : 'Możesz wygrać już teraz.'} <button data-pokoj="1">Przyjmij i wygraj</button> <button data-pokoj="0">Walcz dalej</button></p>`);
   const stoja = kraina.oddzialy.filter((q) => q.gracz === JA && q.faza === 'oboz');
   if (stoja.length) out.push(oboz(stoja));
   for (const b of wojna.bitwy) if (b.kto === JA || b.na === JA) {
@@ -112,12 +266,15 @@ function alarmy(): void {
     out.push(`<p class="${dobrze ? 'dobrze' : ''}"><b>${wojna.nazwa(b.miejsce)}: bitwa.</b> ${dobrze ? 'Wygrywasz.' : b.kto === JA ? 'Przegrywasz, możesz się wycofać.' : 'Przegrywasz, przyślij pomoc.'} ${pokazO(b.miejsce)}</p>`);
   }
   if (kraina.oddzialy.some((q) => q.gracz !== JA && q.faza === 'oboz')) out.push('<p><b>Wojsko rywala stoi na zgliszczach.</b> Za chwilę wróci do siebie albo ruszy na kolejną osadę.</p>');
+  // Kilka kolumn na tę samą osadę to jedno zagrożenie: razem liczą się ludzie, a czas mówi, kiedy dojdzie pierwsza
+  const ida = new Map<string, { q: Oddzial; ilu: number; za: number }>();
   for (const q of kraina.oddzialy) {
     if (q.gracz === JA || q.faza !== 'tam' || !ile(q.wojsko)) continue;
-    const o = stan.osady.find((p) => p.id === q.miejsce), l = kraina.lokacja(q.miejsce), [k] = rodzaje(q.wojsko);
+    const o = stan.osady.find((p) => p.id === q.miejsce), l = kraina.lokacja(q.miejsce), klucz = `${q.gracz}|${q.miejsce}`, juz = ida.get(klucz);
     if (q.cel === 'atakuj' ? o?.gracz !== JA : l?.zaloga?.gracz !== JA) continue;
-    out.push(`<p><b>${wojna.nazwa(q.miejsce)}: ${q.gracz === MGLA ? JEDNOSTKI[k].nazwa[0] : `rywal, ${zolnierzy(ile(q.wojsko))}`}.</b> Dojdzie za ${minuty(zaIle(q))}. ${pokazO(q.miejsce)}</p>`);
+    if (juz) { juz.ilu += ile(q.wojsko); juz.za = Math.min(juz.za, zaIle(q)); } else ida.set(klucz, { q, ilu: ile(q.wojsko), za: zaIle(q) });
   }
+  for (const { q, ilu, za } of ida.values()) out.push(`<p><b>${wojna.nazwa(q.miejsce)}: ${q.gracz === MGLA ? JEDNOSTKI[rodzaje(q.wojsko)[0]].nazwa[0] : `rywal, ${zolnierzy(ilu)}`}.</b> Dojdzie za ${minuty(za)}. ${pokazO(q.miejsce)}</p>`);
   for (const l of kraina.lokacje) if (l.typ === 'boss' && !l.pusta && l.naKogo === JA) out.push(`<p><b>${JEDNOSTKI[rodzaje(l.bestie)[0]].nazwa[0]} zbiera siły.</b> Ruszy na Ciebie za ${minuty(l.zbiera)}. ${pokazO(l.id)}</p>`);
   wpisz($('#alarmy'), out.slice(0, 4).join(''));
 }
@@ -142,6 +299,8 @@ function rada(): string {
   if (tryb?.typ === 'buduj') return tryb.rodzaj === 'schody' ? 'Kliknij krawędź między poziomami. Schody otwierają przejście na taras, na którym da się budować.' : 'Zielone kropki: tu stanie od razu. Pomarańczowe: najpierw trzeba wejść tam schodami.';
   const g = stan.gracze[JA], os = stan.osadyGracza(JA), o = os[0], b = stan.budynki.filter((q) => stan.osada(q.osada).gracz === JA), ma = (r: Rodzaj) => b.filter((q) => q.rodzaj === r).length;
   if (g.bilans.zywnosc < 0 && g.zywnosc < 45) return g.zywnosc <= 0 ? 'Głód: ludzie odchodzą. Postaw pola albo wstrzymaj inną pracę, żeby ktoś mógł je obsadzić.' : 'Żywności ubywa. Postaw kolejne pole i zostaw na nie 3 wolnych ludzi.';
+  const rece = bezRak(stan, JA);
+  if (rece) return rece;
   if (ma('pole') < 2) return 'Postaw dwa pola. W niecce, niżej niż główny budynek, dają o 20% więcej.';
   // Pierwsza wyprawa uczy, że poza osadą też jest co robić
   const byloCos = stan.kraina.lokacje.some((l) => l.pusta && opis(l).rodzaj === 'znalezisko') || stan.kraina.oddzialy.some((q) => q.gracz === JA), blisko = wPoblizu((l) => l.typ === 'tulacze' && !l.pusta);
@@ -390,9 +549,28 @@ let wersjaPodgladu = '', radaDo = 0;
 function odswiezPanele(wszystko = false): void {
   zasoby(); pasek(); panel(); listaOsad();
   // Rada liczy prognozy bitew, więc wystarczy raz na sekundę
-  if (wszystko || performance.now() > radaDo) { radaDo = performance.now() + 1000; wpisz($('#dalej'), stan.wygral === null && stan.osadyGracza(JA).length ? rada() : ''); }
+  if (wszystko || performance.now() > radaDo) { radaDo = performance.now() + 1000; if (!samouczek) wpisz($('#dalej'), stan.wygral === null && !powtorka && stan.osadyGracza(JA).length ? rada() : ''); }
+  if (samouczek) uczen();
   if (wszystko) { wersjaPodgladu = ''; kropki(); }
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => b.classList.toggle('on', Number(b.dataset.t) === predkosc));
+}
+
+const widziane = (): Widziane => ({ stan, ja: JA, cel: scena.cel, tryb: tryb?.typ === 'buduj' ? tryb.rodzaj : tryb?.typ ?? null, wybrane, predkosc });
+/** Samouczek stoi w miejscu rad, dopóki się nie skończy. */
+function uczen(): void {
+  if (!samouczek) return;
+  if (samouczek.krok(widziane())) dzwiek.graj('skarb', 0.5);
+  if (samouczek.koniec || stan.wygral !== null) { samouczek = null; pisz('byl', 1); $('#wskaznik').hidden = true; radaDo = 0; return; }
+  wpisz($('#dalej'), samouczek.html(widziane()));
+}
+/** Strzałka nad tym, w co trzeba teraz kliknąć. */
+function wskaznik(): void {
+  const el = $('#wskaznik'), w = menu.otwarte ? null : samouczek?.wskaz(widziane()) ?? null;
+  let x = -99, y = -99;
+  if (typeof w === 'string') { const r = document.querySelector<HTMLElement>(w)?.getBoundingClientRect(); if (r?.width) { x = r.left + r.width / 2; y = r.top; } } else if (w) { const e = scena.naEkranie(w.x, stan.teren.podNogami(w.x, w.z) + w.h, w.z); x = e.x; y = e.y; }
+  el.hidden = x < 0 || x > innerWidth || y < 0 || y > innerHeight + 30;
+  // Przy górnej krawędzi strzałka pokazuje od dołu
+  if (!el.hidden) { const dol = y < 44; el.classList.toggle('dol', dol); el.style.transform = `translate(${Math.round(x)}px, ${Math.round(dol ? y + 34 : Math.min(y, innerHeight - 12))}px)`; }
 }
 
 // ───────── Podgląd na mapie ─────────
@@ -474,11 +652,11 @@ function klik(x: number, y: number, wiele: boolean): void {
   const p = scena.punkt(x, y);
   if (!p) return;
   if (tryb.typ === 'osadnicy') {
-    const zle = stan.rozkaz(JA, { typ: 'osadnicy', osada: tryb.osada, x: p.x, z: p.z });
+    const zle = rozkaz({ typ: 'osadnicy', osada: tryb.osada, x: p.x, z: p.z });
     if (zle) wiesc(zle, true); else ustawTryb(null);
     return;
   }
-  const o = osadaDla(p), zle = stan.rozkaz(JA, { typ: 'buduj', osada: o.id, rodzaj: tryb.rodzaj, x: p.x, z: p.z, obrot: obrot + obrotBudynku(stan, o, tryb.rodzaj, p) });
+  const o = osadaDla(p), zle = rozkaz({ typ: 'buduj', osada: o.id, rodzaj: tryb.rodzaj, x: p.x, z: p.z, obrot: obrot + obrotBudynku(stan, o, tryb.rodzaj, p) });
   if (zle) { wiesc(zle, true); return; }
   if (wiele) odswiezPanele(true); else ustawTryb(null);
 }
@@ -493,6 +671,7 @@ function wybierzBudynek(r: Rodzaj): void {
 function idzDo(p: Punkt): void { Object.assign(scena.cel, { x: p.x, z: p.z }); }
 
 for (const gdzie of ['#znaki', '#dalej', '#alarmy']) $(gdzie).addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l],[data-o]'); if (!b) return; if (b.dataset.l) wybierzLokacje(Number(b.dataset.l), gdzie !== '#znaki'); else wybierzOsade(Number(b.dataset.o), gdzie !== '#znaki'); b.blur(); });
+$('#dalej').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-samouczek]'); if (!b) return; samouczek?.zakoncz(); dzwiek.graj('klik'); odswiezPanele(true); });
 $('#budowa').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-r]'); if (b) wybierzBudynek(b.dataset.r as Rodzaj); });
 $('#budowa').addEventListener('pointerover', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-r]');
@@ -506,10 +685,11 @@ $('#osady').addEventListener('click', (e) => { const b = (e.target as HTMLElemen
 $('#panel').addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k],[data-q]'); nadKierunkiem = (b?.dataset.k as Kierunek) ?? null; nadOdnoga = (b?.dataset.q as Odnoga) ?? null; });
 $('#panel').addEventListener('pointerleave', () => { nadKierunkiem = null; nadOdnoga = null; });
 $('#alarmy').addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dalej],[data-pokoj]');
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dalej],[data-pokoj],[data-siec]');
   if (!b) return;
-  if (b.dataset.pokoj) stan.rozkaz(JA, { typ: 'przyjmij', zgoda: b.dataset.pokoj === '1' });
-  else for (const q of stan.kraina.oddzialy.filter((p) => p.gracz === JA && p.faza === 'oboz')) { const zle = stan.rozkaz(JA, Number(b.dataset.dalej) ? { typ: 'dalej', oddzial: q.id, cel: Number(b.dataset.dalej) } : { typ: 'zawroc', oddzial: q.id }); if (zle) wiesc(zle, true); }
+  if (b.dataset.siec) { menu.zerwane('Nie ma połączenia', 'Gra czeka i niczego nie zgubi.'); return; }
+  if (b.dataset.pokoj) rozkaz({ typ: 'przyjmij', zgoda: b.dataset.pokoj === '1' });
+  else for (const q of stan.kraina.oddzialy.filter((p) => p.gracz === JA && p.faza === 'oboz')) { const zle = rozkaz(Number(b.dataset.dalej) ? { typ: 'dalej', oddzial: q.id, cel: Number(b.dataset.dalej) } : { typ: 'zawroc', oddzial: q.id }); if (zle) wiesc(zle, true); }
   odswiezPanele(true);
 });
 /** Kto poszedłby teraz z otwartego panelu; od tego składu liczą się przyciski „+” i „−”. */
@@ -534,21 +714,21 @@ function wyborWojska(b: HTMLElement): boolean {
   return true;
 }
 function wojenne(a: string, cel: Osada, b: HTMLElement): string | null {
-  if (a === 'wesprzyj') { const p = pomoc(stan, cel, wyslij); return p && stan.rozkaz(JA, { typ: 'wesprzyj', osada: p.z.id, cel: cel.id, wojsko: p.idzie }); }
-  if (a === 'popros') return stan.rozkaz(JA, { typ: 'popros', lokacja: Number(b.dataset.n), co: b.dataset.co as Pomoc, cel: cel.id });
-  if (a === 'umocnij') return stan.rozkaz(JA, { typ: 'umocnij', osada: cel.id });
-  if (a === 'szkol') return stan.rozkaz(JA, { typ: 'szkol', osada: cel.id, jednostka: b.dataset.j as Jednostka });
+  if (a === 'wesprzyj') { const p = pomoc(stan, cel, wyslij); return p && rozkaz({ typ: 'wesprzyj', osada: p.z.id, cel: cel.id, wojsko: p.idzie }); }
+  if (a === 'popros') return rozkaz({ typ: 'popros', lokacja: Number(b.dataset.n), co: b.dataset.co as Pomoc, cel: cel.id });
+  if (a === 'umocnij') return rozkaz({ typ: 'umocnij', osada: cel.id });
+  if (a === 'szkol') return rozkaz({ typ: 'szkol', osada: cel.id, jednostka: b.dataset.j as Jednostka });
   if (a === 'atakuj') {
     const t = idzieTeraz(), ludy = zabrani(stan, JA, cel, wyslij);
-    if (t && !ludy.length) return stan.rozkaz(JA, { typ: 'atakuj', osada: t.z.id, cel: cel.id, wojsko: t.idzie });
+    if (t && !ludy.length) return rozkaz({ typ: 'atakuj', osada: t.z.id, cel: cel.id, wojsko: t.idzie });
     const n = zaplanuj(stan, t ? [t.z] : stan.osadyGracza(JA).filter((o) => ile(o.wojsko)), cel, ludy);
     if (t) n.oddzialy.find((q) => q.skad === t.z.id)!.wojsko = t.idzie;
-    napasc = ruszaj(stan, JA, n) ? n : null;
+    napasc = ruszaj(stan, JA, n, rozkaz) ? n : null;
     return null;
   }
   // Odwołanie i odwrót: kto już wyszedł, ten zawraca
   if (a === 'odwolaj') napasc = null;
-  if (a === 'odwolaj' || a === 'odwrot') for (const q of stan.kraina.oddzialy.filter((p) => p.gracz === JA && p.miejsce === cel.id && p.cel === 'atakuj' && p.faza !== 'powrot')) stan.rozkaz(JA, { typ: 'zawroc', oddzial: q.id });
+  if (a === 'odwolaj' || a === 'odwrot') for (const q of stan.kraina.oddzialy.filter((p) => p.gracz === JA && p.miejsce === cel.id && p.cel === 'atakuj' && p.faza !== 'powrot')) rozkaz({ typ: 'zawroc', oddzial: q.id });
   return null;
 }
 $('#panel').addEventListener('click', (e) => {
@@ -561,28 +741,28 @@ $('#panel').addEventListener('click', (e) => {
   if (wyborWojska(b)) { odswiezPanele(true); return; }
   if (l) {
     const n = Number(b.dataset.n);
-    if (a === 'zawroc') zle = stan.rozkaz(JA, { typ: 'zawroc', oddzial: n });
+    if (a === 'zawroc') zle = rozkaz({ typ: 'zawroc', oddzial: n });
     else if (a === 'pokaz') { wybierzLokacje(n, true); return; }
-    else if (a === 'dar' || a === 'wymiana' || a === 'prosba') zle = stan.rozkaz(JA, posel(skadPosel(stan, JA, l, a), l, a));
-    else if (a === 'zlup') zle = stan.rozkaz(JA, { typ: 'zlup', lokacja: id });
-    else if (a === 'wycofaj' || a === 'odeslij') zle = stan.rozkaz(JA, { typ: a, lokacja: id });
-    else if (a === 'zbadaj' || a === 'poluj') zle = stan.rozkaz(JA, { typ: a, osada: skad(stan, JA, l, a, wyslij).id, lokacja: id });
-    else if (a === 'zajmij' || a === 'bij') { const o = skad(stan, JA, l, a, wyslij); zle = stan.rozkaz(JA, { typ: a, osada: o.id, lokacja: id, wojsko: idacy(stan, o, l, a, wyslij) }); if (!zle) wyslij = NIC; }
+    else if (a === 'dar' || a === 'wymiana' || a === 'prosba') zle = rozkaz(posel(skadPosel(stan, JA, l, a), l, a));
+    else if (a === 'zlup') zle = rozkaz({ typ: 'zlup', lokacja: id });
+    else if (a === 'wycofaj' || a === 'odeslij') zle = rozkaz({ typ: a, lokacja: id });
+    else if (a === 'zbadaj' || a === 'poluj') zle = rozkaz({ typ: a, osada: skad(stan, JA, l, a, wyslij).id, lokacja: id });
+    else if (a === 'zajmij' || a === 'bij') { const o = skad(stan, JA, l, a, wyslij); zle = rozkaz({ typ: a, osada: o.id, lokacja: id, wojsko: idacy(stan, o, l, a, wyslij) }); if (!zle) wyslij = NIC; }
     if (zle) wiesc(zle, true);
     odswiezPanele(true);
     return;
   }
   if (a === 'osadnicy') { ustawTryb({ typ: 'osadnicy', osada: id }); if (scena.cel.widok < 150) scena.cel.widok = 150; return; }
-  else if (a === 'ulepsz') { zle = stan.rozkaz(JA, { typ: 'ulepsz', osada: id, kierunek: b.dataset.k as Kierunek | undefined, odnoga: b.dataset.q as Odnoga | undefined }); if (!zle) { nadKierunkiem = null; nadOdnoga = null; } }
-  else if (a === 'kop') zle = b.classList.contains('on') ? null : stan.rozkaz(JA, { typ: 'kop', osada: id, czego: b.dataset.co as 'zapasy' | 'bron' });
-  else if (a === 'handluj') { for (let i = 0; i < (e.shiftKey && b.dataset.co !== 'kompania' ? 5 : 1) && !zle; i++) { zle = stan.rozkaz(JA, { typ: 'handluj', osada: id, po: b.dataset.co as 'zywnosc' | 'material' | 'kompania' }); if (zle && i) { zle = null; break; } } }
+  else if (a === 'ulepsz') { zle = rozkaz({ typ: 'ulepsz', osada: id, kierunek: b.dataset.k as Kierunek | undefined, odnoga: b.dataset.q as Odnoga | undefined }); if (!zle) { nadKierunkiem = null; nadOdnoga = null; } }
+  else if (a === 'kop') zle = b.classList.contains('on') ? null : rozkaz({ typ: 'kop', osada: id, czego: b.dataset.co as 'zapasy' | 'bron' });
+  else if (a === 'handluj') { for (let i = 0; i < (e.shiftKey && b.dataset.co !== 'kompania' ? 5 : 1) && !zle; i++) { zle = rozkaz({ typ: 'handluj', osada: id, po: b.dataset.co as 'zywnosc' | 'material' | 'kompania' }); if (zle && i) { zle = null; break; } } }
   else if (wybrane.typ === 'osada' && a) {
     // Z Shiftem od razu pięciu
     for (let i = 0; i < (a === 'szkol' && e.shiftKey ? 5 : 1) && !zle; i++) { zle = wojenne(a, stan.osada(id), b); if (zle && i) { zle = null; break; } }
     if (!zle && (a === 'atakuj' || a === 'wesprzyj')) wyslij = NIC;
   }
-  else if (a === 'wstrzymaj') zle = stan.rozkaz(JA, { typ: 'wstrzymaj', budynek: id });
-  else if (a === 'rozbierz') { zle = stan.rozkaz(JA, { typ: 'rozbierz', budynek: id }); if (!zle) wybrane = null; }
+  else if (a === 'wstrzymaj') zle = rozkaz({ typ: 'wstrzymaj', budynek: id });
+  else if (a === 'rozbierz') { zle = rozkaz({ typ: 'rozbierz', budynek: id }); if (!zle) wybrane = null; }
   if (zle) wiesc(zle, true);
   odswiezPanele(true);
 });
@@ -620,17 +800,19 @@ const kolko = (e: WheelEvent) => {
 };
 canvas.addEventListener('wheel', kolko, { passive: false });
 $('#znaki').addEventListener('wheel', kolko, { passive: false });
-function tempo(v: number): void { if (v) przedPauza = v; predkosc = v; odswiezPanele(); }
+function tempo(v: number): void { if (v) przedPauza = v; predkosc = v; wspolna?.tempo(v); dzwiek.graj('klik'); odswiezPanele(); }
 function poziomy(): void { U.uPoz.value = U.uPoz.value ? 0 : 1; $('#poziomy').classList.toggle('on', !!U.uPoz.value); }
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+  if (menu.otwarte && e.code !== 'Escape') return;
   klawisze.add(e.code);
   const n = e.code === 'KeyP' ? KOLEJ.length : /^[0-9]$/.test(e.key) ? Number(e.key) || 10 : 0;
   if (n && n <= KOLEJ.length) wybierzBudynek(KOLEJ[n - 1]);
-  else if (e.code === 'Escape') { if (!$('#ekran').hidden) $('#ekran').hidden = true; else if (tryb) ustawTryb(null); else { wybrane = null; odswiezPanele(); } }
+  else if (e.code === 'Escape') { if (menu.otwarte) { if (!wstep && menu.karta !== 'zapros' && menu.karta !== 'dolacz') menu.zamknij(); } else if (tryb) ustawTryb(null); else { wybrane = null; odswiezPanele(); } }
   else if (e.code === 'KeyR') obrot += Math.PI / 4;
   else if (e.code === 'KeyT') poziomy();
   else if (e.code === 'KeyH') document.body.classList.toggle('czysto');
+  else if (e.code === 'KeyM') przelacz('dzwieki');
   else if (e.code === 'Space') { e.preventDefault(); tempo(predkosc ? 0 : przedPauza); }
 });
 addEventListener('keyup', (e) => klawisze.delete(e.code));
@@ -640,23 +822,21 @@ $('#pory').innerHTML = PORY.map((p, i) => `<button data-p="${i}">${p.nazwa}</but
 function pora(i: number): void { scena.ustawPore(i); document.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.classList.toggle('on', Number(b.dataset.p) === i)); }
 $('#pory').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-p]'); if (b) pora(Number(b.dataset.p)); });
 $('#poziomy').onclick = poziomy;
-/** Wybór rywala przed nową grą albo wynik po skończonej. */
-function ekran(koniec: boolean): void {
-  const wygrana = stan.wygral === JA, w = wynik;
-  const tytul = !koniec ? 'Nowa mapa' : wygrana ? 'Zwycięstwo' : 'Porażka', tekst = !koniec ? (stan.czas > 60 && stan.wygral === null ? 'Ta gra się skończy, nie da się do niej wrócić.' : 'Wygrywa ten, kto zostanie ostatni na mapie.') : wygrana ? (stan.osadyGracza(1).length ? 'Rywal się poddał. Mgła cofa się na bagna, a kraina jest Twoja.' : 'Rywal nie ma już ani jednej osady. Mgła się cofa, a kraina jest Twoja.') : 'Twoja ostatnia osada została zburzona. Resztę zabierze mgła.';
-  const dane = koniec ? `<dl><dt>Czas gry</dt><dd>${minuty(stan.czas)}</dd><dt>Zburzone osady rywala</dt><dd>${w.zburzone}</dd><dt>Stracone osady</dt><dd>${w.stracone}</dd><dt>Pokonane bossy</dt><dd>${w.bossy}</dd><dt>Pokonani wrogowie</dt><dd>${w.pokonani}</dd><dt>Polegli żołnierze</dt><dd>${w.polegli}</dd></dl>${kronika.html()}` : '';
-  $('#ekran').innerHTML = `<div role="dialog" aria-label="${tytul}" class="${koniec ? 'koniec' : ''}"><h2>${tytul}</h2><p>${tekst}</p>${dane}<h3>Rywal na następnej mapie</h3><div class="rywale">${RYWALE.map((r, i) => `<button class="akcja ${i === trudnosc ? 'on' : ''}" data-rywal="${i}">${r.nazwa}<small>${r.opis}.</small></button>`).join('')}</div><div class="dol"><button class="akcja glowna" data-zacznij>Zacznij</button><button class="akcja" data-wroc>${koniec ? 'Popatrz na mapę' : 'Wróć do gry'}</button></div></div>`;
-  $('#ekran').hidden = false;
-  if (koniec) kronika.ozyw(document.querySelector<HTMLElement>('[data-wykres]'));
+function przelacz(co: 'dzwieki' | 'muzyka'): void { dzwiek.przelacz(co); guzikiDzwieku(); }
+function guzikiDzwieku(): void { for (const k of ['dzwieki', 'muzyka'] as const) { $(`#${k}`).classList.toggle('on', dzwiek.ustaw[k]); $(`#${k}`).setAttribute('aria-pressed', String(dzwiek.ustaw[k])); } }
+for (const k of ['dzwieki', 'muzyka'] as const) $(`#${k}`).onclick = () => { przelacz(k); $(`#${k}`).blur(); };
+for (const z of ['pointerdown', 'keydown']) addEventListener(z, () => dzwiek.obudz(), { capture: true });
+/** Wynik po skończonej partii. */
+function ekranKonca(): void {
+  const wygrana = stan.wygral === JA, w = wynik, on = 1 - JA;
+  const tekst = wygrana ? (stan.osadyGracza(on).length ? 'Rywal się poddał. Mgła cofa się na bagna, a kraina jest Twoja.' : 'Rywal nie ma już ani jednej osady. Mgła się cofa, a kraina jest Twoja.') : stan.osadyGracza(JA).length ? 'Rywal przyjął Twoją prośbę o pokój. Kraina jest teraz jego.' : 'Twoja ostatnia osada została zburzona. Resztę zabierze mgła.';
+  menu.koniec(wygrana ? 'Zwycięstwo' : 'Porażka', tekst, `<dl><dt>Czas gry</dt><dd>${minuty(stan.czas)}</dd><dt>Zburzone osady rywala</dt><dd>${w.zburzone}</dd><dt>Stracone osady</dt><dd>${w.stracone}</dd><dt>Pokonane bossy</dt><dd>${w.bossy}</dd><dt>Pokonani wrogowie</dt><dd>${w.pokonani}</dd><dt>Polegli żołnierze</dt><dd>${w.polegli}</dd></dl>${kronika.html()}`);
+  kronika.ozyw(document.querySelector<HTMLElement>('[data-wykres]'));
 }
-$('#nowa').onclick = () => ekran(false);
-$('#ekran').onclick = (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('button');
-  if (!b) return;
-  if (b.dataset.rywal) { trudnosc = Number(b.dataset.rywal); document.querySelectorAll('[data-rywal]').forEach((q) => q.classList.toggle('on', q === b)); }
-  else if ('zacznij' in b.dataset) nowaGra(UKLADY_GRY[(UKLADY_GRY.indexOf(uklad) + 1) % UKLADY_GRY.length]);
-  else $('#ekran').hidden = true;
-};
+$('#nowa').onclick = () => { dzwiek.graj('klik'); zapisz(); menu.start(); };
+$('#tasma').oninput = (e) => { const v = Number((e.target as HTMLInputElement).value); $('#tasma b').textContent = minuty(v * TIK); };
+$('#tasma').onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (v < partia.tiki) potem(() => przewin(v)); else przewin(v); (e.target as HTMLElement).blur(); };
+$('#tasma button').onclick = () => { powtorka = null; wstep = true; document.body.classList.remove('film'); document.body.classList.add('wstep'); menu.start(); };
 
 // ───────── Pętla ─────────
 /** Wieści z wypraw: własnych zawsze, rywala tylko wtedy, gdy dotyczą gracza. */
@@ -713,6 +893,23 @@ function zLudow(z: ZdarzenieLudu): void {
   if (z.co === 'zlupiony') wiesc(moje ? `Osada ${kogo} złupiona. Wojsko niesie ${opisLupu(z.lup!)}` : `Rywal złupił osadę ${kogo}`, !moje);
 }
 const MGLA_OPADA = -3, MGLA_ZALEWA = 4;
+/** Jak głośno słychać coś, co dzieje się w tym miejscu: im bliżej środka ekranu i im większe zbliżenie, tym głośniej. */
+const slychac = (p: Punkt | undefined): number => (p ? Math.max(0, 1 - Math.hypot(p.x - scena.jest.x, p.z - scena.jest.z) / (30 + scena.jest.widok * 0.7)) * Math.min(1, 90 / scena.jest.widok) : 0);
+const strona = (p: Punkt): number => (scena.naEkranie(p.x, 0, p.z).x / innerWidth) * 2 - 1;
+/** Dźwięk zdarzenia. Ważne dla gracza słychać zawsze, resztę tylko w pobliżu. */
+function brzmi(z: Zdarzenie): void {
+  const w = (co: Probka, p?: Punkt, najmniej = 0) => dzwiek.graj(co, Math.max(najmniej, slychac(p)), p ? strona(p) : 0);
+  if (z.typ === 'gotowe') { const b = stan.budynek(z.budynek); if (b) w('gotowe', b, stan.osady.find((o) => o.id === b.osada)?.gracz === JA ? 0.25 : 0); }
+  if (z.typ === 'ulepszona' || z.typ === 'zalozona') { const o = stan.osady.find((q) => q.id === z.osada); if (o?.gracz === JA && stan.czas > 1) w('ulepszona', o, 0.6); }
+  if (z.typ === 'teren' && z.gracz === JA && (z.co === 'odbudowali' || z.co === 'znalezli')) w('skarb', undefined, z.co === 'odbudowali' ? 0.9 : 0.45);
+  if (z.typ === 'lud' && z.gracz === JA && (z.co === 'umowa' || z.co === 'sojusz')) w('skarb', undefined, 0.9);
+  if (z.typ === 'poddaje' && z.gracz !== JA) w('rog', undefined, 0.6);
+  if (z.typ !== 'wojna') return;
+  const o = stan.osady.find((q) => q.id === z.miejsce) ?? stan.kraina.lokacja(z.miejsce) ?? z.gdzie;
+  if (z.co === 'mur') w('mur', o, z.na === JA || z.kto === JA ? 0.5 : 0);
+  if (z.co === 'zburzona') w('zburzona', z.gdzie, z.na === JA || z.kto === JA ? 0.7 : 0);
+  if (z.co === 'budzi' || (z.co === 'rusza' && z.na === JA)) w('ryk', o, 0.7);
+}
 /** Najważniejsze chwile obu stron trafiają do kroniki. */
 function doKroniki(z: Zdarzenie): void {
   const t = stan.czas;
@@ -724,6 +921,7 @@ function doKroniki(z: Zdarzenie): void {
 function zdarzenia(): void {
   for (const z of stan.zdarzenia.splice(0)) {
     doKroniki(z);
+    if (!cicho) brzmi(z);
     if (z.typ === 'gotowe' || z.typ === 'wyszkolony') continue;
     if (z.typ === 'wojna') { zWojny(z); continue; }
     if (z.typ === 'lud') { zLudow(z); continue; }
@@ -731,9 +929,10 @@ function zdarzenia(): void {
       napasc = null; wybrane = null; ustawTryb(null); kronika.koniec(stan);
       // Mgła rozstrzyga ostatnia: przed zwycięzcą opada, pokonanego zalewa
       scena.mglaCel = z.wygral === JA ? MGLA_OPADA : MGLA_ZALEWA;
-      ekran(true); continue;
+      zapisz(); if (!cicho) dzwiek.graj(z.wygral === JA ? 'zwyciestwo' : 'porazka');
+      ekranKonca(); continue;
     }
-    if (z.typ === 'poddaje' || z.typ === 'odmowa') { if (z.typ === 'poddaje' && z.gracz !== JA) wiesc('Rywal prosi o pokój'); continue; }
+    if (z.typ === 'poddaje' || z.typ === 'odmowa') { if (z.typ === 'poddaje' && z.gracz !== JA) wiesc('Rywal prosi o pokój'); if (z.typ === 'odmowa' && z.gracz === JA) wiesc('Rywal nie zgodził się na pokój', true); continue; }
     if (z.typ === 'teren') { zTerenu(z); continue; }
     if (z.typ === 'wyszli') { const w = stan.wyprawy.find((q) => q.id === z.wyprawa); if (w?.gracz === JA) wiesc(`Osadnicy ruszyli: ${odmiana(w.ludzie, 'osoba', 'osoby', 'osób')}`); continue; }
     const o = stan.osady.find((q) => q.id === z.osada);
@@ -747,31 +946,76 @@ function zdarzenia(): void {
   }
 }
 let ost = performance.now(), odPaneli = 0, wersjaKropek = -1;
-/** Jeden krok gry: rywal myśli, zaplanowane oddziały ruszają, a potem płynie czas. */
-function tik(): void {
-  rywal.krok(stan);
-  if (napasc && !ruszaj(stan, JA, napasc)) napasc = null;
-  stan.krok(); kronika.krok(stan);
+/** Jeden krok gry: najpierw to, co zaplanował gracz, potem rywal i czas. Ta kolejność jest też w zapisie, więc musi zostać. */
+function tik(): void { atakuj(); partia.krok(); poTiku(); }
+function atakuj(): void { if (napasc && !ruszaj(stan, JA, napasc, rozkaz)) napasc = null; }
+function poTiku(): void { kronika.krok(stan); zdarzenia(); }
+/** Dolicza czas, który upłynął, w partii samotnej, wspólnej albo w powtórce. */
+function uplynelo(dt: number): void {
+  if (wspolna) {
+    if (doOdbudowy) odbuduj();
+    const w = wspolna; cicho = w.nadrabia;
+    reszta = w.uplynelo(reszta, dt, atakuj, poTiku); cicho = false;
+    return;
+  }
+  reszta += dt * predkosc;
+  while (reszta >= TIK && stan.wygral === null) { if (powtorka) { if (!powtorka.tik()) break; poTiku(); } else tik(); reszta -= TIK; }
 }
+const stoi = () => stan.wygral !== null || wstep || (!wspolna && menu.otwarte);
+/** Co słychać w miejscu, na które patrzy kamera. */
+const wokol: Otoczenie = { biom: 0, blisko: 0, woda: 0, osada: 0, bitwa: 0, noc: false };
+let odUcha = 0;
+function nasluchuj(dt: number): void {
+  if ((odUcha -= dt) <= 0) {
+    odUcha = 0.4;
+    const { x, z, widok: w } = scena.jest, o = stan.osady.reduce((n, q) => Math.max(n, 1 - Math.hypot(q.x - x, q.z - z) / 26), 0);
+    let woda = 0;
+    for (let a = 0; a < 8; a++) for (const d of [4, 12, 20]) if (stan.teren.woda(x + Math.cos(a * 0.785) * d, z + Math.sin(a * 0.785) * d) > 0.2) woda += 0.12;
+    Object.assign(wokol, { biom: swiat.biomAt(Math.min(N - 1, Math.max(0, x)), Math.min(N - 1, Math.max(0, z))), blisko: Math.min(1, Math.max(0.12, 1.25 - w / 130)), woda: Math.min(1, woda), osada: Math.max(0, o), noc: scena.pora >= PORY.length - 1, bitwa: stan.wygral !== null ? 0 : Math.min(1, stan.wojna.bitwy.reduce((n, b) => n + slychac(stan.osady.find((q) => q.id === b.miejsce) ?? stan.kraina.lokacja(b.miejsce)), 0)) });
+  }
+  dzwiek.klatka(dt, wokol);
+}
+let bylAlarm = false, odZapisu = 5, odPingu = 0;
 function petla(t: number): void {
-  const dt = Math.min(0.1, (t - ost) / 1000); ost = t;
+  const minelo = Math.min(2, (t - ost) / 1000), dt = Math.min(0.1, minelo); ost = t;
+  if (buduje) { requestAnimationFrame(petla); return; }
   const v = scena.jest.widok * 0.85 * dt, s = (...k: string[]) => (k.some((q) => klawisze.has(q)) ? 1 : 0);
   const mx = s('KeyD', 'ArrowRight') - s('KeyA', 'ArrowLeft'), my = s('KeyS', 'ArrowDown') - s('KeyW', 'ArrowUp');
   if (mx || my) przesun(mx * v, my * v);
-  scena.cel.obrot += (s('KeyQ') - s('KeyE')) * dt * 1.3;
-  // Pod oknem wyboru gra czeka, a po zakończeniu partii zostaje sama mapa
-  const stoi = stan.wygral !== null || !$('#ekran').hidden, tempoGry = stoi ? 0 : predkosc;
-  reszta += dt * tempoGry;
-  while (reszta >= TIK && stan.wygral === null) { tik(); reszta -= TIK; }
+  scena.cel.obrot += (s('KeyQ') - s('KeyE')) * dt * 1.3 + (wstep ? dt * 0.035 : 0);
+  // Sam gracz pod oknem menu ma pauzę, we dwoje gra idzie dalej; po zakończeniu partii zostaje sama mapa
+  const przed = partia.tiki, bylo = reszta;
+  if (!stoi()) uplynelo(wspolna ? minelo : dt);
   zdarzenia();
-  widok.klatka(dt * tempoGry, reszta);
+  const plynie = !stoi() && (partia.tiki !== przed || reszta !== bylo);
+  widok.klatka(plynie ? dt * (wspolna ? wspolna.wspolneTempo : predkosc) : 0, reszta);
   if (wersjaKropek !== stan.wersja) { wersjaKropek = stan.wersja; kropki(); }
-  podglad(); podpisy(); znaki();
-  if ((odPaneli -= dt) <= 0) { odPaneli = 0.2; odswiezPanele(); }
+  podglad(); podpisy(); znaki(); wskaznik(); nasluchuj(dt);
+  if ((odPaneli -= dt) <= 0) {
+    odPaneli = 0.2; odswiezPanele();
+    // Róg odzywa się raz, gdy zaczyna coś grozić, a nie co chwilę
+    const alarm = !!document.querySelector('#alarmy p:not(.dobrze)');
+    if (alarm && !bylAlarm && !stoi()) dzwiek.graj('rog', 0.7);
+    bylAlarm = alarm;
+    if (powtorka) tasma();
+  }
+  if (wspolna && (odPingu -= minelo) <= 0) { odPingu = 2; wspolna.pinguj(); }
+  if ((odZapisu -= minelo) <= 0) { odZapisu = 8; zapisz(); }
   scena.klatka(dt);
   requestAnimationFrame(petla);
 }
-nowaGra(uklad); pora(1);
-$('#laduje').remove();
+function tasma(): void {
+  const p = $<HTMLInputElement>('#tasma input'), { z } = powtorka!;
+  if (document.activeElement === p) return;
+  p.max = String(z.tiki); p.value = String(partia.tiki); $('#tasma b').textContent = minuty(stan.czas); $('#tasma i').textContent = minuty(z.czas);
+}
+// Ukryta karta nie dostaje klatek, a rywal nie może przez to stać: wtedy tyka zwykły zegar
+setInterval(() => { const t = performance.now(); if (t - ost < 400 || !wspolna || buduje || stoi()) return; uplynelo(Math.min(5, (t - ost) / 1000)); ost = t; if ((odPingu -= 0.25) <= 0) { odPingu = 2; wspolna?.pinguj(); } }, 250);
+addEventListener('pagehide', () => { zapisz(); wspolna?.pozegnaj(); });
+otworz(uklad, noweId(), 0); pora(1); guzikiDzwieku();
+{ const p = swiat.starty[0], q = swiat.starty[1]; Object.assign(scena.cel, { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, widok: 150, obrot: -0.5, nachyl: 0.62 }); scena.skocz(); }
+$('#laduje').hidden = true;
+// Link z zaproszeniem otwiera od razu właściwe okno
+if (znajdzKod(location.hash)) { const kod = location.hash; history.replaceState(null, '', location.pathname + location.search); menu.dolacz(kod); } else menu.start();
 requestAnimationFrame(petla);
-Object.assign(window, { gra: { scena, get stan() { return stan; }, get widok() { return widok; }, nowaGra, pora, naprzod: (sek: number) => { for (let i = 0; i < sek / TIK && stan.wygral === null; i++) tik(); }, Bot } });
+Object.assign(window, { gra: { scena, dzwiek, menu, get stan() { return stan; }, get widok() { return widok; }, get partia() { return partia; }, get wspolna() { return wspolna; }, get lacze() { return lacze; }, get ja() { return JA; }, nowaGra, wczytaj, ogladaj, rozkaz, uplynelo, pora, odcisk: () => odcisk(stan), naprzod: (sek: number) => { for (let i = 0; i < sek / TIK && stan.wygral === null; i++) tik(); }, Bot } });

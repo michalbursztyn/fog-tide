@@ -2,7 +2,7 @@
 @font-face{font-family:Corm;src:url(../assets/cormorant-garamond-latin.woff2);font-weight:300 700;unicode-range:U+0000-00FF,U+2000-206F}
 @font-face{font-family:Nun;src:url(../assets/nunito-sans-latin-ext.woff2);font-weight:300 900;unicode-range:U+0100-02FF}
 @font-face{font-family:Nun;src:url(../assets/nunito-sans-latin.woff2);font-weight:300 900;unicode-range:U+0000-00FF,U+2000-206F,U+2212,U+00D7}
-:root{--ink:#e9e2d0;--dim:#aca896;--mark:#d9a24c;--ok:#a9c97a;--zle:#e08466;--night:rgba(17,18,17,.86);--line:rgba(233,226,208,.14)}
+:root{--ja:#c2452b;--on:#4a82ad;--ink:#e9e2d0;--dim:#aca896;--mark:#d9a24c;--ok:#a9c97a;--zle:#e08466;--night:rgba(17,18,17,.86);--line:rgba(233,226,208,.14)}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%;overflow:hidden;background:#0d0f0f;color:var(--ink);font:600 14px/1.45 Nun,system-ui,sans-serif;user-select:none}
 [hidden]{display:none!important}
@@ -128,7 +128,7 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 .przychylnosc{display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--dim)}
 .przychylnosc span{width:44px}.przychylnosc b{min-width:26px;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
 .przychylnosc .tor{position:relative;flex:1;height:9px;border-radius:3px;background:rgba(233,226,208,.13)}
-.przychylnosc .tor i{display:block;height:100%;border-radius:3px;background:#4a82ad}.przychylnosc .tor .ja{background:#c2452b}
+.przychylnosc .tor i{display:block;height:100%;border-radius:3px;background:var(--on)}.przychylnosc .tor .ja{background:var(--ja)}
 .przychylnosc u{position:absolute;top:-3px;width:2px;height:15px;background:var(--mark)}
 #panel .szczebel{margin-top:8px;padding-left:10px;border-left:3px solid var(--line)}#panel .szczebel b{color:var(--dim)}
 #panel .szczebel.jest{border-color:var(--ok)}#panel .szczebel.jest b{color:var(--ok)}
@@ -147,3 +147,24 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 .akcja .tu{color:var(--ok)}
 #ekran .koniec .rywale{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-width:620px){#ekran .koniec .rywale{grid-template-columns:1fr;gap:0}#ekran .koniec dl{grid-template-columns:1fr auto}}
+
+#ekran h1{font:600 54px/.95 Corm,serif;color:#f1e6cc}#ekran>div.startowe{width:min(560px,100%)}
+#ekran .startowe .rywale{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#ekran .minus{color:var(--zle)}
+#ekran textarea{width:100%;margin-top:6px;padding:8px 10px;resize:none;border:1px solid var(--line);border-radius:5px;background:#0d0f0f;color:var(--ink);font:600 12.5px/1.4 Nun,sans-serif;word-break:break-all;user-select:text}
+#ekran textarea:focus-visible{outline:2px solid var(--mark);outline-offset:1px}#ekran textarea:disabled{color:var(--dim)}#ekran textarea::placeholder{color:var(--dim)}
+/* Przed partią i pod powtórką znika to, czego nie da się użyć */
+.wstep #lewa,.wstep #gora,.wstep #osady,.wstep #budowa,.wstep #panel,.wstep #znaki,.wstep #podpisy,.wstep #pomoc,.wstep #wiesci{display:none!important}
+.wstep #ekran{background:linear-gradient(90deg,rgba(9,10,10,.72),rgba(9,10,10,.25))}
+.film #budowa,.film #dalej,.film #pomoc{display:none!important}
+#tasma{display:none}
+.film:not(.wstep) #tasma{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:min(640px,calc(100vw - 24px));padding:9px 10px 9px 16px;background:var(--night);border-radius:7px;font-variant-numeric:tabular-nums}
+#tasma input{flex:1;min-width:0;accent-color:var(--mark)}#tasma i{font-style:normal;color:var(--dim)}#tasma button{padding:6px 12px;border-radius:4px;background:rgba(233,226,208,.08)}#tasma button:hover{color:var(--mark)}
+#wskaznik{position:fixed;left:0;top:0;z-index:5;pointer-events:none}
+#wskaznik::after{content:"";position:absolute;left:-13px;top:-32px;width:26px;height:26px;background:var(--mark);clip-path:polygon(34% 0,66% 0,66% 45%,100% 45%,50% 100%,0 45%,34% 45%);filter:drop-shadow(0 2px 3px #000);animation:pokazuje .7s ease-in-out infinite alternate}
+#wskaznik.dol::after{transform:rotate(180deg);animation:none;top:0}
+@keyframes pokazuje{to{transform:translateY(-9px)}}
+@media (prefers-reduced-motion:reduce){#wskaznik::after{animation:none}}
+.czysto #tasma{display:none!important}
+@media (max-width:620px){#ekran .startowe .rywale{grid-template-columns:1fr;gap:0}#ekran h1{font-size:42px}}
+#ekran .glowna small{color:#4a3710}
+#ekran .rywale .akcja{display:flex;flex-direction:column;justify-content:flex-start}

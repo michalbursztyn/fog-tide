@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Przypływ</title></head>
-<body>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Przypływ Mgły</title></head>
+<body class="wstep">
 <canvas id="c"></canvas>
 <div id="laduje">Buduję mapę…</div>
 <div id="podpisy" hidden></div>
@@ -14,13 +14,15 @@
 <aside id="gora">
   <div class="seg" id="tempo" role="group" aria-label="Prędkość gry"><b id="czas">0:00</b><button data-t="0" title="Pauza (spacja)">Pauza</button><button data-t="1">1×</button><button data-t="2">2×</button><button data-t="4">4×</button></div>
   <div class="seg" id="pory" role="group" aria-label="Pora dnia"></div>
-  <div class="seg"><button id="poziomy" title="Koloruje tarasy według wysokości (T)">Poziomy</button><button id="nowa">Nowa mapa</button></div>
+  <div class="seg"><button id="poziomy" title="Koloruje tarasy według wysokości (T)">Poziomy</button><button id="dzwieki" title="Włącza i wyłącza dźwięki (M)">Dźwięki</button><button id="muzyka" title="Włącza i wyłącza muzykę">Muzyka</button><button id="nowa">Menu</button></div>
 </aside>
 <nav id="osady" aria-label="Twoje osady"></nav>
 <section id="panel" hidden></section>
 <div id="wiesci" role="status"></div>
 <div id="dymek" hidden></div>
 <nav id="budowa" aria-label="Budowa"></nav>
+<div id="tasma" role="group" aria-label="Powtórka"><b>0:00</b><input type="range" min="0" max="1" value="0" step="1" aria-label="Miejsce w powtórce"><i>0:00</i><button>Zakończ</button></div>
+<div id="wskaznik" hidden aria-hidden="true"></div>
 <div id="ekran" hidden></div>
 <p id="pomoc">Przeciągnij, aby przesunąć · kółko przybliża · prawy przycisk obraca widok · R obraca budynek · Esc anuluje</p>
 <script type="module" src="/src/gra/main.ts"></script>

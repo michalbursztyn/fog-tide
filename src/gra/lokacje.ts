@@ -1,5 +1,6 @@
 // Wszystko, co dzieje się poza osadami: znaleziska, ruiny, stada i ludzie, którzy po nie idą.
 // Limitu lokacji nie ma. Hamulcem są ludzie: załoga dalej mieszka i je w swojej osadzie, ale w niej nie pracuje.
+import { cos, hypot, sin } from '../mapa/liczby';
 import { BOR, KOSCI, LEGI, N, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, type Punkt } from '../mapa/swiat';
 import type { RozkazLudu, Sprawa } from './ludy';
 import type { Osada, Stan } from './stan';
@@ -70,7 +71,7 @@ export interface ZdarzenieTerenu {
 /** Co trzeba wysłać, żeby wykonać rozkaz. */
 export interface Potrzeba { ludzie: number; wojsko: Wojsko; /** Najmniej żołnierzy, z którymi można ruszyć. */ min: number; eskorta: number; material: number; /** Sekundy marszu w jedną stronę. */ marsz: number; praca: number }
 
-const odl = (a: Punkt, b: Punkt) => Math.hypot(a.x - b.x, a.z - b.z);
+const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
 export const opis = (l: Lokacja): OpisLokacji => LOKACJE[l.typ];
 /** Promień polany dookoła: drzewa nie mogą zasłaniać budynku ani zwierząt. */
 export const przeswit = (typ: TypLokacji): number => ({ stado: 7, znalezisko: LOKACJE[typ].r + 2, ruina: LOKACJE[typ].r + 2, legowisko: LOKACJE[typ].r + 4, wielkie: LOKACJE[typ].r + 3, lud: LOKACJE[typ].r + 3 })[LOKACJE[typ].rodzaj];
@@ -115,7 +116,7 @@ export function rozstaw(t: Teren, koszt: ArrayLike<number>[]): Miejsce[] {
     const s = swiat.znaki[b];
     let naj = Infinity, best: Punkt | null = null;
     for (let d = s.r * 0.6; d <= s.r + 8; d += 1.5) for (let a = 0; a < 24; a++) {
-      const x = s.x + Math.cos(a * 0.2618) * d, z = s.z + Math.sin(a * 0.2618) * d, i = t.najblizsze(x, z, 1);
+      const x = s.x + cos(a * 0.2618) * d, z = s.z + sin(a * 0.2618) * d, i = t.najblizsze(x, z, 1);
       if (i < 0 || !Number.isFinite(koszt[0][i]) || !Number.isFinite(koszt[1][i]) || t.woda(x, z) > 0) continue;
       const [dol, gora] = t.zakres(x, z, 3), w = Math.max(0, gora - dol - 0.8) * 8 + Math.abs(d - s.r) + Math.abs(koszt[0][i] - koszt[1][i]) * 0.15;
       if (w < naj) { naj = w; best = { x, z }; }
@@ -125,7 +126,7 @@ export function rozstaw(t: Teren, koszt: ArrayLike<number>[]): Miejsce[] {
   // Ludy mieszkają w biomach wspólnych dla obu graczy: komu dalej do jednego, temu ma być bliżej do drugiego
   const miejscaLudow = (Object.keys(LUDY) as TypLudu[]).map((typ) => wolne.filter((q) => q.biom === LUDY[typ].biom && out.every((p) => odl(p, q) >= 22)).map((q) => {
     let rowno = 0;
-    for (let a = 0; a < 12; a++) for (const d of [5, 9]) if (!t.przeszkoda(q.x + Math.cos(a * 0.5236) * d, q.z + Math.sin(a * 0.5236) * d, 2, 2.2)) rowno++;
+    for (let a = 0; a < 12; a++) for (const d of [5, 9]) if (!t.przeszkoda(q.x + cos(a * 0.5236) * d, q.z + sin(a * 0.5236) * d, 2, 2.2)) rowno++;
     return { q, typ, roznica: q.k[0] - q.k[1], w: Math.abs(q.k[0] - q.k[1]) + (q.k[0] + q.k[1]) / 4 - rowno * 4 };
   }).sort((a, b) => a.w - b.w).slice(0, 120));
   let najLudy = Infinity, ludy: Miejsce[] = [];
