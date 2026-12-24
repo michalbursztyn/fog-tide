@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BRYLY } from './bryly';
 import { atlas } from './duszki';
-import { MALUNEK, U, cienRzeczy, drobiny, malowanie, mgla, naEkran, obraz, rzecz, teren, trawa, woda } from './material';
+import { MALUNEK, U, WODA, cienRzeczy, drobiny, malowanie, mgla, naEkran, obraz, rzecz, teren, trawa, woda } from './material';
 import { rozsyp } from './rozsyp';
 import { G, N, lin, type Swiat } from './swiat';
 import { hash, ramp } from './szum';
@@ -24,7 +24,7 @@ export class Scena {
   private F = { tDepth: { value: null as THREE.Texture | null }, uInv: { value: new THREE.Matrix4() }, uFwd: { value: new THREE.Vector3() }, uMgSl: { value: new THREE.Vector3() }, uMgCi: { value: new THREE.Vector3() }, uMgGl: { value: new THREE.Vector3() }, uMgla: { value: 0.6 }, uOpar: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 1, -99)) } };
   private O = { tScene: { value: null as THREE.Texture | null }, tFog: { value: null as THREE.Texture | null }, tDepth: this.F.tDepth, uInv: this.F.uInv, uPx: { value: new THREE.Vector2() }, uHaze: { value: new THREE.Vector3() }, uCienie: { value: new THREE.Vector3() }, uSwiatla: { value: new THREE.Vector3() }, uZakres: { value: DALEKO - BLISKO }, uEksp: { value: 1 }, uNas: { value: 0.9 }, uTy: { value: 6 }, uHz: { value: 0.015 } };
   private E = { t: { value: null as THREE.Texture | null }, uE: { value: new THREE.Vector2() }, uR: { value: new THREE.Vector2() }, uO: { value: new THREE.Vector2() }, uSkala: { value: 3 } };
-  private mM = mgla(this.F); private mO = obraz(this.O); private mE = naEkran(this.E); readonly mat = { teren: teren(), kol: rzecz(true), stoi: rzecz(false), cien: cienRzeczy(), trawa: trawa(), woda: woda(), gleba: new THREE.MeshBasicMaterial() }; private geo = new Map<string, THREE.BufferGeometry>();
+  private mM = mgla(this.F); private mO = obraz(this.O); private mE = naEkran(this.E); readonly mat = { teren: teren(), kol: rzecz(true), stoi: rzecz(false), zywe: rzecz(false, true), cien: cienRzeczy(), trawa: trawa(), woda: woda(), gleba: new THREE.MeshBasicMaterial() }; private geo = new Map<string, THREE.BufferGeometry>();
   /** Rzeczy i kępy traw w koszykach 8×8 pól, żeby dało się je usunąć w wybranym miejscu. */
   private spis = new Map<number, { id: string; x: number; z: number; m: THREE.InstancedMesh; i: number }[]>(); private kepy = new Map<number, { x: number; z: number; g: THREE.InstancedBufferGeometry; i: number }[]>();
   private maska = new Uint8Array(0); private blask = { baza: new Float32Array(0), gl: new Uint16Array(0) }; private mMal!: THREE.ShaderMaterial; private slonce: { c: THREE.OrthographicCamera; d: THREE.Vector3 } | null = null;
@@ -69,9 +69,12 @@ export class Scena {
     bok((i) => i, () => G - 1, 0, 1, false); bok((i) => i, () => 0, 0, -1, true); bok(() => G - 1, (i) => i, 1, 0, true); bok(() => 0, (i) => i, -1, 0, false); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3)); const m = new THREE.Mesh(g, this.mat.teren); m.userData.cien = this.mat.gleba; this.grupa.add(m);
   }
   private wody(w: Swiat): void {
-    const id = new Int32Array(G * G).fill(-1), p: number[] = [], f: number[] = [], ix: number[] = []; const v = (x: number, z: number) => { const i = z * G + x; if (id[i] < 0) { id[i] = p.length / 3; const X = x / 2, Z = z / 2; p.push(X, w.wodaH[i], Z); let a = 0, b = 0; const r = lin(w.rzeka, X, Z); if (r < 7) { let bd = 1e9, bk = 0; w.nurt.forEach((q, k) => { const d = (q.x - X) ** 2 + (q.z - Z) ** 2; if (d < bd) { bd = d; bk = k; } }); const s = w.nurt[Math.max(0, bk - 2)], e = w.nurt[Math.min(w.nurt.length - 1, bk + 2)], l = Math.hypot(e.x - s.x, e.z - s.z) || 1, sl = ramp(7, 4, r); a = ((e.x - s.x) / l) * sl; b = ((e.z - s.z) / l) * sl; } f.push(a, b); } return id[i]; };
+    const id = new Int32Array(G * G).fill(-1), p: number[] = [], f: number[] = [], ton: number[] = [], ix: number[] = [];
+    // Woda przechodzi z jednego biomu w drugi stopniowo: barwa i przejrzystość to średnia z okolicy
+    const odcien = (X: number, Z: number): number[] => { const s = [0, 0, 0, 0, 0]; for (let i = 0; i < 19; i++) { const a = i * 2.39996, r = Math.sqrt(i / 19) * 15, b = w.biomAt(Math.min(N - 1, Math.max(0, X + Math.cos(a) * r)), Math.min(N - 1, Math.max(0, Z + Math.sin(a) * r))); WODA[b].forEach((v, j) => { s[j] += v / 19; }); if (b === 2) s[4] += 1 / 19; } return s; };
+    const v = (x: number, z: number) => { const i = z * G + x; if (id[i] < 0) { id[i] = p.length / 3; const X = x / 2, Z = z / 2; p.push(X, w.wodaH[i], Z); let a = 0, b = 0; const r = lin(w.rzeka, X, Z); if (r < 7) { let bd = 1e9, bk = 0; w.nurt.forEach((q, k) => { const d = (q.x - X) ** 2 + (q.z - Z) ** 2; if (d < bd) { bd = d; bk = k; } }); const s = w.nurt[Math.max(0, bk - 2)], e = w.nurt[Math.min(w.nurt.length - 1, bk + 2)], l = Math.hypot(e.x - s.x, e.z - s.z) || 1, sl = ramp(7, 4, r); a = ((e.x - s.x) / l) * sl; b = ((e.z - s.z) / l) * sl; } const o = odcien(X, Z); f.push(a, b, o[4]); ton.push(o[0], o[1], o[2], o[3]); } return id[i]; };
     for (let z = 0; z < G - 1; z++) for (let x = 0; x < G - 1; x++) { const q = [z * G + x, z * G + x + 1, (z + 1) * G + x, (z + 1) * G + x + 1]; if (q.some((i) => w.wodaH[i] < -50) || !q.some((i) => w.h[i] < w.wodaH[i] + 0.05)) continue; const a = v(x, z), b = v(x + 1, z), c = v(x, z + 1), d = v(x + 1, z + 1); ix.push(a, c, b, b, c, d); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aBieg', new THREE.Float32BufferAttribute(f, 2)); g.setIndex(ix); const m = new THREE.Mesh(g, this.mat.woda); m.userData.bezCienia = true; m.frustumCulled = false; this.grupa.add(m);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aBieg', new THREE.Float32BufferAttribute(f, 3)); g.setAttribute('aTon', new THREE.Float32BufferAttribute(ton, 4)); g.setIndex(ix); const m = new THREE.Mesh(g, this.mat.woda); m.userData.bezCienia = true; m.frustumCulled = false; this.grupa.add(m);
   }
   private rzeczy(R: ReturnType<typeof rozsyp>): void {
     const K = 4, KR = N / K, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(); let n = 0;

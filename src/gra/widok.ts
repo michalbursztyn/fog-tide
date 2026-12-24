@@ -5,9 +5,11 @@ import { hash } from '../mapa/szum';
 import type { Scena } from '../mapa/scena';
 import { opis, przeswit, type Lokacja } from './lokacje';
 import { opisLudu, rozmiar, type Lud } from './ludy';
+import type { Ruch } from './modeleCialo';
 import { DYM, FACHY, MODELE, modelBudynku, modelDworu, schody as modelSchodow, type Fach } from './modele';
 import { TURKUS } from './modeleOdnog';
 import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
+import { bieg, dogon, krokow, praca, skrec } from './widokRuchu';
 import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
 import { ROZMIAR, TROFEUM, WALCZACY, jestJednostka } from './modeleWalki';
 import { mur } from './mury';
@@ -29,8 +31,13 @@ const GORA = new THREE.Vector3(0, 1, 0), BOK = new THREE.Vector3(0, 0, 1);
 interface Ludek {
   osada: number; fach: Fach | Ktokolwiek; /** Budynek, w którym pracuje; 0, gdy wolny. */ praca: number;
   x: number; z: number; kat: number; droga: Punkt[]; przeszedl: number; razem: number; czeka: number; wPracy: boolean; nr: number;
+  /** Chwila kroku, jak szeroko teraz idzie i dokąd zwrócony jest na ekranie: skręca, a nie przeskakuje. */ faza: number; chod: number; zwrot: number;
 }
 type Wymien = (id: string, klucz: string, x: number, z: number, r: number, zrob: () => Postawiony, cien?: number) => void;
+/** Jeden egzemplarz powtarzanego modelu, w razie potrzeby rozciągnięty. */
+interface Kawalek { x: number; y: number; z: number; kat: number; sx?: number; sy?: number; sz?: number }
+/** Ile ziemia opada pod budynkiem najbardziej, przy jakiej wysokości pale zastępują podmurówkę, i grubość jednej jej warstwy. */
+const NAJWIEKSZY_SPADEK = 3.7, NA_PALE = 1.35, WARSTWA = 0.42;
 interface Postawiony { klucz: string; rzeczy: THREE.Object3D[]; y: number; smigla?: THREE.InstancedMesh; dym: THREE.Vector3[] }
 
 /** Wykute w zboczu albo porzucone na ziemi: nie potrzebują podmurówki. */
@@ -41,7 +48,7 @@ export class Widok {
   private readonly geo = new Map<string, THREE.BufferGeometry>();
   private readonly stoi = new Map<string, Postawiony>();
   private readonly ludzie = new Map<number, Ludek[]>();
-  private readonly tlum = new Map<string, { m: THREE.InstancedMesh; ile: number }>();
+  private readonly tlum = new Map<string, { m: THREE.InstancedMesh; ile: number; ruch: THREE.InstancedBufferAttribute | null }>();
   private readonly kraina: WidokKrainy;
   private wersja = -1;
   private odLudzi = 0;
@@ -59,10 +66,10 @@ export class Widok {
     this.podglad.userData.bezCienia = true;
     scena.scene.add(this.grupa, this.podglad);
     this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY);
-    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'pocisk', 'slad', 'woz', 'klab', ...ZWIERZETA.flatMap((q) => [q, `${q}Pasie`]), 'ptakGora', 'ptakDol', 'ptakSiedzi']) {
-      const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, scena.mat.stoi, NAJWIECEJ);
+    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'pocisk', 'slad', 'woz', 'klab', ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
+      const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, this.material(g), NAJWIECEJ);
       m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
-      this.grupa.add(m); this.tlum.set(f, { m, ile: 0 });
+      this.grupa.add(m); this.tlum.set(f, { m, ile: 0, ruch: g.hasAttribute('aStaw') ? (g.getAttribute('aCap') as THREE.InstancedBufferAttribute) : null });
     }
     const g = new THREE.CircleGeometry(0.34, 6).rotateX(-Math.PI / 2);
     this.punkty = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, opacity: 0.8 }), 900);
@@ -96,35 +103,56 @@ export class Widok {
     g.setAttribute('aCap', new THREE.InstancedBufferAttribute(new Float32Array(ile * 4), 4));
     return g;
   }
+  /** Ciała mają stawy, więc rusza nimi osobny materiał. */
+  private material(g: THREE.BufferGeometry): THREE.Material { return g.hasAttribute('aStaw') ? this.scena.mat.zywe : this.scena.mat.stoi; }
   private ustaw(x: number, y: number, z: number, obrot: number, sx = 1, sy = 1, sz = 1, wznosi = 0): THREE.Matrix4 {
     this.q.setFromAxisAngle(GORA, -obrot);
     if (wznosi) this.q.multiply(new THREE.Quaternion().setFromAxisAngle(BOK, wznosi));
     return this.m4.compose(new THREE.Vector3(x, y, z), this.q, new THREE.Vector3(sx, sy, sz));
   }
   private jeden(g: THREE.BufferGeometry, cien = true): THREE.InstancedMesh {
-    const m = new THREE.InstancedMesh(g, this.scena.mat.stoi, 1);
+    const m = new THREE.InstancedMesh(g, this.material(g), 1);
     if (cien) m.userData.cien = this.scena.mat.cien; else m.userData.bezCienia = true;
     return m;
   }
-  /** Model ustawiony na ziemi, z podmurówką, gdy teren pod nim jest nierówny. */
-  private postaw(nazwa: string, x: number, z: number, r: number, obrot: number, gracz: number, sy = 1, barwa = BARWY[gracz], mur = 0.4): { rzeczy: THREE.InstancedMesh[]; y: number } {
-    const [dol, gora] = this.s.teren.zakres(x, z, r * 0.85), y = gora - dol > mur ? gora - 0.05 : (gora + dol) / 2;
+  /**
+   * Najniższy i najwyższy grunt pod budynkiem, ale tylko ten, na którym on stoi. Ściana tarasu to nie jest nierówność:
+   * fundament nie schodzi po niej na niższy poziom, tylko trzyma się tego, na którym jest większość budynku.
+   */
+  private grunt(x: number, z: number, r: number, najwyzej: number): [number, number] {
+    const { wys } = this.s.teren.swiat, probki: number[] = [];
+    for (let b = -r; b <= r; b += r / 3) for (let a = -r; a <= r; a += r / 3) if (Math.hypot(a, b) <= r * 1.05) probki.push(wys(x + a, z + b));
+    // Pod samą ścianą przymierza się na jej szczycie, bo na dole skała by go zakryła
+    const srodek = wys(x, z), y0 = probki.filter((y) => y > srodek + najwyzej).length > probki.length * 0.3 ? Math.max(...probki) : srodek;
+    probki.push(srodek);
+    const blisko = probki.filter((y) => Math.abs(y - y0) <= najwyzej), gora = Math.max(...blisko);
+    return [Math.max(gora - najwyzej, Math.min(...blisko)), gora];
+  }
+  /**
+   * Model ustawiony na ziemi. Na nierównym mały budynek trochę wcina się w stok, a resztę wyrównuje niska podmurówka;
+   * gdy spadek jest większy, stoi na palach, z których każdy sięga dokładnie do ziemi pod sobą.
+   */
+  private postaw(nazwa: string, x: number, z: number, r: number, obrot: number, gracz: number, sy = 1, barwa = BARWY[gracz], mur = 0.4, najwyzej = NAJWIEKSZY_SPADEK): { rzeczy: THREE.InstancedMesh[]; y: number } {
+    const [dol, gora] = this.grunt(x, z, r * 0.85, najwyzej), rowno = gora - dol <= mur, y = rowno ? (gora + dol) / 2 : gora - 0.05 - (r < 4 ? Math.min(0.6, (gora - dol) * 0.3) : 0);
     const m = this.jeden(this.zNazwa(nazwa, 1, barwa));
     m.setMatrixAt(0, this.ustaw(x, y, z, obrot, 1, sy, 1));
-    const rzeczy = [m];
-    if (gora - dol > mur) {
-      const p = this.jeden(this.zNazwa('podmurowka'));
-      p.setMatrixAt(0, this.ustaw(x, dol - 0.3, z, obrot, r * 1.75, y - dol + 0.34, r * 1.6));
-      rzeczy.push(p);
+    const rzeczy = [m], bok = r * 1.75, dl = r * 1.6;
+    if (!rowno && y - dol > NA_PALE && r < 4) {
+      const c = Math.cos(obrot), k = Math.sin(obrot), pale: Kawalek[] = [];
+      for (const u of [-0.44, 0, 0.44]) for (const w of [-0.44, 0, 0.44]) { const X = x + u * bok * c - w * dl * k, Z = z + u * bok * k + w * dl * c, ziemia = Math.max(dol, Math.min(y - 0.2, this.s.teren.swiat.wys(X, Z))) - 0.35; pale.push({ x: X, y: ziemia, z: Z, kat: obrot, sy: y - ziemia }); }
+      rzeczy.push(this.wiele('pal', pale, '#ffffff'), this.wiele('pomost', [{ x, y: y - 0.26, z, kat: obrot, sx: bok, sy: 0.3, sz: dl }], '#ffffff'));
+    } else if (!rowno) {
+      const n = Math.max(1, Math.ceil((y - dol + 0.25) / WARSTWA));
+      rzeczy.push(this.wiele('podmurowka', Array.from({ length: n }, (_, i) => ({ x, y: y + 0.04 - (i + 1) * WARSTWA, z, kat: obrot + (i % 2) * Math.PI, sx: bok * (1 + i * 0.025), sy: WARSTWA, sz: dl * (1 + i * 0.025) })), '#ffffff'));
     }
     for (const q of rzeczy) q.computeBoundingSphere();
     return { rzeczy, y };
   }
   /** Wiele takich samych rzeczy naraz, na przykład kawałki muru. */
-  private wiele(nazwa: string, gdzie: { x: number; y: number; z: number; kat: number }[], barwa: string): THREE.InstancedMesh {
+  private wiele(nazwa: string, gdzie: Kawalek[], barwa: string): THREE.InstancedMesh {
     const m = new THREE.InstancedMesh(this.ubierz(MODELE[nazwa]().geometria(), gdzie.length, barwa), this.scena.mat.stoi, gdzie.length);
     m.userData.cien = this.scena.mat.cien; m.userData.wlasne = true;
-    gdzie.forEach((p, i) => m.setMatrixAt(i, this.ustaw(p.x, p.y, p.z, p.kat)));
+    gdzie.forEach((p, i) => m.setMatrixAt(i, this.ustaw(p.x, p.y, p.z, p.kat, p.sx, p.sy, p.sz)));
     m.computeBoundingSphere();
     return m;
   }
@@ -323,7 +351,7 @@ export class Widok {
       for (const t of brak) {
         const l = wolne.pop();
         if (l) { Object.assign(l, t); l.wPracy = false; if (!l.droga.length) l.czeka = Math.min(l.czeka, 1); zostaje.push(l); }
-        else { const nr = ++this.nr, a = hash(nr, 1, 3) * 6.283; zostaje.push({ osada: o.id, ...t, x: o.x + Math.cos(a) * (6.5 + hash(nr, 3, 3) * 5), z: o.z + Math.sin(a) * (6.5 + hash(nr, 3, 3) * 5), kat: a, droga: [], przeszedl: 0, razem: 0, czeka: hash(nr, 2, 3) * 4, wPracy: false, nr }); }
+        else { const nr = ++this.nr, a = hash(nr, 1, 3) * 6.283; zostaje.push({ osada: o.id, ...t, x: o.x + Math.cos(a) * (6.5 + hash(nr, 3, 3) * 5), z: o.z + Math.sin(a) * (6.5 + hash(nr, 3, 3) * 5), kat: a, droga: [], przeszedl: 0, razem: 0, czeka: hash(nr, 2, 3) * 4, wPracy: false, nr, faza: nr, chod: 0, zwrot: a }); }
       }
       this.ludzie.set(o.id, zostaje);
     }
@@ -366,11 +394,12 @@ export class Widok {
     for (let i = 1; i < n; i++) if (!this.wolno({ x: a.x + ((b.x - a.x) * i) / n, z: a.z + ((b.z - a.z) * i) / n })) return false;
     return true;
   }
-  private rysuj(co: string, x: number, y: number, z: number, kat: number, skala = 1, barwa?: string, jasnosc = 1, wznosi = 0): void {
+  private rysuj(co: string, x: number, y: number, z: number, kat: number, skala = 1, barwa?: string, jasnosc = 1, wznosi = 0, ruch?: Ruch): void {
     const t = this.tlum.get(co)!;
     if (t.ile >= NAJWIECEJ) return;
     t.m.setMatrixAt(t.ile, this.ustaw(x, y, z, kat, skala, skala, skala, wznosi));
     if (barwa) { const c = KOLORY.get(barwa) ?? KOLORY.set(barwa, new THREE.Color(barwa)).get(barwa)!; (t.m.geometry.getAttribute('aTint') as THREE.InstancedBufferAttribute).setXYZ(t.ile, c.r * jasnosc, c.g * jasnosc, c.b * jasnosc); }
+    if (t.ruch) t.ruch.setXYZW(t.ile, ruch?.faza ?? 0, ruch?.chod ?? 0, ruch?.cios ?? 0, ruch?.poza ?? 0);
     t.ile++;
   }
 
@@ -378,37 +407,43 @@ export class Widok {
   klatka(dt: number, reszta: number): void {
     const { s } = this;
     // Zburzona osada znika od razu razem ze swoimi ludźmi
-    if (this.wersja !== s.wersja) this.odLudzi = 0;
+    const zmiana = this.wersja !== s.wersja;
     if (this.wersja !== s.wersja || s.budynki.some((b) => b.budowa) || s.osady.some((o) => o.umacnia) || s.kraina.lokacje.some((l) => l.budowa) || this.murSieZmienil()) { this.wersja = s.wersja; this.odswiez(); }
-    if ((this.odLudzi -= dt) <= 0) { this.odLudzi = 0.5; this.przydziel(); }
+    if ((this.odLudzi -= dt) <= 0 || zmiana) { this.odLudzi = 0.5; this.przydziel(); }
     this.tlum.forEach((t) => (t.ile = 0));
     const blisko = this.scena.jest.widok < 230;
     for (const lista of this.ludzie.values()) for (const l of lista) {
-      if (l.droga.length) {
+      const idzie = l.droga.length > 0, skala = ROZMIAR[l.fach as Ktokolwiek]?.skala ?? 1.15;
+      l.chod = dogon(l.chod, idzie ? 1 : 0, dt * 6); if (idzie) l.faza += krokow(l.fach, skala, dt * CHOD);
+      if (idzie) {
         l.przeszedl += dt * CHOD;
         const p = naDrodze(l.droga, l.przeszedl);
         l.x = p.x; l.z = p.z; if (l.razem > 0.2) l.kat = p.kat;
         if (l.przeszedl >= l.razem) l.droga = [];
       } else if ((l.czeka -= dt) <= 0) this.dalej(l);
       if (!blisko) continue;
-      const krok = l.droga.length ? Math.abs(Math.sin(l.przeszedl * 4.2 + l.nr)) * 0.13 : 0, b = l.praca ? this.stoi.get(`b${l.praca}`) : undefined, bud = l.praca ? s.budynek(l.praca) : undefined;
+      l.zwrot = skrec(l.zwrot, l.kat, dt * 7);
+      const b = l.praca ? this.stoi.get(`b${l.praca}`) : undefined, bud = l.praca ? s.budynek(l.praca) : undefined;
       let y = s.teren.podNogami(l.x, l.z);
       if (b && bud && bud.rodzaj === 'pole' && Math.hypot(bud.x - l.x, bud.z - l.z) < 3.2) y = Math.max(y, b.y + 0.1);
-      this.rysuj(l.fach, l.x, y + krok, l.z, l.kat, ROZMIAR[l.fach as Ktokolwiek]?.skala ?? 1.15, BARWY[s.osada(l.osada).gracz]);
+      // Przy swoim miejscu pracy macha narzędziem, dopóki nie pójdzie dalej
+      const robi = bud && l.wPracy && !idzie && Math.hypot(bud.x - l.x, bud.z - l.z) < (BUDYNKI[bud.rodzaj].zasieg ?? 0) + 5, ruch: Ruch = { faza: l.faza, chod: l.chod, cios: robi ? praca(this.czasDymu * 0.62 + l.nr * 0.37) : 0, poza: l.fach === 'taran' || l.fach === 'katapulta' ? l.przeszedl : 0 };
+      this.rysuj(l.fach, l.x, y - bieg(l.fach, skala, ruch), l.z, l.zwrot, skala, BARWY[s.osada(l.osada).gracz], 1, 0, ruch);
     }
     for (const w of s.wyprawy) {
       const ile = w.przeszla + s.kraina.predkosc(w.gracz) * reszta, woz = naDrodze(w.droga, ile);
-      this.rysuj('woz', woz.x, s.teren.podNogami(woz.x, woz.z), woz.z, woz.kat, 1.1, BARWY[w.gracz]);
+      this.rysuj('woz', woz.x, s.teren.podNogami(woz.x, woz.z), woz.z, woz.kat, 1.1, BARWY[w.gracz], 1, 0, { faza: krokow('woz', 1.1, ile), chod: 0.5, poza: ile / 1.1 });
       const zolnierze = rodzaje(w.wojsko).flatMap((k) => Array<Ktokolwiek>(w.wojsko[k]!).fill(k));
       for (let i = 0; i < w.ludzie + zolnierze.length; i++) {
         const p = naDrodze(w.droga, Math.max(0, ile - 3.4 - Math.floor(i / 2) * 1.3)), b = (i % 2 ? 0.6 : -0.6) + (hash(i, w.id, 4) - 0.5) * 0.5, x = p.x - Math.sin(p.kat) * b, z = p.z + Math.cos(p.kat) * b;
-        this.rysuj(zolnierze[i] ?? 'osadnik', x, s.teren.podNogami(x, z) + Math.abs(Math.sin(ile * 4 + i)) * 0.12, z, p.kat, 1.15, BARWY[w.gracz]);
+        const kto = zolnierze[i] ?? 'osadnik', skala = ROZMIAR[kto as Ktokolwiek]?.skala ?? 1.15, ruch: Ruch = { faza: krokow(kto, skala, ile) + i * 1.3, chod: 1, poza: ile * +(kto === 'taran' || kto === 'katapulta') };
+        this.rysuj(kto, x, s.teren.podNogami(x, z) - bieg(kto, skala, ruch), z, p.kat, skala, BARWY[w.gracz], 1, 0, ruch);
       }
     }
     for (const sz of s.szlaki) for (let i = 0; i < 2; i++) {
       if (sz.dlugosc < 4) continue;
       const t = ((s.czas + reszta) * 3 + i * sz.dlugosc) % (sz.dlugosc * 2), tam = t < sz.dlugosc, p = naDrodze(sz.droga, tam ? t : sz.dlugosc * 2 - t);
-      this.rysuj('woz', p.x, s.teren.podNogami(p.x, p.z), p.z, p.kat + (tam ? 0 : Math.PI), 1, BARWY[s.osada(sz.z).gracz]);
+      this.rysuj('woz', p.x, s.teren.podNogami(p.x, p.z), p.z, p.kat + (tam ? 0 : Math.PI), 1, BARWY[s.osada(sz.z).gracz], 1, 0, { faza: krokow('woz', 1, t), chod: 0.5, poza: t });
     }
     this.kraina.klatka(dt, reszta, blisko);
     this.scena.opary(this.kraina.opary);
@@ -423,7 +458,11 @@ export class Widok {
       this.m4.compose(new THREE.Vector3(b.x + c * 1.62, p.y + 4.1, b.z + k * 1.62), this.q.setFromAxisAngle(GORA, -b.obrot).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.czasDymu * (0.25 + b.wydajnosc))), new THREE.Vector3(1, 1, 1));
       p.smigla.setMatrixAt(0, this.m4); p.smigla.instanceMatrix.needsUpdate = true;
     }
-    this.tlum.forEach((t) => { t.m.count = t.ile; t.m.instanceMatrix.needsUpdate = true; t.m.geometry.getAttribute('aTint').needsUpdate = true; });
+    // Do karty graficznej jadą tylko te sztuki, które naprawdę widać
+    this.tlum.forEach((t) => {
+      t.m.count = t.ile;
+      if (t.ile) for (const a of [t.m.instanceMatrix, t.m.geometry.getAttribute('aTint') as THREE.InstancedBufferAttribute, t.ruch]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, t.ile * a.itemSize); a.needsUpdate = true; }
+    });
   }
 
   // ───────── Podgląd stawiania i zaznaczenie ─────────
@@ -443,6 +482,7 @@ export class Widok {
   }
   zaznacz(x: number, z: number, r: number, zasieg = 0): void { this.obrecz(x, z, r, '#e8dcc0', this.scena.jest.widok > 110 ? 0.9 : 0.28); if (zasieg) this.obrecz(x, z, zasieg, '#c9a45a', 0.18); }
   podgladBudynku(o: Osada, rodzaj: Rodzaj, x: number, z: number, obrot: number, wolno: boolean): void {
+    // Tam, gdzie i tak nie stanie, przymierza się bez wysokich fundamentów
     const op = BUDYNKI[rodzaj], kolor = wolno ? '#9fc46a' : '#c4523a';
     if (rodzaj === 'schody') {
       const s = this.s.teren.schody(x, z);
@@ -451,7 +491,7 @@ export class Widok {
       this.obrecz(s.dol.x, s.dol.z, 1.1, kolor); this.obrecz(s.gora.x, s.gora.z, 1.1, kolor);
       return;
     }
-    const p = this.postaw(modelBudynku(rodzaj, o.poziom, 0, this.s.kraina.ma(o.gracz, 'wapno')), x, z, op.r, obrot, o.gracz, 1, undefined, rodzaj === 'przystan' ? 9 : undefined);
+    const p = this.postaw(modelBudynku(rodzaj, o.poziom, 0, this.s.kraina.ma(o.gracz, 'wapno')), x, z, op.r, obrot, o.gracz, 1, undefined, rodzaj === 'przystan' ? 9 : undefined, wolno ? undefined : 0.7);
     for (const m of p.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
     this.podglad.add(...p.rzeczy); this.obrecz(x, z, op.r, kolor);
     if (op.zasieg && rodzaj !== 'kamieniolom') this.obrecz(x, z, op.zasieg, '#c9a45a', 0.18);

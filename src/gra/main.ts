@@ -977,8 +977,11 @@ function nasluchuj(dt: number): void {
 }
 let bylAlarm = false, odZapisu = 5, odPingu = 0;
 function petla(t: number): void {
-  const minelo = Math.min(2, (t - ost) / 1000), dt = Math.min(0.1, minelo); ost = t;
-  if (buduje) { requestAnimationFrame(petla); return; }
+  // Najpierw następna klatka: jeden błąd w rysowaniu nie może zatrzymać gry na dobre
+  requestAnimationFrame(petla);
+  // Po wczytaniu zegar bywa o ułamek przed klatką, a czas nie może iść do tyłu
+  const minelo = Math.min(2, Math.max(0, t - ost) / 1000), dt = Math.min(0.1, minelo); ost = t;
+  if (buduje) return;
   const v = scena.jest.widok * 0.85 * dt, s = (...k: string[]) => (k.some((q) => klawisze.has(q)) ? 1 : 0);
   const mx = s('KeyD', 'ArrowRight') - s('KeyA', 'ArrowLeft'), my = s('KeyS', 'ArrowDown') - s('KeyW', 'ArrowUp');
   if (mx || my) przesun(mx * v, my * v);
@@ -1002,7 +1005,6 @@ function petla(t: number): void {
   if (wspolna && (odPingu -= minelo) <= 0) { odPingu = 2; wspolna.pinguj(); }
   if ((odZapisu -= minelo) <= 0) { odZapisu = 8; zapisz(); }
   scena.klatka(dt);
-  requestAnimationFrame(petla);
 }
 function tasma(): void {
   const p = $<HTMLInputElement>('#tasma input'), { z } = powtorka!;

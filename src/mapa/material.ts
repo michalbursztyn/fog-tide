@@ -107,24 +107,65 @@ void main(){
 // ───────── Drzewa, skały, kości ─────────
 const VS_RZECZ = (cien: boolean) => `
 attribute vec3 aCol, aTint; attribute vec4 aCard, aCap; attribute vec2 aInfo; varying vec3 vC, vN, vP; varying vec2 vUv; varying vec4 vCap; varying vec2 vI;
+#ifdef RUCH
+// Ciało: staw (oś obrotu i wysokość kolana) i to, jak mocno kończynę rusza krok, zamach, druga poza i oddech. aCap niesie chwilę ruchu tej sztuki.
+attribute vec4 aStaw, aSila;
+void obroc(inout vec2 p, inout vec2 n, vec2 o, float a){ float c = cos(a), s = sin(a); p -= o; p = o + vec2(p.x * c - p.y * s, p.x * s + p.y * c); n = vec2(n.x * c - n.y * s, n.x * s + n.y * c); }
+#endif
 void main(){
-  vec4 p = instanceMatrix * vec4(position, 1.0); float sk = length(instanceMatrix[1].xyz); vN = normalize(mat3(instanceMatrix) * normal);
+  vec3 q = position, m = normal;
+  #ifdef RUCH
+  float a0 = aSila.x * sin(aCap.x) * aCap.y + aSila.y * aCap.z + aSila.z * aCap.w + aSila.w * sin(uTime * 1.6 + aCap.x);
+  if (aStaw.w > 1.5) obroc(q.xz, m.xz, aStaw.xy, a0); else if (abs(aStaw.w) > 0.5) obroc(q.zy, m.zy, aStaw.xy, a0 * aStaw.w); else {
+    if (aStaw.z > -50.0) obroc(q.xy, m.xy, aStaw.xz, -smoothstep(aStaw.z + 0.08, aStaw.z - 0.08, q.y) * (max(0.0, sign(aSila.x) * cos(aCap.x)) * 1.5 + 0.12) * aCap.y);
+    obroc(q.xy, m.xy, aStaw.xy, a0); }
+  #endif
+  vec4 p = instanceMatrix * vec4(q, 1.0); float sk = length(instanceMatrix[1].xyz); vN = normalize(mat3(instanceMatrix) * m);
   ${cien ? '' : `#ifdef KOLYSZ
   float a = position.y * position.y * 0.0022 * (aInfo.x >= 0.0 || aInfo.y == 1.0 ? 1.0 : 0.5); p.x += a * (sin(uTime * 1.1 + instanceMatrix[3].x * 0.2 + instanceMatrix[3].z * 0.15) + 0.35 * sin(uTime * 2.7 + p.y + p.x));
   #endif`}
   if (aInfo.x >= 0.0) { ${cien ? 'p.xyz += (uSunRight * aCard.x + uSunUp * aCard.y) * sk;' : 'p.xyz += (uRight * aCard.x + uUp * aCard.y) * sk + cross(uRight, uUp) * 0.25;'} }
-  vC = aInfo.y == 1.0 ? aCol * aTint : aCol; vP = p.xyz; vUv = (vec2(mod(aInfo.x, 8.0), floor(aInfo.x / 8.0)) + clamp(aCard.zw, 0.01, 0.99)) / 8.0; vCap = aCap; vI = aInfo; gl_Position = projectionMatrix * viewMatrix * p; }`;
-export const rzecz = (kolysz: boolean) => mat(VS_RZECZ(false), `
+  vC = aInfo.y == 1.0 ? aCol * aTint : aCol; vP = p.xyz; vUv = aInfo.x < 0.0 ? aCard.zw : (vec2(mod(aInfo.x, 8.0), floor(aInfo.x / 8.0)) + clamp(aCard.zw, 0.01, 0.99)) / 8.0; vCap = aCap; vI = aInfo; gl_Position = projectionMatrix * viewMatrix * p; }`;
+/** `kolysz`: wiatr rusza liśćmi. `ruch`: ciało z żywymi kończynami. */
+export const rzecz = (kolysz: boolean, ruch = false) => mat(VS_RZECZ(false), `
 varying vec3 vC, vN, vP; varying vec2 vUv; varying vec4 vCap; varying vec2 vI;
+#ifndef RUCH
+float los(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Rysunek ściany w metrach: u.x wzdłuż, u.y w górę albo w górę dachu. px to wielkość punktu ekranu, k gasi rysunek, gdy robi się od niego drobniejszy.
+vec3 kamienie(vec3 c, vec2 u, float px, float k){
+  float h = 0.4, r = floor(u.y / h), w = mix(0.5, 0.92, los(vec2(r, 3.0))); vec2 g = vec2(u.x / w + los(vec2(r, 9.0)), u.y / h), id = floor(g), q = fract(g); float a = los(id), b = los(id + 7.7);
+  float s = mix(0.72, 1.24, a) * (q.y > 1.0 - max(0.2, px / h) ? 1.13 : 1.0); vec3 z = c * s * (b > 0.82 ? vec3(0.84, 0.98, 0.76) : b < 0.16 ? vec3(1.1, 0.98, 0.86) : vec3(1.0));
+  if (q.y < max(0.12, px / h * 0.8) || q.x < max(0.08, px / w * 0.8)) z = c * 0.56; return mix(c, z, k); }
+vec3 lico(vec3 c, float f, vec2 u, float px){
+  float k = 1.0 - 0.8 * smoothstep(0.1, 0.24, px); vec4 t = texture2D(tNoise, u * 0.045); vec3 z = c;
+  if (f == -2.0) { z = kamienie(c, u, px, k); z *= mix(1.0, texture2D(tNoise, vec2(u.x * 0.06, u.y * 0.008)).g > 0.62 ? 0.84 : 1.0, 0.9); }
+  else if (f == -3.0) { float h = 0.36, w = 0.32, r = floor(u.y / h); vec2 g = vec2(u.x / w + 0.5 * mod(r, 2.0), u.y / h), id = floor(g), q = fract(g); float a = los(id), b = los(id + 3.3);
+    z = c * mix(0.7, 1.28, a) * (b > 0.9 ? vec3(0.72, 0.8, 0.78) : b < 0.12 ? vec3(1.22, 1.0, 0.72) : vec3(1.0)); if (q.y > 1.0 - max(0.2, px / h)) z *= 0.58; else if (q.y < 0.34 && abs(q.x - 0.5) > 0.36) z *= 0.66; else if (q.y < max(0.2, px / h)) z *= 1.16; z = mix(c, z, k); if (t.g > 0.68) z = mix(z, c * vec3(0.62, 0.86, 0.5), 0.55); }
+  else if (f == -4.0) { float w = 0.24, kol = floor(u.x / w), h = 0.5; vec2 g = vec2(u.x / w, u.y / h + (los(vec2(kol, 5.0)) - 0.5) * 0.34), id = floor(g), q = fract(g); float a = los(id);
+    z = c * mix(0.68, 1.34, a); if (q.y > 1.0 - max(0.16, px / h)) z *= 0.55; else if (q.x < max(0.12, px / w * 0.7)) z *= 0.76; z = mix(c, z, k); if (t.g > 0.66) z = mix(z, c * vec3(0.7, 0.92, 0.62), 0.6); }
+  else if (f == -5.0) { float kol = floor(u.x / 0.13), y = u.y / 0.8 + (los(vec2(kol, 2.0)) - 0.5) * 0.3 + 0.2 * t.g, r = floor(y), q = fract(y);
+    z = c * mix(0.74, 1.24, los(vec2(kol, r))); if (q > 0.86) z *= 0.62; else if (q < 0.14) z *= 1.14; z = mix(c, z, k); if (t.r > 0.6) z = mix(z, c * vec3(0.78, 0.84, 0.68), 0.6); }
+  else if (f == -6.0) { float s = floor(u.y / 0.085); z = c * mix(0.76, 1.2, los(vec2(s, floor(u.x * 0.8 + los(vec2(s, 1.0)) * 9.0)))); z = mix(c, z, k); }
+  else if (f == -7.0) { float h = 0.36, r = floor(u.y / h), q = fract(u.y / h), a = los(vec2(r, 4.0)), x = u.x / 2.3 + a * 5.0, s = floor(u.y / 0.09); z = c * mix(0.78, 1.22, los(vec2(r, floor(x)))) * mix(0.9, 1.1, los(vec2(s, floor(u.x * 0.9 + los(vec2(s, 1.0)) * 9.0)))); if (q < max(0.12, px / h * 0.8) || fract(x) < px / 2.3) z *= 0.6; z = mix(c, z, k); }
+  else if (f == -8.0) { z = c * (t.r > 0.56 ? 0.88 : t.r < 0.4 ? 1.07 : 1.0) * (texture2D(tNoise, vec2(u.x * 0.09, u.y * 0.012)).g > 0.62 ? 0.85 : 1.0); float d = texture2D(tNoise, u * 0.07 + 0.3).g; if (d > 0.7) z = kamienie(c * vec3(0.62, 0.52, 0.42), u * 1.35, px, k); else if (d > 0.67) z *= 0.74; }
+  return z; }
+#endif
 void main(){
   vec3 c = vC, n = normalize(vN); float fl = 1.0, prz = 0.0, b = 0.1;
   if (vI.x >= 0.0) { vec4 s = texture2D(tAtlas, vUv); if (s.a < 0.5) discard; c *= 0.42 + s.r * 1.02; if (s.g > 0.5) c = uAcc[int(vI.x + 0.5)] * (0.5 + s.r * 0.8); fl = 0.5; prz = 0.12; b = 0.75; }
   else if (vI.y == 1.0) { fl = 0.5; prz = 0.05; b = 0.3; }
   if (!gl_FrontFacing && vI.x < 0.0) n = -n;
   if (vI.y == 2.0) { gl_FragColor = vec4(c * (1.3 + 1.7 * uSwiec) * (0.85 + 0.15 * sin(uTime * 1.7 + vP.x)), 1.0); return; }
-  if (vI.x < 0.0 && vI.y == 0.0) { vec3 q = floor(vP * 5.0); float z = texture2D(tNoise, vec2(q.x + q.y * 3.0, q.z + q.y * 7.0) / 256.0 * 3.0).b, g = texture2D(tNoise, vec2(vP.x + vP.y, vP.z - vP.y) / 12.0).g; c *= z > 0.88 ? 1.13 : z < 0.14 ? 0.88 : 1.0; if (vCap.w > 0.0 && n.y > 1.05 - vCap.w + (g - 0.5) * 0.7) c = vCap.rgb * (z > 0.6 ? 1.12 : 0.92); }
+  if (vI.x < 0.0 && vI.y == 0.0) { vec3 q = floor(vP * 5.0); float z = texture2D(tNoise, vec2(q.x + q.y * 3.0, q.z + q.y * 7.0) / 256.0 * 3.0).b, g = texture2D(tNoise, vec2(vP.x + vP.y, vP.z - vP.y) / 12.0).g; c *= z > 0.88 ? 1.13 : z < 0.14 ? 0.88 : 1.0; 
+    #ifndef RUCH
+    if (vI.x < -1.0) { vec2 dx = dFdx(vUv), dy = dFdy(vUv); c = lico(c, vI.x, vUv, max(length(dx), length(dy)));
+      // Przy ziemi każda ściana jest zachlapana błotem i omszała
+      float nad = vP.y - texture2D(tH, vP.xz / N).r; if (vI.x != -3.0 && nad < 0.25 + g * 1.5) c = mix(c, c * vec3(0.66, 0.68, 0.5), 0.8); }
+    if (vCap.w > 0.0 && n.y > 1.05 - vCap.w + (g - 0.5) * 0.7) c = vCap.rgb * (z > 0.6 ? 1.12 : 0.92);
+    #endif
+  }
   gl_FragColor = vec4(oswietl(c, n, vP, cien(vP + uSunDir * b + n * 0.1, 0.0009), prz), fl);
-}`, { side: THREE.DoubleSide, defines: kolysz ? { KOLYSZ: 1 } : {} });
+}`, { side: THREE.DoubleSide, defines: { ...(kolysz ? { KOLYSZ: 1 } : {}), ...(ruch ? { RUCH: 1 } : {}) } });
 export const cienRzeczy = () => mat(VS_RZECZ(true), `varying vec3 vC, vN, vP; varying vec2 vUv; varying vec4 vCap; varying vec2 vI; void main(){ if (vI.x >= 0.0 && texture2D(tAtlas, vUv).a < 0.5) discard; gl_FragColor = vec4(1.0); }`, { side: THREE.DoubleSide });
 
 // ───────── Trawa ─────────
@@ -139,17 +180,56 @@ void main(){ vec4 s = texture2D(tAtlas, vUv); if (s.a < 0.5) discard; vec3 c = m
   if (uPoz > 0.5) discard; gl_FragColor = vec4(oswietl(c, vec3(0.0, 1.0, 0.0), vP, cien(vP + uSunDir * 0.35, 0.0009), 0.06), 0.0); }`, { side: THREE.DoubleSide });
 
 // ───────── Woda ─────────
-export const woda = () => mat(`attribute vec2 aBieg; varying vec3 vP; varying vec2 vB; void main(){ vP = position; vB = aBieg; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, `
-varying vec3 vP; varying vec2 vB;
+/** Barwa głębi i przejrzystość wody w każdym biomie: w Turniach widać każdy kamień na dnie, w Topielisku nic. */
+export const WODA: [number, number, number, number][] = [[0.013, 0.034, 0.026, 0.55], [0.026, 0.030, 0.012, 0.35], [0.022, 0.025, 0.010, 0.04], [0.018, 0.034, 0.042, 0.55], [0.004, 0.066, 0.076, 1], [0.022, 0.020, 0.020, 0.3], [0.060, 0.100, 0.084, 0.5], [0.010, 0.040, 0.036, 0.65]];
+export const woda = () => mat(`attribute vec3 aBieg; attribute vec4 aTon; varying vec3 vP, vB; varying vec4 vT; void main(){ vP = position; vB = aBieg; vT = aTon; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, `
+varying vec3 vP, vB; varying vec4 vT;
+float los(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Szum niesiony prądem. Dwie kopie na zmianę ruszają od nowa, więc wzór nie rozciąga się bez końca tam, gdzie rzeka skręca.
+vec4 niesie(vec2 p, vec2 v, float s, float tempo){ float a = fract(uTime * tempo), b = fract(a + 0.5); return mix(texture2D(tNoise, (p - v * (a - 0.5) / tempo) / s), texture2D(tNoise, (p - v * (b - 0.5) / tempo) / s + 0.37), abs(a * 2.0 - 1.0)); }
+// Najbliższy kamyk na dnie albo liść na wodzie: numer i odległość od środka.
+vec3 ziarno(vec2 p){ vec2 i = floor(p), f = fract(p); vec3 o = vec3(9.0, 0.0, 0.0); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)), h = vec2(los(i + g), los(i + g + 31.7)); float d = length(g + 0.2 + h * 0.6 - f); if (d < o.x) o = vec3(d, los(i + g + 5.1), los(i + g + 9.4)); } return o; }
 void main(){
-  vec3 n = normalize(cross(dFdx(vP), dFdy(vP))); if (n.y < 0.0) n = -n; float gl = vP.y - texture2D(tH, vP.xz / N).r; int b = int(texture2D(tBiom, vP.xz / N).r * 255.0 + 0.5); vec2 q = floor(vP.xz * 6.0) / 6.0; float t = uTime;
-  bool bag = b == 2; vec3 gle = bag ? vec3(0.010, 0.013, 0.008) : vec3(0.010, 0.020, 0.021), ply = bag ? vec3(0.040, 0.041, 0.021) : vec3(0.042, 0.057, 0.044), pia = bag ? vec3(0.09, 0.10, 0.06) : vec3(0.27, 0.31, 0.30);
-  vec2 fl = vB * t; float a1 = texture2D(tNoise, (q - fl * 1.6) / 21.0).g, a2 = texture2D(tNoise, (q.yx - fl.yx * 1.1 + 9.0) / 13.0 + t * 0.006).g; vec3 c = mix(ply, gle, smoothstep(0.05, 1.1, gl)); float f = 0.0;
-  float sh = cien(vP + vec3(0.0, 0.1, 0.0), 0.001) * chmury(vP.xz); c += uSkyCol * (bag ? 0.034 : 0.036) * (a1 > 0.56 ? 1.7 : 1.0); if (a1 * a2 > (bag ? 0.46 : 0.42)) c += uSunCol * sh * (bag ? 0.04 : 0.09) * smoothstep(0.7, 0.25, uTexel);
-  if (gl < 0.10 + a1 * 0.16) f = bag ? 0.35 : 0.6; if (length(vB) > 0.1 && a1 > 0.76) f = max(f, 0.16);
-  if (n.y < 0.86) { float s = texture2D(tNoise, vec2((vP.x * 1.7 + vP.z) / 9.0, (vP.y * 0.5 + t * 3.2) / 9.0)).g; f = s > 0.5 ? 0.95 : s > 0.38 ? 0.55 : 0.2; }
-  if (bag) { float rz = texture2D(tNoise, q / 26.0).r + (texture2D(tNoise, q / 5.0).g - 0.5) * 0.5; if (rz > 0.60 && gl > 0.1) { gl_FragColor = vec4((oswietl(vec3(0.060, 0.075, 0.022) * (texture2D(tNoise, q * 0.21).b > 0.7 ? 1.4 : 1.0), vec3(0.0, 1.0, 0.0), vP, sh, 0.0)), 1.0); return; } }
-  c = mix(c, pia * (uSkyCol + uSunCol * sh * 0.55), f); if (uPoz > 0.5) c = mix(c, vec3(0.03, 0.09, 0.16), 0.7); gl_FragColor = vec4(c + texture2D(tGlow, vP.xz / N).rgb * uSwiec * 0.25, max(f, mix(0.62, 0.97, smoothstep(0.0, 0.7, gl)))); }`,
+  vec3 n = normalize(cross(dFdx(vP), dFdy(vP))); if (n.y < 0.0) n = -n;
+  vec2 q = floor(vP.xz * 6.0 + 0.5) / 6.0; float t = uTime, gl = vP.y - texture2D(tH, vP.xz / N).r, L = length(vB.xy); vec2 k = L > 0.05 ? vB.xy / L : vec2(0.8, 0.6);
+  vec3 V = cross(uRight, uUp); float sh = cien(vP + vec3(0.0, 0.1, 0.0), 0.001) * chmury(vP.xz), blisko = smoothstep(0.55, 0.2, uTexel), czyst = vT.a, sm = texture2D(tNoise, q / 52.0).r;
+  bool bag = vB.z + (sm - 0.5) * 0.5 > 0.5;
+  // Smugi prądu: szum rozmazany wzdłuż nurtu
+  float s1 = 0.0; for (int i = -4; i <= 4; i++) s1 += niesie(vP.xz + k * float(i) * 0.55, vB.xy * 1.5, 31.0, 0.17).g; s1 /= 9.0;
+  vec4 a = niesie(q, vB.xy * 1.1 + 0.12, 47.0, 0.13), a2 = niesie(q.yx + 9.0, vB.yx * 1.9 - 0.1, 21.0, 0.2); vec2 fala = vec2(a.g, a2.g) - 0.5;
+  vec3 swN = uSkyCol + uSunCol * sh * 0.5, c; float f = 0.0;
+  if (n.y < 0.86) {
+    // Wodospad: spadające smugi, im niżej, tym więcej piany
+    float u = dot(vP.xz, vec2(-k.y, k.x)), s = texture2D(tNoise, vec2(u / 13.0, (vP.y * 0.5 + t * 3.2) / 60.0)).g, d = texture2D(tNoise, vec2(u / 6.5, (vP.y * 0.6 + t * 4.4) / 34.0)).g, dol = smoothstep(2.4, 0.2, vP.y - texture2D(tH, (vP.xz + k * 1.8) / N).g);
+    f = s * 0.65 + d * 0.35 + dol * 0.22; f = f > 0.56 ? 1.0 : f > 0.48 ? 0.72 : f > 0.42 ? 0.42 : 0.16;
+    c = mix(vT.rgb * 1.5 + 0.02, vec3(0.50, 0.56, 0.56), f) * swN; gl_FragColor = vec4(c + texture2D(tGlow, vP.xz / N).rgb * uSwiec * 0.25, 0.96); return;
+  }
+  // Dno: łachy i głębie, a w czystej wodzie kamienie i światło tańczące na nich
+  float glab = max(0.0, gl * mix(0.4, 1.25, smoothstep(0.36, 0.62, sm)));
+  vec2 d = vP.xz - V.xz / V.y * glab * 0.55 + fala * 0.32 * min(glab, 1.0); glab += (los(q * 6.0) - 0.5) * 0.14; glab = max(0.0, mix(glab, floor(glab * 5.0 + 0.5) / 5.0, 0.75)); vec3 g = texture2D(tGround, d / N).rgb, dno = g * g * 1.25 + 0.012, zi = ziarno(d / 0.8);
+  float kam = step(0.52, zi.y * 0.8 + texture2D(tNoise, d / 23.0).r * 0.75), brzeg = zi.x > 0.42 ? 0.45 : zi.x < 0.22 ? 1.2 : 0.95; dno = mix(dno * (0.85 + 0.3 * a2.b), mix(dno, vec3(0.24, 0.24, 0.22), 0.25 + 0.55 * czyst) * mix(0.4, 1.9, zi.z) * brzeg, kam * smoothstep(0.25, 0.7, czyst));
+  float ka = texture2D(tNoise, (d + vec2(t * 0.32, -t * 0.2)) / 19.0).a * texture2D(tNoise, (d.yx + vec2(-t * 0.25, t * 0.3)) / 14.0).a; ka = ka > 0.74 ? 1.0 : ka > 0.62 ? 0.4 : 0.0;
+  vec3 T = exp(-mix(vec3(4.2, 3.2, 4.0), vec3(0.85, 0.19, 0.15), smoothstep(0.0, 1.0, czyst)) * glab), swD = uSkyCol + uSunCol * sh * (0.42 + ka * 0.75 * czyst * blisko);
+  c = dno * swD * T + vT.rgb * (uSkyCol * 1.25 + uSunCol * sh * 0.42) * (1.0 - T);
+  // Odbicie: niebo, a pod urwiskiem ciemna skała
+  vec3 od = uSkyCol; for (int i = 1; i <= 6; i++) { float s = float(i) * 1.15; vec2 p = vP.xz - V.xz * s + fala * 0.5 * float(i) * 0.4; if (texture2D(tH, p / N).r > vP.y + V.y * s) { vec3 r = texture2D(tGround, p / N).rgb; od = r * r * (uSkyCol * 0.7 + uSunCol * 0.25); break; } }
+  float smuga = abs(s1 - 0.5) < 0.007 && a2.g > 0.5 ? 0.75 : s1 > 0.565 ? 0.55 : 0.0; c = mix(c, od, bag ? 0.05 + 0.05 * smuga : 0.07 + 0.09 * smuga); if (s1 < 0.45) c *= 0.9;
+  c += (uSkyCol * 0.035 + uSunCol * sh * 0.028) * smuga * (0.3 + L) * (bag ? 0.2 : 1.0);
+  // Iskry słońca na grzbietach fal
+  if (a.g * a2.g > 0.31 && los(floor(vec2(vP.x + vP.z, vP.x - vP.z) * 4.3) + floor(t * 2.5)) > 0.975) c += uSunCol * sh * 0.30 * blisko * (bag ? 0.3 : 1.0);
+  if (bag) {
+    // Rzęsa i grążele
+    float rz = sm + (a2.r - 0.5) * 0.06 + (texture2D(tNoise, q / 19.0).g - 0.5) * 0.5; vec3 li = ziarno(vP.xz / 1.15 + 4.0); vec2 qn = floor(vP.xz * 6.0);
+    if (rz > 0.50 && li.x < 0.26 + li.y * 0.18 && gl > 0.12) { c = oswietl(mix(vec3(0.050, 0.075, 0.020), vec3(0.090, 0.098, 0.030), li.z) * (li.x < 0.1 ? 1.35 : li.x > 0.24 + li.y * 0.16 ? 0.7 : 1.0), vec3(0.0, 1.0, 0.0), vP, sh, 0.0); if (li.x < 0.12 && li.y > 0.86) c = vec3(0.42, 0.36, 0.33) * swN; gl_FragColor = vec4(c, 1.0); return; }
+    if (rz > 0.57 && gl > 0.06 && los(qn) > 0.35) { gl_FragColor = vec4(oswietl(vec3(0.052, 0.068, 0.018) * (los(qn + 3.0) > 0.7 ? 1.45 : 1.0), vec3(0.0, 1.0, 0.0), vP, sh, 0.0), 1.0); return; }
+  }
+  // Piana: przy brzegu, w szybkim nurcie i tam, gdzie spada wodospad
+  float lap = gl + (a.g - 0.5) * 0.22 + 0.03 * sin(t * 1.4 + a2.r * 9.0), kipi = 0.0; for (int i = 1; i <= 4; i++) kipi = max(kipi, step(0.7, texture2D(tH, (vP.xz - k * float(i) * 1.3) / N).g - vP.y) * (1.15 - float(i) * 0.2)); kipi *= step(0.05, L);
+  if (lap < 0.10) f = bag ? 0.12 : 0.5; else if (lap < 0.17 && !bag) f = 0.2 * L;
+  if (kipi > 0.0) { float p = a2.g * 0.6 + a.g * 0.4 + kipi * 0.28; f = max(f, p > 0.70 ? 0.9 : p > 0.62 ? 0.55 : p > 0.56 ? 0.25 : 0.0); }
+  if (L > 0.5 && s1 > 0.585 && a2.g > 0.56) f = max(f, 0.18);
+  c = mix(c, vec3(0.42, 0.48, 0.47) * swN * (bag ? 0.4 : 1.0), f); if (uPoz > 0.5) c = mix(c, vec3(0.03, 0.09, 0.16), 0.7);
+  gl_FragColor = vec4(c + texture2D(tGlow, vP.xz / N).rgb * uSwiec * 0.25, max(f, mix(mix(0.75, 0.35, czyst), 0.98, smoothstep(0.0, 0.3, gl)))); }`,
   { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor });
 
 // ───────── Drobinki w powietrzu ─────────

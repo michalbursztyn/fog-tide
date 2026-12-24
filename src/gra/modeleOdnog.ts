@@ -77,11 +77,11 @@ function kopacze(): Budowla {
 /** Katapulta: rama na kołach i ramię z czerpakiem. `skala` pozwala postawić w grodzie większą niż w polu. */
 export function machina(b: Budowla, x: number, z: number, m: number, gotowa: boolean, /** Dokąd sięga ramię: opuszczone do strzału albo uniesione. */ ramie: [number, number] = [-2.25, 2.35]): Budowla {
   const P = (u: number, y: number, w: number): V => [x + u * m, y * m, z + w * m];
-  for (const w of [-0.75, 0.75]) { b.drag(P(-1.7, 0.6, w), P(1.7, 0.6, w), 0.15 * m, KOL.deska).drag(P(0.45, 0.6, w), P(0.45, 2.35, w * 0.85), 0.14 * m, KOL.belka).drag(P(-0.7, 0.65, w), P(0.42, 1.9, w * 0.88), 0.09 * m, KOL.belka).drag(P(1.4, 0.65, w), P(0.5, 1.9, w * 0.88), 0.09 * m, KOL.belka); for (const u of [-1.25, 1.25]) if (gotowa || u > 0) b.kolo(x + u * m, 0.48 * m, z + w * 1.28 * m, 0.48 * m); }
+  for (const w of [-0.75, 0.75]) { b.drag(P(-1.7, 0.6, w), P(1.7, 0.6, w), 0.15 * m, KOL.deska).drag(P(0.45, 0.6, w), P(0.45, 2.35, w * 0.85), 0.14 * m, KOL.belka).drag(P(-0.7, 0.65, w), P(0.42, 1.9, w * 0.88), 0.09 * m, KOL.belka).drag(P(1.4, 0.65, w), P(0.5, 1.9, w * 0.88), 0.09 * m, KOL.belka); for (const u of [-1.25, 1.25]) if (gotowa || u > 0) b.staw({ x: x + u * m, y: 0.48 * m, poza: -1 / (0.48 * m) }, () => b.kolo(x + u * m, 0.48 * m, z + w * 1.28 * m, 0.48 * m)); }
   for (const u of [-1.6, 0, 1.6]) b.drag(P(u, 0.6, -0.8), P(u, 0.6, 0.8), 0.12 * m, KOL.belka);
   b.drag(P(0.45, 2.3, -0.8), P(0.45, 2.3, 0.8), 0.16 * m, KOL.jasna).rura([P(0.1, 0.95, -0.7), P(0.1, 0.95, 0.7)], [0.24 * m, 0.24 * m], 7, () => KOL.plotno, 0, true);
-  b.drag(P(0.15, 0.95, 0), P(...ramie, 0), 0.13 * m, KOL.jasna); const k = P(ramie[0] - 0.1, ramie[1], 0);
-  b.blok(k[0], k[1], k[2], 0.75 * m, 0.22 * m, 0.7 * m, KOL.belka, { zwez: 1.25 });
+  const k = P(ramie[0] - 0.1, ramie[1], 0);
+  b.staw({ x: x + 0.15 * m, y: 0.95 * m, cios: -0.95 }, () => b.drag(P(0.15, 0.95, 0), P(...ramie, 0), 0.13 * m, KOL.jasna).blok(k[0], k[1], k[2], 0.75 * m, 0.22 * m, 0.7 * m, KOL.belka, { zwez: 1.25 }));
   if (gotowa) b.glaz([k[0], k[1] + 0.4 * m, k[2]], [0.3 * m, 0.27 * m, 0.3 * m], 9, () => KOL.kamien, 1, 5);
   return b;
 }
@@ -116,11 +116,30 @@ function twierdza(caly: boolean): Budowla {
     if (!caly && los < 0.45) { for (let k = 0; k < 3; k++) b.blok(x + (hash(i, k, 62) - 0.5) * 1.5, -0.2, z + (hash(i, k, 63) - 0.5) * 1.5, 0.7, 0.5 + hash(i, k, 64) * 0.7, 0.6, razy(KOL.kamien, 0.6 + hash(i, k, 65) * 0.5), { kat: los * 9 + k }); continue; }
     const h = caly ? H : H * (0.6 + los * 0.35);
     b.blok(x, -0.6, z, 1.25, h * 0.45 + 0.6, 1.4, razy(KOL.ciemnyKamien, 0.95 + los * 0.3), { kat: a, zwez: 0.94 }).blok(x, h * 0.45, z, 1.1, h * 0.55, 1.34, razy(KOL.kamien, 0.78 + los * 0.4), { kat: a });
-    if (caly && i % 2) b.blok(x, H, z, 1.05, 0.7, 0.75, razy(KOL.kamien, 1.1), { kat: a });
+    // Gzyms w połowie wysokości, kroksztyny i blanki z przykrywami, a co kilka kroków przypora albo strzelnica
+    const naZewn = (d: number, bok = 0): [number, number] => [Math.cos(a) * (R + d) - Math.sin(a) * bok, Math.sin(a) * (R + d) + Math.cos(a) * bok];
+    b.kostka(x, h * 0.43, z, 1.3, 0.16, 1.36, razy(KOL.kamien, 1.2), a);
+    if (i % 5 === 2) { const [X, Z] = naZewn(0.75); b.blok(X, -0.7, Z, 0.95, h * 0.72 + 0.7, 0.8, razy(KOL.kamien, 0.86), { kat: a, zwez: 0.62 }); }
+    else if (i % 5 === 4) { const [X, Z] = naZewn(0.555); b.kostka(X, h * 0.55, Z, 0.06, 1.05, 0.5, razy(KOL.kamien, 1.3), a).blok(X, h * 0.55 + 0.12, Z, 0.09, 0.82, 0.13, KOL.dziura, { kat: a }); }
+    if (!caly) continue;
+    for (const e of [-0.4, 0, 0.4]) { const [X, Z] = naZewn(0.66, e); b.kostka(X, H - 0.42, Z, 0.3, 0.42, 0.2, razy(KOL.kamien, 1.05), a); }
+    b.kostka(x, H, z, 1.55, 0.14, 1.42, razy(KOL.kamien, 1.18), a);
+    if (i % 2) { const [X, Z] = naZewn(0.42); b.blok(X, H + 0.14, Z, 0.5, 0.72, 0.8, razy(KOL.kamien, 1.1), { kat: a }).kostka(X, H + 0.86, Z, 0.6, 0.12, 0.92, razy(KOL.kamien, 1.35), a); }
+    else if (i % 4 === 2) { const [X, Z] = naZewn(0.86); b.rura([[X, H + 0.28, Z], [X + Math.cos(a) * 0.07, H + 0.28, Z + Math.sin(a) * 0.07]], [0.4, 0.36], 8, (_t, k) => (k % 2 ? GRACZ : razy(GRACZ, 0.55)), 1, true); }
+    // Drewniany ganek za blankami
+    const [gx, gz] = naZewn(-0.95); b.blok(gx, H - 0.25, gz, 0.95, 0.12, 1.2, razy(KOL.deska, 0.8 + los * 0.5), { kat: a }); if (i % 3 === 0) { const [sx, sz] = naZewn(-1.3); b.slup(sx, 0, sz, H - 0.2, 0.15, KOL.belka); }
+  }
+  if (caly) {
+    // Brama między dwiema wieżami: krata, zębaty łuk i pochodnie
+    for (const e of [-1, 1]) b.blok(R + 0.1, -0.6, e * 1.55, 1.7, 5.4, 0.9, razy(KOL.kamien, 0.98), { zwez: 0.94 }).kostka(R + 0.1, 4.75, e * 1.55, 1.9, 0.16, 1.1, razy(KOL.kamien, 1.3)).daszek(R + 0.1, 4.9, e * 1.55, 0.95, 1.1, KOL.dachowka).pochodnia(R + 0.95, 2, e * 1.5, 0);
+    b.blok(R + 0.1, 2.9, 0, 1.3, 1.3, 2.4, razy(KOL.kamien, 0.9)).kostka(R + 0.78, 2.8, 0, 0.16, 0.36, 0.5, razy(KOL.kamien, 1.45)); for (const e of [-1, 1]) b.kostka(R + 0.76, 2.72, e * 0.52, 0.14, 0.3, 0.42, razy(KOL.kamien, 1.25)).kostka(R + 0.74, 2.5, e * 0.94, 0.14, 0.4, 0.34, razy(KOL.kamien, 1.3));
+    for (let i = 0; i < 6; i++) b.slup(R + 0.35, 1.9, -0.95 + i * 0.38, 1.1, 0.08, KOL.zelazo); for (const y of [2.15, 2.55]) b.drag([R + 0.35, y, -1.1], [R + 0.35, y, 1.1], 0.045, KOL.zelazo);
+    for (let i = -1; i < 2; i++) b.blok(R + 0.45, 4.2, i * 0.8, 0.4, 0.55, 0.5, razy(KOL.kamien, 1.1)).kostka(R + 0.45, 4.75, i * 0.8, 0.5, 0.1, 0.6, razy(KOL.kamien, 1.35));
+    b.proporzec(R + 0.68, 4.1, 0, 0.9, 1.15, 0);
   }
   // Baszty na rogach i wieża wyższa o jedno piętro
-  for (const a of [1.05, 2.35, -2.35, -1.05]) { const x = Math.cos(a) * R, z = Math.sin(a) * R; if (!caly && a === 1.05) continue; b.blok(x, -0.6, z, 2.1, 6, 2.1, razy(KOL.kamien, 0.9), { kat: a, zwez: 0.9 }).blok(x, 5.4, z, 2.4, 0.3, 2.4, KOL.belka, { kat: a }).daszek(x, 5.7, z, 1.95, 2, KOL.dachowka, 4, a + Math.PI / 4).okno(x + Math.cos(a) * 1.02, 3.4, z + Math.sin(a) * 1.02, 0.28, 0.75, a); }
-  b.blok(-0.9, 9.2, 0, 2.6, 2.8, 2.6, KOL.kamien).blok(-0.9, 12, 0, 3.4, 0.3, 3.4, KOL.belka);
+  for (const a of [1.05, 2.35, -2.35, -1.05]) { const x = Math.cos(a) * R, z = Math.sin(a) * R; if (!caly && a === 1.05) continue; b.blok(x, -0.6, z, 2.1, 6, 2.1, razy(KOL.kamien, 0.9), { kat: a, zwez: 0.9 }).blok(x, 5.4, z, 2.4, 0.3, 2.4, KOL.belka, { kat: a }).daszek(x, 5.7, z, 1.95, 2, KOL.dachowka, 4, a + Math.PI / 4).okno(x + Math.cos(a) * 1.02, 3.4, z + Math.sin(a) * 1.02, 0.28, 0.75, a).naroza(x, 0, z, 1.97, 5.3, KOL.kamien, a).wsporniki(x, 5.4, z, 1.95, 3, razy(KOL.kamien, 1.1), 0.45, 0.3, a).kostka(x, 2.6, z, 2.12, 0.16, 2.12, razy(KOL.kamien, 1.25), a); }
+  b.blok(-0.9, 9.2, 0, 2.6, 2.8, 2.6, KOL.kamien).naroza(-0.9, 9.7, 0, 2.6, 2.2).wsporniki(-0.9, 12, 0, 2.6, 4, razy(KOL.kamien, 1.1)).blok(-0.9, 12, 0, 3.4, 0.3, 3.4, KOL.belka);
   for (let i = 0; i < 12; i++) { const e = i >> 2, u = ((i % 4) - 1.5) * 0.95; if (e < 2) b.blok(-0.9 + (e ? 1.5 : -1.5), 12.3, u, 0.4, 0.7, 0.5, KOL.kamien); else b.blok(-0.9 + u, 12.3, i % 2 ? 1.5 : -1.5, 0.5, 0.7, 0.4, KOL.kamien); }
   for (const k of [0, Math.PI / 2, -Math.PI / 2]) b.proporzec(-0.9 + Math.cos(k) * 1.3, 11.6, Math.sin(k) * 1.3, 1.1, 1.7, k);
   return b.blok(-0.9, 12.3, 0, 0.8, 0.5, 0.8, KOL.ciemnyKamien).daszek(-0.9, 12.8, 0, 0.5, 1.5, OGIEN, 5, 0.4, 2);
@@ -144,7 +163,7 @@ function latarnicy(): Budowla {
   // Wieża latarni: światło stoi ponad mgłą
   b.blok(x, -0.3, z, 2.5, 1.3, 2.5, KOL.ciemnyKamien, { zwez: 0.9 });
   for (let i = 0; i < 6; i++) b.blok(x, 1 + i * 1.35, z, 1.75 - i * 0.1, 1.35, 1.75 - i * 0.1, razy(KOL.kamien, 0.8 + hash(i, 3, 71) * 0.4));
-  b.drzwi(x + 1.02, 0.9, z, 0.7, 1.3, 0); for (let i = 0; i < 3; i++) b.okno(x + 0.82 - i * 0.05, 3.2 + i * 1.9, z, 0.24, 0.55, 0);
+  b.naroza(x, 1, z, 1.62, 7.6).kostka(x, 4.95, z, 1.62, 0.16, 1.62, razy(KOL.kamien, 1.3)).wsporniki(x, 9.1, z, 1.35, 3, razy(KOL.kamien, 1.1), 0.5, 0.5).drzwi(x + 1.02, 0.9, z, 0.7, 1.3, 0); for (let i = 0; i < 3; i++) b.okno(x + 0.82 - i * 0.05, 3.2 + i * 1.9, z, 0.24, 0.55, 0);
   b.blok(x, 9.1, z, 2.6, 0.28, 2.6, KOL.belka); for (const i of [-1, 1]) for (const j of [-1, 1]) b.slup(x + i * 0.85, 9.35, z + j * 0.85, 1.9, 0.16, KOL.zelazo);
   b.blok(x, 9.4, z, 1.15, 1.7, 1.15, TURKUS, { tryb: 2, zwez: 0.9 }).daszek(x, 11.2, z, 1.75, 1.7, KOL.dachowka, 8, 0).slup(x, 12.8, z, 0.9, 0.1, KOL.zelazo);
   // Rząd mniejszych latarni wyprowadza w mgłę

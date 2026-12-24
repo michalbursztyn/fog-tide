@@ -1,7 +1,8 @@
 // Budynki, ludzie i wozy zbudowane kodem z prostych części. Przód każdego modelu to +x.
-import { Bryla, hex, type V } from '../mapa/bryly';
+import { Bryla, LICO, hex, type V } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { dice, hash } from '../mapa/szum';
+import type { Staw } from './modeleCialo';
 import type { Kierunek, Odnoga, Rodzaj } from './zasady';
 
 export const razy = (c: V, k: number): V => [c[0] * k, c[1] * k, c[2] * k];
@@ -10,6 +11,11 @@ export const KOL = {
   dachowka: hex('#6a3c2b'), kamien: hex('#5f5b52'), ciemnyKamien: hex('#45433e'), tynk: hex('#9a8c72'), plotno: hex('#a99c80'), zelazo: hex('#3c3f43'),
   ziemia: hex('#4a3b2a'), siersc: hex('#5b4230'), skora: hex('#b08a6a'), dziura: hex('#120e0b'),
 };
+/** Po barwie poznać, z czego jest ściana: jaśniejszy i ciemniejszy odcień to wciąż ten sam materiał. */
+const MATERIALY: [V, number][] = [[KOL.kamien, LICO.kamien], [KOL.ciemnyKamien, LICO.kamien], [KOL.dachowka, LICO.dachowka], [KOL.gont, LICO.gont], [KOL.strzecha, LICO.strzecha], [KOL.slomka, LICO.strzecha], [KOL.belka, LICO.belka], [KOL.deska, LICO.belka], [KOL.jasna, LICO.belka], [KOL.tynk, LICO.tynk], [hex('#c3bcaa'), LICO.tynk]];
+/** Dopisuje własne barwy innych plików do rozpoznawanych materiałów. */
+export const materialy = (lico: number, ...barwy: V[]): void => { for (const b of barwy) MATERIALY.push([b, lico]); };
+const lico = (k: V): number => { const s = k[0] + k[1] + k[2]; for (const [m, l] of MATERIALY) { const q = s / (m[0] + m[1] + m[2]); if (Math.abs(m[0] * q - k[0]) + Math.abs(m[1] * q - k[1]) < s * 0.0004) return l; } return LICO.gladkie; };
 /** Okna i ogień: tryb świecący, mocniejszy nocą. */
 const OKNO: V = [0.24, 0.115, 0.025];
 export const OGIEN: V = [0.95, 0.3, 0.05], ZAR: V = [0.7, 0.14, 0.02];
@@ -18,8 +24,33 @@ export const GRACZ: V = [1, 1, 1];
 
 export class Budowla extends Bryla {
   constructor(private readonly ziarno = 1) { super(); }
-  czworo(a: V, b: V, c: V, d: V, kol: V, tryb = 0): this { this.tri(a, b, c, kol, tryb); this.tri(a, c, d, kol, tryb); return this; }
+  /** W żywym ciele to, co powstanie w `co`, obraca się wokół stawu; w budynku stoi nieruchomo. */
+  staw(_st: Staw, co: () => void): this { co(); return this; }
+  czworo(a: V, b: V, c: V, d: V, kol: V, tryb = 0): this { const [l, q] = this.lico(a, b, d, kol, tryb); this.tri(a, b, c, kol, tryb, undefined, l, [q(a), q(b), q(c)]); this.tri(a, c, d, kol, tryb, undefined, l, [q(a), q(c), q(d)]); return this; }
+  /** Z czego jest ściana i gdzie na niej leży punkt: a–b to jej dół, d jest nad a. Rysunek przechodzi bez szwu na sąsiednie płaszczyzny. */
+  private lico(a: V, b: V, d: V, kol: V, tryb: number): [number, (p: V) => [number, number]] {
+    let l = tryb ? LICO.gladkie : lico(kol);
+    if (l === LICO.gladkie) return [l, () => [0, 0]];
+    const u: V = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w: V = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], L = Math.hypot(...u) || 1, e = (w[0] * u[0] + w[1] * u[1] + w[2] * u[2]) / L; u.forEach((_, i) => { u[i] /= L; });
+    w.forEach((_, i) => { w[i] -= u[i] * e; }); const H = Math.hypot(...w) || 1; w.forEach((_, i) => { w[i] /= H; });
+    // Belka ma słoje wzdłuż dłuższego boku, a szeroka drewniana ściana jest zbita z desek
+    if (l === LICO.belka) { const pion = H > L, sz = Math.min(H, L); if (sz > 0.62) l = LICO.deski; return [l, (p) => { const x = (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1] + (p[2] - a[2]) * u[2], y = (p[0] - a[0]) * w[0] + (p[1] - a[1]) * w[1] + (p[2] - a[2]) * w[2] + 0.05, o = a[0] * 1.7 + a[1] * 2.3 + a[2] * 1.3 + 40; return pion ? [y + o, x + 0.05 + o] : [x + o, l === LICO.deski ? y : y + o]; }]; }
+    const o = this.ziarno * 1.37 + Math.round(u[0] * 3) * 5.3 + 60;
+    return [l, (p) => [p[0] * u[0] + p[1] * u[1] + p[2] * u[2] + o, p[0] * w[0] + p[1] * w[1] + p[2] * w[2] + 40]];
+  }
+  /** Trójkątna ściana, na przykład szczyt dachu; a–b to jej podstawa. */
+  szczyt(a: V, b: V, c: V, kol: V, tryb = 0): this { const m: V = [c[0] - (b[0] - a[0]) / 2, c[1] - (b[1] - a[1]) / 2, c[2] - (b[2] - a[2]) / 2], [l, q] = this.lico(a, b, m, kol, tryb); this.tri(a, b, c, kol, tryb, undefined, l, [q(a), q(b), q(c)]); return this; }
 
+  /** Gruba pionowa rura, czyli piec, silos albo studnia, też ma na sobie rysunek materiału, owinięty dookoła. */
+  override rura(pts: V[], r: number[], boki: number, kol: (t: number, a: number) => V, mode = 0, ostro = false): void {
+    const od = this.i.length / 2, R = Math.max(...r), l = mode || R < 0.6 || pts.some((q) => q[0] !== pts[0][0] || q[2] !== pts[0][2]) ? LICO.gladkie : lico(kol(0, 0));
+    super.rura(pts, r, boki, kol, mode, ostro);
+    if (l === LICO.gladkie) return;
+    for (let i = od; i < this.i.length / 2; i++) {
+      const kat = (j: number): number => Math.atan2(this.p[j * 3 + 2] - pts[0][2], this.p[j * 3] - pts[0][0]), i0 = i - ((i - od) % 3), k0 = kat(i0), k = k0 + Math.atan2(Math.sin(kat(i) - k0), Math.cos(kat(i) - k0));
+      this.k[i * 4 + 2] = k * R + 40; this.k[i * 4 + 3] = this.p[i * 3 + 1] + 40; this.i[i * 2] = l === LICO.belka ? LICO.deski : l;
+    }
+  }
   /** Prostopadłościan stojący na y; `kat` obraca wokół własnego środka. `zwez` zwęża górę. */
   blok(x: number, y: number, z: number, dx: number, dy: number, dz: number, kol: V, o: { kat?: number; zwez?: number; tryb?: number } = {}): this {
     const { kat = 0, zwez = 1, tryb = 0 } = o, c = Math.cos(kat), s = Math.sin(kat);
@@ -50,17 +81,57 @@ export class Budowla extends Bryla {
         }
       }
     }
-    for (const e of [-1, 1]) { const u = (dx / 2) * e; this.tri(p(u, 0, dz / 2), p(u, 0, -dz / 2), p(u, dy, 0), szczyt ?? razy(kol, 0.7)); }
+    for (const e of [-1, 1]) { const u = (dx / 2) * e; this.szczyt(p(u, 0, dz / 2), p(u, 0, -dz / 2), p(u, dy, 0), szczyt ?? razy(kol, 0.7)); }
+    const kryty = lico(kol);
+    if (kryty === LICO.dachowka || kryty === LICO.gont || kryty === LICO.strzecha) this.kalenica(p, L, H, dy, spad, kol, kryty);
     return this;
   }
+  /** Wykończenie dachu: deski wzdłuż brzegów szczytu, kalenica z gąsiorów albo z wiązek słomy, a na strzesze i goncie skrzyżowane śparogi. */
+  private kalenica(p: (u: number, v: number, w: number) => V, L: number, H: number, dy: number, spad: number, kol: V, z: number): void {
+    const m = Math.min(1, H / 1.6), slom = z === LICO.strzecha, g = 0.075 * (0.6 + m * 0.4), n = Math.max(3, Math.round((2 * L) / (slom ? 0.75 : 0.5)));
+    for (const e of [-1, 1]) for (const str of [-1, 1]) { const x = e * (L - 0.02), t = z === LICO.dachowka || m < 0.6 ? 0 : 0.17; this.drag(p(x, -spad + 0.05, str * H), p(x, dy + 0.08 + (dy + spad) * t, -str * H * t), g, KOL.belka); }
+    for (let i = 0; i < n; i++) {
+      const u0 = -L + (2 * L * i) / n, u1 = -L + (2 * L * (i + 1)) / n, k = razy(kol, (slom ? 0.62 : 0.72) + hash(i, 21, this.ziarno) * 0.35), h = dy + 0.06 + (i % 2) * 0.02, w = (slom ? 0.27 : 0.17) * (0.6 + m * 0.4), o = (slom ? 0.24 : 0.15) * (0.6 + m * 0.4), q = (u: number): V[] => [p(u, h - o, w), p(u, h + 0.05, 0), p(u, h - o, -w)], a = q(u0), b = q(u1);
+      this.tri(a[0], b[0], b[1], k); this.tri(a[0], b[1], a[1], k); this.tri(b[2], a[2], a[1], k); this.tri(b[2], a[1], b[1], k);
+      if (!slom || !(i % 2)) continue;
+      for (const str of [-1, 1]) this.drag(p((u0 + u1) / 2, h - 0.4, str * 0.42), p((u0 + u1) / 2, h + 0.2, -str * 0.1), 0.045, KOL.belka);
+    }
+  }
+  /** Kamienne naroża wieży na planie kwadratu: na przemian dłuższy i krótszy cios. */
+  naroza(x: number, y: number, z: number, w: number, h: number, kol: V = KOL.kamien, kat = 0): this {
+    const n = Math.max(2, Math.round(h / 0.52)), c = Math.cos(kat), s = Math.sin(kat);
+    for (const i of [-1, 1]) for (const j of [-1, 1]) for (let k = 0; k < n; k++) {
+      const a = k % 2 ? 0.62 : 0.36, b = k % 2 ? 0.36 : 0.62, u = i * (w / 2 + 0.05 - a / 2), v = j * (w / 2 + 0.05 - b / 2);
+      this.kostka(x + u * c - v * s, y + (k * h) / n, z + u * s + v * c, a, h / n - 0.05, b, razy(kol, 1.08 + hash(k, i + j * 3 + 5, this.ziarno) * 0.4), kat);
+    }
+    return this;
+  }
+  /** Pojedynczy ciosany kamień albo kloc bez rysunku na ścianach. */
+  kostka(x: number, y: number, z: number, dx: number, dy: number, dz: number, kol: V, kat = 0): this { return this.blok(x, y, z, dx, dy, dz, [kol[0], kol[1] * 1.012, kol[2]], { kat, zwez: 0.94 }); }
+  /** Wsporniki pod wystającym pomostem, ze wszystkich czterech stron. */
+  wsporniki(x: number, y: number, z: number, w: number, ile: number, kol: V, h = 0.42, wysuw = 0.34, kat = 0): this {
+    for (let s = 0; s < 4; s++) for (let i = 0; i < ile; i++) {
+      const k = kat + (s * Math.PI) / 2, c = Math.cos(k), q = Math.sin(k), u = ((i + 0.5) / ile - 0.5) * w * 0.94, t = (o: number, v: number): V => [x + c * o - q * u, v, z + q * o + c * u], a = t(w / 2 + wysuw * 0.5, 0), b = t(w / 2 + wysuw * 0.22, 0);
+      this.kostka(a[0], y - h * 0.45, a[2], wysuw, h * 0.45, 0.24, kol, k).kostka(b[0], y - h, b[2], wysuw * 0.5, h * 0.6, 0.2, razy(kol, 0.85), k);
+    }
+    return this;
+  }
+  /** Pochodnia w żelaznym uchwycie na ścianie. */
+  pochodnia(x: number, y: number, z: number, kat: number): this { const c = Math.cos(kat), s = Math.sin(kat); return this.drag([x, y, z], [x + c * 0.3, y + 0.35, z + s * 0.3], 0.05, KOL.belka).daszek(x + c * 0.31, y + 0.34, z + s * 0.31, 0.13, 0.4, OGIEN, 4, kat, 2); }
   /** Dach namiotowy: ostrosłup albo stożek. */
   daszek(x: number, y: number, z: number, r: number, dy: number, kol: V, boki = 4, kat = Math.PI / 4, tryb = 0): this {
+    const rodzaj = lico(kol), duzy = !tryb && r > 0.9 && dy > 0 && (rodzaj === LICO.dachowka || rodzaj === LICO.gont || rodzaj === LICO.strzecha);
     for (let i = 0; i < boki; i++) {
       const a = kat + (i / boki) * 6.2832, b = kat + ((i + 1) / boki) * 6.2832, k = razy(kol, 0.82 + hash(i, 7, this.ziarno) * 0.32), sr = 0.5;
       const A: V = [x + Math.cos(a) * r, y, z + Math.sin(a) * r], B: V = [x + Math.cos(b) * r, y, z + Math.sin(b) * r], C: V = [x, y + dy, z];
       const m = (P: V): V => [x + (P[0] - x) * sr, y + dy * 0.46, z + (P[2] - z) * sr];
-      this.czworo(B, A, m(A), m(B), k, tryb); this.tri(m(B), m(A), C, razy(k, 1.12), tryb);
+      this.czworo(B, A, m(A), m(B), k, tryb); this.szczyt(m(B), m(A), C, razy(k, 1.12), tryb);
+      if (!duzy) continue;
+      const d = (P: V, o: number, r = 1): V => [x + (P[0] - x) * r, P[1] + o, z + (P[2] - z) * r];
+      this.czworo(d(B, -0.12, 0.985), d(A, -0.12, 0.985), A, B, razy(kol, 0.55)); this.czworo(d(A, -0.12, 0.985), d(B, -0.12, 0.985), d(B, 0, 0.5), d(A, 0, 0.5), razy(kol, 0.34));
+      if (boki <= 5) this.drag(d(A, 0.01, 1.03), d(m(A), 0.05), 0.075, razy(kol, 0.62)).drag(d(m(A), 0.05), [C[0], C[1] + 0.05, C[2]], 0.07, razy(kol, 0.62));
     }
+    if (duzy) this.kostka(x, y + dy - 0.12, z, 0.24, 0.24, 0.24, razy(kol, 0.7)).daszek(x, y + dy + 0.1, z, 0.07, 0.55, KOL.zelazo, 4, 0);
     return this;
   }
   slup(x: number, y: number, z: number, h: number, g: number, kol: V): this { return this.blok(x, y, z, g, h, g, kol); }
@@ -69,12 +140,25 @@ export class Budowla extends Bryla {
   okno(x: number, y: number, z: number, w: number, h: number, kat: number): this {
     const c = Math.cos(kat), s = Math.sin(kat), t = (u: number, v: number, o: number): V => [x + c * o - s * u, y + v, z + s * o + c * u];
     this.czworo(t(w / 2 + 0.1, -0.1, 0.02), t(-w / 2 - 0.1, -0.1, 0.02), t(-w / 2 - 0.1, h + 0.1, 0.02), t(w / 2 + 0.1, h + 0.1, 0.02), KOL.belka);
-    return this.czworo(t(w / 2, 0, 0.06), t(-w / 2, 0, 0.06), t(-w / 2, h, 0.06), t(w / 2, h, 0.06), OKNO, 2);
+    this.czworo(t(w / 2, 0, 0.06), t(-w / 2, 0, 0.06), t(-w / 2, h, 0.06), t(w / 2, h, 0.06), OKNO, 2);
+    const pas = (u0: number, u1: number, v0: number, v1: number, o: number, k: V): void => { this.czworo(t(u1, v0, o), t(u0, v0, o), t(u0, v1, o), t(u1, v1, o), k); }, q = t(0, 0, 0.09);
+    if (w < 0.34) return this;
+    // Szprosy, parapet i otwarte okiennice
+    pas(-0.035, 0.035, 0, h, 0.075, KOL.belka); pas(-w / 2, w / 2, h * 0.52, h * 0.52 + 0.06, 0.075, KOL.belka);
+    this.blok(q[0], y - 0.2, q[2], 0.2, 0.1, w + 0.34, KOL.jasna, { kat });
+    if (w <= 0.62) for (const e of [-1, 1]) { const m = t(e * (w / 2 + 0.1 + w * 0.24), 0, 0.055); this.blok(m[0], y - 0.05, m[2], 0.07, h + 0.1, w * 0.46, razy(KOL.deska, 0.85 + hash(e + 2, 3, this.ziarno) * 0.3), { kat }); }
+    return this;
   }
   drzwi(x: number, y: number, z: number, w: number, h: number, kat: number): this {
     const c = Math.cos(kat), s = Math.sin(kat), t = (u: number, v: number, o: number): V => [x + c * o - s * u, y + v, z + s * o + c * u];
     this.czworo(t(w / 2 + 0.14, 0, 0.03), t(-w / 2 - 0.14, 0, 0.03), t(-w / 2 - 0.14, h + 0.14, 0.03), t(w / 2 + 0.14, h + 0.14, 0.03), KOL.jasna);
-    return this.czworo(t(w / 2, 0, 0.07), t(-w / 2, 0, 0.07), t(-w / 2, h, 0.07), t(w / 2, h, 0.07), KOL.dziura);
+    this.czworo(t(w / 2, 0, 0.07), t(-w / 2, 0, 0.07), t(-w / 2, h, 0.07), t(w / 2, h, 0.07), KOL.dziura);
+    // Uchylone skrzydło z żelaznymi okuciami, nadproże i kamienny próg
+    const a = t(w / 2 + 0.02, 0, 0.1), k1 = kat - 0.95, l = w * 0.86, sk = (u: number, v: number, o: number): V => [a[0] + Math.sin(k1) * u + Math.cos(k1) * o, y + v, a[2] - Math.cos(k1) * u + Math.sin(k1) * o], s2 = sk(-l / 2, 0, 0), n = t(0, h, 0.08), pr = t(0, 0, 0.26);
+    this.blok(s2[0], y + 0.03, s2[2], 0.08, h * 0.95, l, KOL.deska, { kat: k1 });
+    for (const v of [0.22, 0.72]) this.blok(s2[0], y + h * v, s2[2], 0.13, 0.09, l * 0.96, KOL.zelazo, { kat: k1 });
+    this.blok(n[0], y + h + 0.06, n[2], 0.2, 0.2, w + 0.55, KOL.belka, { kat });
+    return this.kostka(pr[0], y - 0.12, pr[2], 0.5, 0.2, w + 0.3, razy(KOL.kamien, 0.8), kat);
   }
   /** Chorągiew w kolorze gracza. Fałdy skręcają na przemian, więc widać ją z każdej strony. */
   flaga(x: number, y: number, z: number, h: number, w = 2, d = 1.25): this {
@@ -100,7 +184,7 @@ export class Budowla extends Bryla {
   }
   komin(x: number, y: number, z: number, h: number, g = 0.6): this {
     for (let i = 0; i < 3; i++) this.blok(x, y + (i * h) / 3, z, g * (1 - i * 0.06), h / 3, g * (1 - i * 0.06), razy(KOL.kamien, 0.8 + hash(i, 9, this.ziarno) * 0.35));
-    return this.blok(x, y + h, z, g * 1.15, 0.16, g * 1.15, KOL.ciemnyKamien);
+    return this.blok(x, y + h - 0.24, z, g * 1.12, 0.12, g * 1.12, razy(KOL.kamien, 1.25)).blok(x, y + h, z, g * 1.2, 0.16, g * 1.2, KOL.ciemnyKamien).blok(x, y + h + 0.16, z, g * 0.6, 0.03, g * 0.6, KOL.dziura);
   }
   beczka(x: number, z: number, k = 1): this { this.rura([[x, 0, z], [x, 0.4 * k, z], [x, 0.8 * k, z]], [0.3 * k, 0.38 * k, 0.3 * k], 6, (t) => (t > 0.4 && t < 0.6 ? KOL.zelazo : KOL.deska)); return this; }
   skrzynia(x: number, z: number, k: number, kat = 0, y = 0): this { return this.blok(x, y, z, k, k * 0.8, k, KOL.jasna, { kat }); }
@@ -128,6 +212,7 @@ export class Budowla extends Bryla {
       const a = (i / n) * 6.283 - Math.PI; if (Math.abs(a) < brama) continue;
       const x = Math.cos(a) * r, z = Math.sin(a) * r, w = h * (0.92 + hash(i, 4, this.ziarno) * 0.16), k = razy(kol, 0.85 + hash(i, 5, this.ziarno) * 0.45);
       this.blok(x, -0.3, z, g, w + 0.3, g, k, { kat: a }); this.daszek(x, w, z, g * 0.7, g, razy(k, 1.2), 4, a + Math.PI / 4);
+      const d = ((i + 1) / n) * 6.283 - Math.PI; if (Math.abs(d) >= brama) for (const v of [h * 0.36, h * 0.74]) this.drag([Math.cos(a) * (r + g * 0.56), v, Math.sin(a) * (r + g * 0.56)], [Math.cos(d) * (r + g * 0.56), v, Math.sin(d) * (r + g * 0.56)], 0.055, razy(KOL.deska, 0.8 + hash(i, 6, this.ziarno) * 0.4));
     }
     return this;
   }
@@ -210,8 +295,19 @@ function warownia(p: 1 | 2): Budowla {
   const wieza = (x: number, z: number, w: number, h: number, kam: boolean, dachowa = true) => {
     if (kam) { b.blok(x, -0.3, z, w * 1.12, h * 0.3, w * 1.12, KOL.ciemnyKamien, { zwez: 0.94 }); for (let i = 0; i < 4; i++) b.blok(x, h * 0.27 + (i * h * 0.73) / 4, z, w + (i % 2) * 0.05, (h * 0.73) / 4, w + (i % 2) * 0.05, razy(KOL.kamien, 0.85 + hash(i, x | 0, 31) * 0.3)); }
     else b.blok(x, -0.3, z, w * 1.1, 1.1, w * 1.1, KOL.ciemnyKamien).bale(x, 0.8, z, w, h - 0.8, w, KOL.deska);
+    if (kam) b.naroza(x, h * 0.3, z, w, h * 0.68).blok(x, h * 0.29, z, w * 1.1, 0.16, w * 1.1, razy(KOL.kamien, 1.2)).wsporniki(x, h, z, w, w > 2 ? 5 : 3, razy(KOL.kamien, 1.05));
+    else {
+      // Zręby na narożach, zastrzały pod pomostem i pas belek w połowie wysokości
+      for (const i of [-1, 1]) for (const j of [-1, 1]) { b.slup(x + (i * w) / 2, 0.8, z + (j * w) / 2, h - 0.8, 0.3, KOL.belka); b.drag([x + i * w * 0.5, h - 1.1, z + j * w * 0.3], [x + i * w * 0.66, h, z + j * w * 0.3], 0.1, KOL.belka).drag([x + i * w * 0.3, h - 1.1, z + j * w * 0.5], [x + i * w * 0.3, h, z + j * w * 0.66], 0.1, KOL.belka); }
+      b.blok(x, h * 0.5, z, w * 1.07, 0.24, w * 1.07, KOL.belka);
+    }
     b.blok(x, h, z, w * 1.35, 0.3, w * 1.35, KOL.belka);
-    for (let i = 0; i < 12; i++) { const s = i >> 2 === 3 ? 3 : i >> 2, u = ((i % 3) - 1) * w * 0.55, e = w * 0.62; const q = [[u, e], [u, -e], [e, u], [-e, u]][i % 4]; void s; b.blok(x + q[0], h + 0.3, z + q[1], 0.42, 0.6, 0.42, kam ? KOL.kamien : KOL.deska); }
+    // Blanki z przykrywami; między nimi widać, że ktoś tam pilnuje
+    const B = Math.max(3, Math.round(w * 1.05));
+    for (let s = 0; s < 4; s++) for (let i = 0; i < B; i++) {
+      const k = (s * Math.PI) / 2, c = Math.cos(k), q = Math.sin(k), e = w * 0.62, u = ((i + 0.5) / B - 0.5) * w * 1.3, X = x + c * e - q * u, Z = z + q * e + c * u, dl = ((w * 1.3) / B) * 0.6;
+      b.blok(X, h + 0.3, Z, 0.32, 0.62, dl, kam ? razy(KOL.kamien, 1.05) : KOL.deska, { kat: k }); if (kam) b.kostka(X, h + 0.92, Z, 0.42, 0.1, dl + 0.1, razy(KOL.kamien, 1.35), k);
+    }
     if (dachowa) { for (const i of [-1, 1]) for (const j of [-1, 1]) b.slup(x + i * w * 0.5, h + 0.3, z + j * w * 0.5, 1.5, 0.18, KOL.belka); b.daszek(x, h + 1.7, z, w * 1.12, w * 0.75, KOL.gont); }
     for (const k of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) b.okno(x + Math.cos(k) * w * 0.52, h * 0.66, z + Math.sin(k) * w * 0.52, 0.28, 0.75, k);
   };
@@ -219,9 +315,13 @@ function warownia(p: 1 | 2): Budowla {
   b.drzwi(-0.9 + (mur ? 2 : 1.62), mur ? 0 : 0.8, 0, 1, 1.6, 0).proporzec(-0.9 + (mur ? 1.93 : 1.58), mur ? 6.4 : 5.3, 0, 1.05, 2.1, 0).proporzec(-0.9, mur ? 6.4 : 5.3, mur ? 1.93 : 1.58, 1.05, 2.1, Math.PI / 2);
   if (mur) {
     const n = 26, R = 5.5;
-    for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 - Math.PI; if (Math.abs(a) < 0.26) continue; const x = Math.cos(a) * R, z = Math.sin(a) * R; b.blok(x, -0.4, z, 0.95, 2.6, 1.5, razy(KOL.kamien, 0.82 + hash(i, 8, 31) * 0.35), { kat: a }); if (i % 2) b.blok(x, 2.2, z, 0.9, 0.55, 0.75, KOL.kamien, { kat: a }); }
+    for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 - Math.PI; if (Math.abs(a) < 0.26) continue; const x = Math.cos(a) * R, z = Math.sin(a) * R; b.blok(x, -0.4, z, 0.95, 2.6, 1.5, razy(KOL.kamien, 0.82 + hash(i, 8, 31) * 0.35), { kat: a }).kostka(x, 2.12, z, 1.08, 0.12, 1.42, razy(KOL.kamien, 1.25), a);
+      if (i % 2) b.blok(x, 2.2, z, 0.9, 0.55, 0.75, KOL.kamien, { kat: a }).kostka(x, 2.75, z, 0.98, 0.1, 0.85, razy(KOL.kamien, 1.35), a);
+      if (i % 4 === 1) { const X = Math.cos(a) * (R + 0.55), Z = Math.sin(a) * (R + 0.55); b.blok(X, -0.5, Z, 0.75, 2.1, 0.7, razy(KOL.kamien, 0.95), { kat: a, zwez: 0.72 }); } }
     for (const z of [-1.9, 1.9]) wieza(5.1, z, 1.35, 3.6, true, false);
-    b.blok(5.1, 2.5, 0, 0.8, 0.9, 2.6, KOL.deska).proporzec(5.5, 3.3, 0, 1, 1.2, 0);
+    b.blok(5.1, 2.5, 0, 0.8, 0.9, 2.6, KOL.deska).proporzec(5.5, 3.3, 0, 1, 1.2, 0).blok(5.1, 3.4, 0, 0.95, 0.12, 2.7, KOL.belka).pochodnia(5.8, 1.6, -1.9, 0).pochodnia(5.8, 1.6, 1.9, 0);
+    // Podniesiona krata
+    for (let i = 0; i < 5; i++) b.slup(5.1, 1.75, -0.92 + i * 0.46, 0.85, 0.08, KOL.zelazo); b.drag([5.1, 2.05, -1.15], [5.1, 2.05, 1.15], 0.045, KOL.zelazo);
   } else {
     b.czestokol(4.7, 1.9, 0.27);
     for (const z of [-1.45, 1.45]) b.slup(4.6, -0.2, z, 3.1, 0.4, KOL.belka);
@@ -362,14 +462,22 @@ function rusztowanie(k: number): Budowla {
   return b.bale3(r + 0.7, 0, 1.6, 2, Math.PI / 2);
 }
 
-/** Kamienna podmurówka o boku i wysokości 1, rozciągana pod budynek stojący na nierównym. */
+/** Jedna warstwa kamiennej podmurówki o boku i wysokości 1: pod budynkiem na nierównym leży ich kilka, każda niższa trochę szersza. */
 function podmurowka(): Budowla {
   const b = new Budowla(151);
-  for (let w = 0; w < 4; w++) for (let s = 0; s < 4; s++) for (let i = 0; i < 5; i++) {
-    const u = -0.4 + i * 0.2, kat = (s * Math.PI) / 2, c = Math.cos(kat), q = Math.sin(kat), g = 0.012 + hash(i + s * 5, w, 151) * 0.02;
-    b.blok(c * (0.48 + g) - q * u, w / 4, q * (0.48 + g) + c * u, 0.05, 0.25, 0.2, razy(KOL.kamien, 0.7 + hash(i + s * 5, w, 152) * 0.55), { kat });
+  for (let s = 0; s < 4; s++) for (let i = 0; i < 5; i++) {
+    const u = -0.4 + i * 0.2 + (hash(i, s, 153) - 0.5) * 0.03, kat = (s * Math.PI) / 2, c = Math.cos(kat), q = Math.sin(kat), g = 0.008 + hash(i + s * 5, 1, 151) * 0.022;
+    b.blok(c * (0.47 + g) - q * u, 0.04, q * (0.47 + g) + c * u, 0.06, 0.94, 0.188, razy(KOL.kamien, 0.68 + hash(i + s * 5, 2, 152) * 0.6), { kat, zwez: 0.97 });
   }
-  return b.blok(0, 0, 0, 0.96, 1, 0.96, KOL.ziemia);
+  return b.blok(0, 0, 0, 0.96, 1, 0.96, KOL.ciemnyKamien);
+}
+/** Pal o wysokości 1, wkopany w stok pod budynkiem, i drewniany pomost o boku 1, który leży na palach. */
+const pal = (): Budowla => { const b = new Budowla(154); b.rura([[0, 0, 0], [0, 1, 0]], [0.17, 0.15], 7, (_t, k) => razy(KOL.belka, 0.9 + hash(k, 1, 154) * 0.7)); return b; };
+function pomost(): Budowla {
+  const b = new Budowla(155);
+  for (let i = 0; i < 9; i++) b.blok(-0.445 + i * 0.111, 0.35, 0, 0.104, 0.65, 0.97 + hash(i, 1, 155) * 0.05, razy(KOL.deska, 0.75 + hash(i, 2, 155) * 0.5));
+  for (const z of [-0.42, 0, 0.42]) b.blok(0, 0, z, 1.02, 0.5, 0.05, KOL.belka);
+  return b;
 }
 /** Schody od (0,0,0) w stronę +x, na górę ściany o wysokości `h`. */
 export function schody(L: number, h: number): Bryla {
@@ -386,32 +494,9 @@ function klab(): Budowla {
   const b = new Budowla(171); b.glaz([0, 0, 0], [1, 0.85, 1], 7, () => GRACZ, 1, 5, 1); return b;
 }
 
-// ───────── Ludzie i wozy ─────────
-/** Trochę więksi niż w rzeczywistości, żeby było ich widać z daleka. */
-function czlowiek(fach: Fach): Budowla {
-  const b = new Budowla(1), ubior: Record<Fach, V> = { wolny: hex('#6d5a45'), rolnik: hex('#8b7a4a'), drwal: hex('#4d5a3a'), kamieniarz: hex('#66625c'), rzemieslnik: hex('#6b4030'), osadnik: hex('#7a6248') };
-  const c = ubior[fach];
-  b.cienPod(0, 0, 0.5); for (const z of [-0.14, 0.14]) b.blok(0, 0, z, 0.2, 0.55, 0.2, KOL.belka);
-  b.blok(0, 0.5, 0, 0.42, 0.72, 0.6, c, { zwez: 0.8 }); for (const z of [-0.34, 0.34]) b.blok(0.05, 0.6, z, 0.17, 0.55, 0.16, razy(c, 0.85));
-  b.blok(0, 1.22, 0, 0.36, 0.36, 0.36, KOL.skora);
-  if (fach === 'rolnik') b.daszek(0, 1.5, 0, 0.42, 0.25, KOL.slomka, 6, 0).drag([0.25, 0.2, 0.42], [0.25, 1.7, 0.42], 0.045, KOL.jasna);
-  else if (fach === 'drwal') b.blok(0, 1.52, 0, 0.36, 0.14, 0.38, hex('#6a3226')).drag([0.2, 0.7, 0.42], [-0.25, 1.6, 0.42], 0.045, KOL.jasna).blok(-0.25, 1.5, 0.42, 0.28, 0.2, 0.08, KOL.zelazo);
-  else if (fach === 'kamieniarz') b.blok(0, 1.52, 0, 0.38, 0.12, 0.38, KOL.plotno).drag([0.2, 0.7, 0.42], [-0.2, 1.6, 0.42], 0.045, KOL.jasna).drag([-0.45, 1.5, 0.42], [0.05, 1.7, 0.42], 0.05, KOL.zelazo);
-  else if (fach === 'osadnik') b.blok(-0.36, 0.65, 0, 0.35, 0.65, 0.5, KOL.plotno).blok(0, 1.5, 0, 0.4, 0.14, 0.4, c);
-  else b.blok(0, 1.52, 0, 0.38, 0.12, 0.38, razy(c, fach === 'rzemieslnik' ? 1.2 : 0.7));
-  return b;
-}
+// ───────── Ludzie i wozy: modele są w modeleCialo.ts ─────────
 export type Fach = 'wolny' | 'rolnik' | 'drwal' | 'kamieniarz' | 'rzemieslnik' | 'osadnik';
 export const FACHY: Fach[] = ['wolny', 'rolnik', 'drwal', 'kamieniarz', 'rzemieslnik', 'osadnik'];
-function woz(): Budowla {
-  const b = new Budowla(141); b.cienPod(-1, 0, 1.4).cienPod(1.6, 0, 1).blok(-1, 0.5, 0, 2.4, 0.18, 1.3, KOL.deska); for (const z of [-0.65, 0.65]) b.blok(-1, 0.68, z, 2.4, 0.4, 0.1, KOL.jasna).kolo(-1.7, 0.45, z * 1.15, 0.48).kolo(-0.3, 0.45, z * 1.15, 0.48);
-  b.skrzynia(-1.5, 0, 0.8, 0.2, 0.68).blok(-0.6, 0.68, 0.1, 0.7, 0.6, 0.7, GRACZ, { tryb: 1, zwez: 0.75 });
-  for (const z of [-0.3, 0.3]) b.drag([0.1, 0.6, z], [2, 0.75, z], 0.06, KOL.belka);
-  // koń
-  b.blok(1.6, 0.75, 0, 1.5, 0.65, 0.55, KOL.siersc).blok(2.45, 1.15, 0, 0.35, 0.75, 0.32, KOL.siersc, { zwez: 0.8 }).blok(2.7, 1.7, 0, 0.7, 0.3, 0.28, KOL.siersc).blok(2.2, 1.3, 0, 0.16, 0.65, 0.12, KOL.belka).drag([0.85, 1.3, 0], [0.6, 0.6, 0], 0.07, KOL.belka);
-  for (const x of [1.05, 2.1]) for (const z of [-0.18, 0.18]) b.blok(x, 0, z, 0.17, 0.8, 0.16, razy(KOL.siersc, 0.75));
-  return b;
-}
 
 /** Nazwa modelu głównego budynku: obóz nie ma jeszcze kierunku, a każdy gród ma model swojej odnogi. */
 export const modelDworu = (k: Kierunek | null, poziom: number, odnoga: Odnoga | null = null, padlMur = false) => (odnoga ? (odnoga === 'twierdza' && padlMur ? 'twierdzaRuina' : odnoga) : poziom && k ? `${k}${poziom}` : 'oboz');
@@ -424,14 +509,13 @@ export function modelBudynku(r: Rodzaj, poziom: number, id: number, wapno = fals
 }
 export const MODELE: Record<string, () => Bryla> = {
   oboz, zywnosc1: () => dwor(1), zywnosc2: () => dwor(2), rzemioslo1: () => kuznica(1), rzemioslo2: () => kuznica(2), wojna1: () => warownia(1), wojna2: () => warownia(2), szlaki1: () => zajazd(1), szlaki2: () => zajazd(2),
-  mlyn, smigla, warsztat, koszary, targ, woz, podmurowka, klab, rusztowanie: () => rusztowanie(1), rusztowanieDuze: () => rusztowanie(2.2),
+  mlyn, smigla, warsztat, koszary, targ, podmurowka, pal, pomost, klab, rusztowanie: () => rusztowanie(1), rusztowanieDuze: () => rusztowanie(2.2),
 };
 for (let p = 0; p < 3; p++) {
   for (let i = 0; i < 3; i++) { MODELE[`chata${p}/${i}`] = () => chata(p, 200 + p * 10 + i); MODELE[`chata${p}/${i}w`] = () => chata(p, 200 + p * 10 + i, true); }
   MODELE[`drwal${p}`] = () => drwal(p); MODELE[`kamieniolom${p}`] = () => kamieniolom(p);
 }
 for (let i = 0; i < 3; i++) MODELE[`pole/${i}`] = () => pole(i);
-for (const f of FACHY) MODELE[f] = () => czlowiek(f);
 
 /** Skąd leci dym, a skąd światło: przesunięcia względem środka budynku. */
 export const DYM: Record<string, V[]> = {

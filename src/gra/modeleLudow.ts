@@ -1,14 +1,16 @@
 // Osady i wojsko ludów. Gwarkowie budują z kamienia i wrastają w skałę, Mglarze plotą domy z trzciny i stawiają je na palach.
 // Tak samo jak w osadach graczy przód każdego modelu to +x, a biel przyjmuje barwę właściciela.
-import { hex, type Bryla, type V } from '../mapa/bryly';
+import { LICO, hex, type Bryla, type V } from '../mapa/bryly';
 import { hash } from '../mapa/szum';
-import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, razy } from './modele';
+import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, materialy, razy } from './modele';
+import { Cialo, DLON, postac, wDloni } from './modeleCialo';
 import type { TypLudu } from './zasady';
 
 const K = {
   darn: hex('#4d5130'), skala: hex('#565550'), cios: hex('#6f685c'), miedz: hex('#87552f'), ruda: hex('#6a4335'), trzcina: hex('#655a3c'), stara: hex('#544c34'), mokre: hex('#39332a'), kosc: hex('#b5ab93'),
   broda: hex('#6b4a2a'), szata: hex('#33403f'), jasnaSzata: hex('#4d5e5b'), stal: hex('#7f868c'), siec: hex('#6b6552'),
 };
+materialy(LICO.kamien, K.skala, K.cios, K.mokre); materialy(LICO.strzecha, K.trzcina); materialy(LICO.belka, K.stara);
 /** Górnicze lampy palą się żółto, latarnie Mglarzy zielono. */
 const LAMPA: V = [1.15, 0.62, 0.13], LATARNIA: V = [0.35, 1.2, 1];
 const SWIECI = { tryb: 2 }, S = { tryb: 1 };
@@ -134,25 +136,30 @@ function dzwonnica(): Budowla {
 
 // ───────── Wojsko ─────────
 /** Niski i szeroki, z brodą do pasa, lampą na hełmie i młotem większym od głowy. */
-function mlotnik(): Budowla {
-  const b = new Budowla(7);
-  b.cienPod(0, 0, 0.6);
-  for (const z of [-0.2, 0.2]) b.blok(0, 0, z, 0.3, 0.4, 0.28, KOL.belka);
-  b.blok(0, 0.36, 0, 0.6, 0.72, 0.92, hex('#4a3a2c'), { zwez: 0.94 }).blok(0.02, 0.4, 0, 0.62, 0.3, 0.7, GRACZ, S);
-  for (const z of [-0.55, 0.55]) b.blok(0, 0.82, z, 0.46, 0.3, 0.34, K.miedz, { zwez: 0.75 }).blok(0.1, 0.45, z, 0.22, 0.45, 0.22, KOL.skora);
-  b.blok(0, 1.06, 0, 0.42, 0.36, 0.44, KOL.skora).blok(0.24, 0.6, 0, 0.16, 0.66, 0.42, K.broda, { zwez: 1.2 });
-  b.blok(-0.02, 1.34, 0, 0.54, 0.22, 0.56, K.miedz, { zwez: 0.75 }).blok(0.27, 1.36, 0, 0.14, 0.16, 0.18, LAMPA, SWIECI);
-  return b.drag([0.42, 0.2, 0.62], [0.42, 1.75, 0.5], 0.06, KOL.jasna).blok(0.42, 1.6, 0.51, 0.42, 0.42, 0.78, K.stal).blok(0.42, 1.68, 0.51, 0.46, 0.26, 0.2, GRACZ, S);
+function mlotnik(): Cialo {
+  const b = new Cialo(7), [x, y, z] = DLON, w = z * 1.42;
+  return b.wstaw([0, 0, 0], [1.06, 0.84, 1], () => {
+    postac(b, { ubior: hex('#4a3a2c'), szer: 1.42, nogi: hex('#33291f'), rekaw: KOL.skora, dlonie: hex('#5b3d28'), prawa: 'trzyma', wlosy: null, pas: K.miedz });
+    b.przekroje('y', [[0.02, 0.36, 0, 0.27, 0.245], [0.02, 1.02, 0, 0.3, 0.225]], GRACZ, { tryb: 1, otwarte: true });
+    for (const e of [-1, 1]) b.kula([0, 1.13, e * 0.43], [0.22, 0.17, 0.2], K.miedz, 0, 7);
+    b.przekroje('y', [[0.2, 0.68, 0, 0.09, 0.07], [0.2, 0.98, 0, 0.21, 0.12], [0.13, 1.34, 0, 0.2, 0.13]], (t, a) => razy(K.broda, 0.85 + hash(a, Math.floor(t * 5), 7) * 0.4));
+    b.przekroje('y', [[-0.01, 1.46, 0, 0.23, 0.23], [-0.01, 1.58, 0, 0.2, 0.2], [-0.01, 1.7, 0, 0.09, 0.09]], K.miedz, { boki: 9 }).blok(0.22, 1.54, 0, 0.1, 0.14, 0.15, LAMPA, SWIECI);
+    wDloni(b, { cios: -1.7, poza: 0.3, z: w }, () => b.drag([x, y - 0.55, w], [x, y + 0.95, w], 0.05, KOL.jasna).przekroje('x', [[x - 0.33, y + 0.92, w, 0.17, 0.19], [x + 0.33, y + 0.92, w, 0.17, 0.19]], K.stal, { boki: 6 }).przekroje('x', [[x - 0.08, y + 0.92, w, 0.19, 0.21], [x + 0.08, y + 0.92, w, 0.19, 0.21]], GRACZ, { tryb: 1, otwarte: true, boki: 6 }));
+  });
 }
 /** Wysoki, w szacie do ziemi, bez twarzy; niesie latarnię, z której sączy się mgła. */
-function mglarz(): Budowla {
-  const b = new Budowla(8);
+function mglarz(): Cialo {
+  const b = new Cialo(8), rab = (t: number, a: number): V => razy(K.szata, 0.8 + (a % 2) * 0.35 + t * 0.2);
   b.cienPod(0, 0, 0.55);
-  b.daszek(0, 0, 0, 0.62, 3.2, K.szata, 7, 0.2).blok(0, 0.72, 0, 0.44, 0.9, 0.66, K.jasnaSzata, { zwez: 0.85 });
-  b.blok(0.24, 0.35, 0, 0.05, 1.15, 0.26, GRACZ, S).blok(0, 1.42, 0, 0.6, 0.18, 0.78, GRACZ, { tryb: 1, zwez: 0.7 });
-  b.blok(0, 1.55, 0, 0.46, 0.5, 0.48, K.szata, { zwez: 0.55 }).blok(0.18, 1.6, 0, 0.14, 0.3, 0.28, KOL.dziura).blok(0.25, 1.7, -0.07, 0.04, 0.06, 0.06, LATARNIA, SWIECI).blok(0.25, 1.7, 0.07, 0.04, 0.06, 0.06, LATARNIA, SWIECI);
-  b.rura([[0.35, 0, 0.45], [0.32, 1.7, 0.45], [0.45, 2.3, 0.45], [0.8, 2.35, 0.45]], [0.05, 0.05, 0.045, 0.03], 4, () => K.kosc, 0, true); b.blok(0.25, 1.1, 0.4, 0.2, 0.18, 0.2, KOL.skora);
-  return latarnia(b, 0.8, 1.85, 0.45, 1.1);
+  // Szata kołysze się w rytm kroku, a nóg nie widać
+  b.staw({ y: 1.15, chod: 0.22, luz: 0.03 }, () => b.przekroje('y', [[-0.04, 0.02, 0, 0.44, 0.42], [-0.02, 0.35, 0, 0.37, 0.34], [0, 0.8, 0, 0.29, 0.24], [0, 1.15, 0, 0.29, 0.22]], rab, { boki: 10 }).przekroje('y', [[0.02, 0.12, 0, 0.13, 0.395], [0.02, 0.8, 0, 0.12, 0.25], [0.02, 1.12, 0, 0.12, 0.225]], GRACZ, { tryb: 1, otwarte: true }));
+  b.przekroje('y', [[0, 1, 0, 0.3, 0.23], [0, 1.2, 0, 0.28, 0.21], [0, 1.36, 0, 0.15, 0.15]], K.jasnaSzata).przekroje('y', [[0, 1.1, 0, 0.36, 0.27], [0, 1.3, 0, 0.25, 0.22], [0, 1.42, 0, 0.16, 0.16]], GRACZ, { tryb: 1, otwarte: true, boki: 9 });
+  b.staw({ y: 1.4, luz: 0.05 }, () => { b.kula([0, 1.62, 0], [0.23, 0.25, 0.22], K.szata).czlon([[-0.06, 1.74, 0], [-0.2, 1.96, 0], [-0.38, 2, 0]], [0.17, 0.09, 0.015], K.szata).kula([0.13, 1.6, 0], [0.13, 0.17, 0.14], KOL.dziura); for (const z of [-0.07, 0.07]) b.blok(0.25, 1.62, z, 0.04, 0.06, 0.06, LATARNIA, SWIECI); });
+  b.staw({ y: 1.25, chod: 0.5, cios: 1, luz: 0.05 }, () => b.czlon([[0, 1.26, -0.28], [0.02, 0.95, -0.36], [0.14, 0.76, -0.34]], [0.11, 0.12, 0.15], K.jasnaSzata));
+  return b.staw({ x: 0.35, y: 1.1, cios: -0.75, chod: 0.08, luz: 0.03 }, () => {
+    b.czlon([[0, 1.26, 0.28], [0.12, 1.02, 0.42], [0.32, 1.08, 0.44]], [0.11, 0.12, 0.1], K.jasnaSzata); b.czlon([[0.35, 0, 0.45], [0.32, 1.7, 0.45], [0.45, 2.3, 0.45], [0.8, 2.35, 0.45]], [0.05, 0.05, 0.045, 0.03], K.kosc, 0, 5).kula([0.34, 1.1, 0.45], [0.08, 0.08, 0.08], KOL.skora, 0, 6);
+    latarnia(b, 0.8, 1.85, 0.45, 1.1);
+  });
 }
 export const FIGURKI_LUDOW = { mlotnik, mglarz };
 

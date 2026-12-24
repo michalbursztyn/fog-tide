@@ -13,11 +13,15 @@ const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: V): V => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
+/** Z czego jest twarda ściana: z tego shader rozrysowuje kamienie, dachówki, gonty, strzechę, deski albo tynk. */
+export const LICO = { gladkie: -1, kamien: -2, dachowka: -3, gont: -4, strzecha: -5, belka: -6, deski: -7, tynk: -8 } as const;
+
 /** Tryby: 0 twarda bryła, 1 liście w kolorze danego egzemplarza, 2 świeci, 3 liście we własnym kolorze. */
 export class Bryla {
   p: number[] = []; n: number[] = []; c: number[] = []; k: number[] = []; i: number[] = [];
   private v(p: V, n: V, c: V, kx = 0, ky = 0, u = 0, w = 0, tile = -1, mode = 0): void { this.p.push(...p); this.n.push(...n); this.c.push(...c); this.k.push(kx, ky, u, w); this.i.push(tile, mode); }
-  tri(a: V, b: V, c: V, col: V | [V, V, V], mode = 0, nn?: [V, V, V]): void { const f = nn ?? ((q: V) => [q, q, q] as [V, V, V])(norm(cross(sub(b, a), sub(c, a)))), k = (Array.isArray(col[0]) ? col : [col, col, col]) as [V, V, V]; this.v(a, f[0], k[0], 0, 0, 0, 0, -1, mode); this.v(b, f[1], k[1], 0, 0, 0, 0, -1, mode); this.v(c, f[2], k[2], 0, 0, 0, 0, -1, mode); }
+  /** `lico` mówi, z czego jest twarda ściana (liczby ujemne, zob. LICO), a `uv` podaje miejsca rogów na niej, w metrach. */
+  tri(a: V, b: V, c: V, col: V | [V, V, V], mode = 0, nn?: [V, V, V], lico = -1, uv?: [number, number][]): void { const f = nn ?? ((q: V) => [q, q, q] as [V, V, V])(norm(cross(sub(b, a), sub(c, a)))), k = (Array.isArray(col[0]) ? col : [col, col, col]) as [V, V, V]; [a, b, c].forEach((p, i) => this.v(p, f[i], k[i], 0, 0, uv?.[i][0] ?? 0, uv?.[i][1] ?? 0, lico, mode)); }
   /** Kępa liści zawsze zwrócona do patrzącego; światło liczy się z podanego kierunku. */
   karta(p: V, w: number, h: number, tile: number, n: V, jasnosc: number | V, mode = 1, dolem = false): void { const c: V = typeof jasnosc === 'number' ? [jasnosc, jasnosc, jasnosc] : jasnosc, y0 = dolem ? 0 : -h / 2, q: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]; for (const [u, v] of q) this.v(p, n, c, (u - 0.5) * w, y0 + v * h, u, v, tile, mode); }
   rura(pts: V[], r: number[], boki: number, kol: (t: number, a: number) => V, mode = 0, ostro = false): void {

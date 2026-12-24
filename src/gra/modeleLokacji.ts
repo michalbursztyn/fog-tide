@@ -1,14 +1,16 @@
 // Lokacje, zwierzęta i skarby zbudowane z tych samych części co osady. Przód każdego modelu to +x.
-import { Bryla, hex, type V } from '../mapa/bryly';
+import { LICO, Bryla, hex, type V } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { hash } from '../mapa/szum';
-import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, razy } from './modele';
+import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, materialy, razy } from './modele';
+import { Cialo, KON, biodro, grzywa, konskie, kopytne, ogon, type Budowa } from './modeleCialo';
 import { LOKACJE, type Skarb, type TypLokacji } from './zasady';
 
 const K = {
   glina: hex('#6b4a34'), popiol: hex('#5f5b56'), wapno: hex('#c3bcaa'), skala: hex('#565550'), ruda: hex('#6a4335'), mech: hex('#4b5230'), darn: hex('#4d5130'),
   smola: hex('#17130f'), ziele: hex('#56633a'), suche: hex('#7c7444'), stare: hex('#4c3d2f'), siano: hex('#8d7b46'), rog: hex('#b5a888'), kopyto: hex('#1f1915'),
 };
+materialy(LICO.kamien, K.skala); materialy(LICO.tynk, K.wapno, K.glina); materialy(LICO.strzecha, K.siano); materialy(LICO.belka, K.stare);
 const dwustronnie = (b: Budowla, a: V, c: V, d: V, e: V, kol: V): void => { b.czworo(a, c, d, e, kol); b.czworo(e, d, c, a, razy(kol, 0.75)); };
 /** Kopiec ziemi, popiołu albo wapna. */
 const kopiec = (b: Budowla, x: number, z: number, r: number, h: number, kol: V, s = 1): void => b.glaz([x, -0.1, z], [r, h, r], s, (n, _p, q) => razy(kol, (n[1] > 0.5 ? 1.1 : 0.78) + q * 0.18), 1, 7);
@@ -167,38 +169,27 @@ function zagroda(): Budowla {
 }
 
 // ───────── Zwierzęta ─────────
-interface Budowa { dl: number; gr: number; wys: number; noga: number; szyja: number; glowa: number; grzbiet?: number }
-/** Sierść jest biała i dostaje barwę każdej sztuki z osobna. `pasie` opuszcza głowę do trawy. */
-function zwierz(p: Budowa, pasie: boolean, dodaj: (b: Budowla, gx: number, gy: number) => void): Budowla {
-  const b = new Budowla(1), L = p.dl, y = p.noga, s = { tryb: 1 }, gx = L / 2 + (pasie ? 0.32 : 0.2) * L * 0.6, gy = pasie ? y * 0.42 : y + p.wys + p.szyja * 0.8;
-  b.cienPod(0, 0, L * 0.5);
-  for (const x of [-L * 0.38, L * 0.36]) for (const z of [-p.gr * 0.32, p.gr * 0.32]) b.blok(x, 0, z, p.gr * 0.26, y + 0.1, p.gr * 0.24, razy(GRACZ, 0.6), s).blok(x, 0, z, p.gr * 0.28, 0.1, p.gr * 0.26, K.kopyto);
-  b.blok(0, y, 0, L, p.wys, p.gr, GRACZ, s); if (p.grzbiet) b.blok(L * 0.26, y + p.wys * 0.7, 0, L * 0.4, p.wys * 0.3 + p.grzbiet, p.gr * 0.85, razy(GRACZ, 0.92), { tryb: 1, zwez: 0.7 });
-  b.rura([[L * 0.4, y + p.wys * 0.7, 0], [gx, gy, 0]], [p.gr * 0.36, p.gr * 0.25], 5, () => razy(GRACZ, 0.95), 1, true);
-  b.blok(gx + p.glowa * 0.3, gy - p.glowa * 0.28, 0, p.glowa, p.glowa * 0.55, p.glowa * 0.5, razy(GRACZ, 1.05), { tryb: 1, zwez: 0.85 }).blok(gx + p.glowa * 0.85, gy - p.glowa * 0.26, 0, p.glowa * 0.22, p.glowa * 0.36, p.glowa * 0.38, razy(GRACZ, 0.45), s);
-  for (const z of [-1, 1]) b.blok(gx - p.glowa * 0.1, gy + p.glowa * 0.2, z * p.glowa * 0.32, p.glowa * 0.12, p.glowa * 0.3, p.glowa * 0.2, razy(GRACZ, 0.75), s);
-  dodaj(b, gx, gy);
-  return b;
-}
-const sarna = (pasie: boolean) => zwierz({ dl: 1.15, gr: 0.42, wys: 0.48, noga: 0.68, szyja: 0.5, glowa: 0.36 }, pasie, (b, gx, gy) => {
-  b.blok(-0.62, 0.9, 0, 0.14, 0.24, 0.22, hex('#b3a88e'));
-  for (const z of [-1, 1]) b.drag([gx, gy + 0.08, z * 0.08], [gx - 0.1, gy + 0.5, z * 0.2], 0.035, K.rog).drag([gx - 0.06, gy + 0.34, z * 0.16], [gx + 0.14, gy + 0.5, z * 0.2], 0.03, K.rog);
-});
-const tur = (pasie: boolean) => zwierz({ dl: 1.9, gr: 0.82, wys: 0.85, noga: 0.62, szyja: 0.12, glowa: 0.62, grzbiet: 0.26 }, pasie, (b, gx, gy) => {
-  b.drag([-0.95, 1.4, 0], [-1.1, 0.5, 0], 0.05, KOL.belka);
-  for (const z of [-1, 1]) b.drag([gx, gy + 0.12, z * 0.16], [gx + 0.12, gy + 0.2, z * 0.52], 0.07, K.rog).drag([gx + 0.12, gy + 0.2, z * 0.52], [gx + 0.42, gy + 0.55, z * 0.5], 0.05, K.rog);
-});
-const kon = (pasie: boolean) => zwierz({ dl: 1.6, gr: 0.55, wys: 0.66, noga: 0.84, szyja: 0.72, glowa: 0.55 }, pasie, (b, gx, gy) => {
-  const g = razy(GRACZ, 0.3), s = { tryb: 1 };
-  b.rura([[0.55, 1.62, 0], [gx - 0.12, gy + 0.18, 0]], [0.13, 0.09], 4, () => g, 1, true); b.blok(-0.92, 0.5, 0, 0.16, 0.95, 0.16, g, { ...s, zwez: 1.3 });
-});
-/** Ptak w locie: skrzydła w górze albo w dole; `siedzi` to ptak na ziemi. */
-function ptak(poza: 'gora' | 'dol' | 'siedzi'): Budowla {
-  const b = new Budowla(1), s = { tryb: 1 }, y = poza === 'siedzi' ? 0.16 : 0;
-  b.blok(0, y, 0, 0.42, 0.2, 0.2, GRACZ, s).blok(0.26, y + 0.12, 0, 0.17, 0.16, 0.15, razy(GRACZ, 0.85), s).blok(0.4, y + 0.16, 0, 0.12, 0.06, 0.06, K.rog).blok(-0.3, y + 0.05, 0, 0.24, 0.05, 0.14, razy(GRACZ, 0.7), s);
-  if (poza === 'siedzi') return b.blok(0, 0, 0, 0.04, 0.18, 0.12, K.kopyto);
-  const v = poza === 'gora' ? 0.42 : -0.24;
-  for (const z of [-1, 1]) { const q: V[] = [[0.16, 0.16, z * 0.08], [-0.14, 0.16, z * 0.08], [-0.16, 0.16 + v, z * 0.72], [0.06, 0.16 + v, z * 0.72]], k = razy(GRACZ, 0.8); b.czworo(q[0], q[1], q[2], q[3], k, 1); b.czworo(q[3], q[2], q[1], q[0], k, 1); }
+// Sierść jest biała i dostaje barwę każdej sztuki z osobna. Głowę do trawy opuszcza ta sama sztuka, a nie drugi model.
+const T1 = { tryb: 1 }, zwierz = (p: Omit<Budowa, 'kol'>, glowa: (b: Cialo, x: number, y: number) => void): Cialo => { const b = new Cialo(1); return kopytne(b, { ...p, kol: GRACZ, tryb: 1 }, (x, y) => glowa(b, x, y)); };
+const SARNA = { dl: 1.12, gr: 0.4, wys: 0.44, noga: 0.72, szyja: 0.56, glowa: 0.38, kat: 1.1, schyla: -1.85 }, TUR = { dl: 1.9, gr: 0.86, wys: 0.84, noga: 0.62, szyja: 0.34, glowa: 0.64, grzbiet: 0.3, kat: 0.35, schyla: -1.05 };
+const sarna = (): Cialo => {
+  const b = zwierz(SARNA, (b, x, y) => { for (const z of [-1, 1]) b.czlon([[x, y + 0.08, z * 0.06], [x - 0.08, y + 0.32, z * 0.15], [x - 0.04, y + 0.56, z * 0.18]], [0.03, 0.025, 0.008], K.rog, 0, 5).drag([x - 0.07, y + 0.32, z * 0.15], [x + 0.12, y + 0.46, z * 0.19], 0.02, K.rog); });
+  return b.kula([-0.52, 1.0, 0], [0.07, 0.13, 0.11], hex('#b3a88e'), 0, 6).czlon([[-0.52, 1.08, 0], [-0.62, 1.02, 0]], [0.05, 0.02], razy(GRACZ, 0.8), 1, 5);
+};
+const tur = (): Cialo => {
+  const b = zwierz(TUR, (b, x, y) => { b.przekroje('x', [[x - 0.02, y + 0.16, 0, 0.13, 0.07], [x + 0.14, y + 0.12, 0, 0.12, 0.07]], razy(GRACZ, 0.7), T1); for (const z of [-1, 1]) b.czlon([[x + 0.02, y + 0.12, z * 0.12], [x + 0.08, y + 0.18, z * 0.44], [x + 0.32, y + 0.34, z * 0.52], [x + 0.42, y + 0.56, z * 0.42]], [0.075, 0.065, 0.045, 0.01], K.rog, 0, 6); });
+  return ogon(b, [[-0.9, 1.3, 0], [-1.04, 1, 0], [-1.05, 0.52, 0]], [0.05, 0.03, 0.065], razy(GRACZ, 0.5), 1);
+};
+const kon = (): Cialo => { const g = razy(GRACZ, 0.32), b = zwierz(KON, (b, x, y) => grzywa(b, x, y, g, 1)); return konskie(b, -0.74, 1.4, g, 1); };
+/** Biodro nad ziemią: od niego zależy, ile kroków przypada na przebytą drogę. */
+export const NOGI_ZWIERZAT: Record<Zwierze, number> = { sarna: biodro({ ...SARNA, kol: GRACZ }), tur: biodro({ ...TUR, kol: GRACZ }), kon: biodro({ ...KON, kol: GRACZ }) };
+/** Ptak w locie macha skrzydłami, ptak na ziemi schyla głowę po ziarno. */
+function ptak(siedzi: boolean): Cialo {
+  const b = new Cialo(1), y = siedzi ? 0.24 : 0;
+  b.przekroje('x', [[-0.2, y, 0, 0.05, 0.05], [-0.06, y, 0, 0.1, 0.1], [0.1, y + 0.03, 0, 0.1, 0.105], [0.18, y + 0.06, 0, 0.07, 0.07]], GRACZ, T1).przekroje('x', [[-0.42, y + 0.03, 0, 0.09, 0.012], [-0.2, y + 0.03, 0, 0.05, 0.03]], razy(GRACZ, 0.65), { ...T1, otwarte: true });
+  b.staw({ x: 0.12, y: y + 0.04, poza: -1.15, luz: 0.06 }, () => { b.kula([0.26, y + 0.15, 0], [0.09, 0.085, 0.075], razy(GRACZ, 0.85), 1, 7).czlon([[0.32, y + 0.14, 0], [0.45, y + 0.12, 0]], [0.03, 0.006], K.rog, 0, 4); });
+  if (siedzi) { for (const z of [-0.05, 0.05]) b.drag([0.02, 0, z], [0, y - 0.05, z], 0.014, K.kopyto); for (const z of [-1, 1]) b.przekroje('x', [[-0.3, y + 0.02, z * 0.06, 0.015, 0.03], [0.02, y + 0.03, z * 0.1, 0.03, 0.075]], razy(GRACZ, 0.8), T1); return b; }
+  for (const z of [-1, 1]) b.staw({ os: 'wzdluz', y: 0.05, z: z * 0.07, chod: 1 }, () => { const q: V[] = [[0.14, 0.05, z * 0.07], [-0.16, 0.05, z * 0.07], [-0.12, 0.06, z * 0.45], [0.13, 0.07, z * 0.42]], r: V = [-0.16, 0.05, z * 0.84], k = razy(GRACZ, 0.8); b.czworo(q[0], q[1], q[2], q[3], k, 1); b.tri(q[3], q[2], r, razy(k, 0.75), 1); });
   return b;
 }
 
@@ -230,8 +221,7 @@ Object.assign(MODELE, {
   l_smolarnia0: () => smolarnia(false), l_smolarnia1: () => smolarnia(true), l_popielarnia0: () => popielarnia(false), l_popielarnia1: () => popielarnia(true),
   l_wapiennik0: () => wapiennik(false), l_wapiennik1: () => wapiennik(true), l_kopalnia0: () => kopalnia(false), l_kopalnia1: () => kopalnia(true),
   l_zielarka0: () => zielarka(false), l_zielarka1: () => zielarka(true), l_straznica0: () => straznica(false), l_straznica1: () => straznica(true),
-  zagroda, maszt, sarna: () => sarna(false), sarnaPasie: () => sarna(true), tur: () => tur(false), turPasie: () => tur(true), kon: () => kon(false), konPasie: () => kon(true),
-  ptakGora: () => ptak('gora'), ptakDol: () => ptak('dol'), ptakSiedzi: () => ptak('siedzi'),
+  zagroda, maszt, sarna, tur, kon, ptak: () => ptak(false), ptakSiedzi: () => ptak(true),
   ...Object.fromEntries(Object.entries(SKLAD).map(([k, f]) => [`skarb_${k}`, f])),
 } satisfies Record<string, () => Bryla>);
 /** Skąd dymi działająca lokacja. */
