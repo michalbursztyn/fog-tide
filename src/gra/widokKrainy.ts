@@ -3,6 +3,7 @@ import { KOSCI, LEGI, N, POPIEL, TOPIEL, pole, type Punkt } from '../mapa/swiat'
 import { hash } from '../mapa/szum';
 import { opis, type Lokacja, type Oddzial } from './lokacje';
 import { rozmiar } from './ludy';
+import { doSzturmu, przed } from './palisada';
 import type { Ruch } from './modeleCialo';
 import type { Zwierze } from './modeleLokacji';
 import { BARWA_LUDU } from './modeleLudow';
@@ -87,7 +88,7 @@ export class WidokKrainy {
     for (const w of this.s.wyprawy) { const p = naDrodze(w.droga, w.przeszla); idacy.push(p); if (this.widzi(p)) this.zMgly(w, w.z, w.przeszla); }
     this.wojsko(dt, reszta, blisko, idacy);
     for (const l of this.s.kraina.lokacje) { if (blisko && this.widzi(l)) this.zaloga(l); if (GATUNEK[l.typ]) this.stado(l, dt, idacy, blisko && this.widzi(l)); }
-    if (blisko) this.woly();
+    if (blisko) { this.woly(); this.kurz(); }
     // Mgła, którą przynieśli Mglarze, i ta, w której sami mieszkają; bossy mają pierwszeństwo
     for (const o of this.s.osady) if (this.s.ludy.zaslona(o.id) && this.zna(o)) this.opary.unshift({ x: o.x, z: o.z, r: granica(o.poziom) + 9, h: 5.5 });
     for (const l of this.s.ludy.lista) if (l.typ === 'mglarze' && !l.miejsce.pusta && this.zna(l.miejsce)) this.opary.push({ x: l.miejsce.x, z: l.miejsce.z, r: 17, h: 1.5 });
@@ -131,11 +132,24 @@ export class WidokKrainy {
   private kopacze(q: Oddzial): void {
     const p = naDrodze(q.droga, q.dlugosc), { teren } = this.s, o = this.s.osady.find((r) => r.id === q.miejsce);
     if (!o) return;
-    const poza = Math.max(1, (granica(o.poziom) + 1.8) / Math.hypot(p.x - o.x, p.z - o.z));
     // Osada mogła w tym czasie urosnąć, a kopacze zawsze stoją przed murem
-    p.x = o.x + (p.x - o.x) * poza; p.z = o.z + (p.z - o.z) * poza;
+    if (o.obwod) { const q = doSzturmu(o.obwod, p); Object.assign(p, przed(q, 1.9), { kat: q.kat + Math.PI }); }
     lista(q.wojsko).forEach((k, i) => { const x = p.x - Math.sin(p.kat) * (i - 0.5) * 1.6, z = p.z + Math.cos(p.kat) * (i - 0.5) * 1.6; this.czlowiek(k, x, z, p.kat, q.gracz, 0, 0, i, false, praca(this.czas * 0.85 + i * 0.4)); });
     for (let i = 0; i < 6; i++) { const t = (this.czas * 0.8 + i / 6) % 1, a = i * 1.1; this.rysuj('klab', p.x + Math.cos(p.kat) * 1.2 + Math.cos(a) * t, teren.podNogami(p.x, p.z) + t * 1.6, p.z + Math.sin(p.kat) * 1.2 + Math.sin(a) * t, i, (0.2 + t * 0.6) * (1 - t * 0.7), '#6a5a48', 0.8); }
+  }
+  /** Odcinek muru właśnie runął: kurz wali na obie strony i opada. */
+  private readonly runely: { x: number; z: number; kat: number; dl: number; od: number }[] = [];
+  runal(p: Punkt & { kat: number; dl: number }): void { this.runely.push({ ...p, od: this.czas }); }
+  private kurz(): void {
+    for (let i = this.runely.length - 1; i >= 0; i--) {
+      const q = this.runely[i], t = (this.czas - q.od) / 2.6;
+      if (t > 1 || t < 0) { this.runely.splice(i, 1); continue; }
+      if (!this.widzi(q)) continue;
+      for (let k = 0; k < 22; k++) {
+        const bok = (hash(k, 1, 5) - 0.5) * q.dl, d = (hash(k, 2, 5) - 0.5) * 7 * Math.sqrt(t), x = q.x - Math.sin(q.kat) * bok + Math.cos(q.kat) * d, z = q.z + Math.cos(q.kat) * bok + Math.sin(q.kat) * d;
+        this.rysuj('klab', x, this.s.teren.podNogami(x, z) + 0.2 + hash(k, 3, 5) * 2.4 * Math.sqrt(t), z, k, (0.5 + hash(k, 4, 5) * 1.1) * Math.min(1, t * 6) * (1 - t), '#8a7a62', 0.9);
+      }
+    }
   }
   private kolumna(q: Oddzial, ile: number, czolo: ReturnType<typeof naDrodze>): void {
     const konno = this.s.kraina.ma(q.gracz, 'konie'), { podNogami } = this.s.teren, towar = q.cel === 'lup' || q.lup.material || q.lup.zywnosc || q.wiezie || q.towar;

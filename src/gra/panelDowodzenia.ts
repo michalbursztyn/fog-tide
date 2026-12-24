@@ -1,14 +1,16 @@
 // Dowodzenie: kogo gracz zaznaczył, co wskazuje kursorem i jaki rozkaz z tego wynika. Sam niczego nie rozstrzyga,
 // każdy ruch zamienia w rozkaz dla zasad. Podgląd szyku liczy ta sama funkcja, która potem ustawi żołnierzy.
+import { Vector3 } from 'three';
 import type { Scena } from '../mapa/scena';
 import type { Punkt } from '../mapa/swiat';
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
-import { liczba, mala, osob, zolnierzy } from './napisy';
+import { liczba, mala, odmiana, osob, zolnierzy } from './napisy';
 import { rozkazDo, skad, straznicy, NIC } from './panelLokacji';
 import { oOddziale } from './panelOddzialow';
 import { ilu } from './panelWojny';
-import { srodek, type Rota } from './pole';
+import { POD_MUR, srodek, type Rota } from './pole';
+import { naMurze, odMuru, odcinekPrzy, przed, type Obwod, type Odcinek } from './palisada';
 import type { Osada, Rozkaz, Stan } from './stan';
 import { przesun, ustaw, wSzyku } from './szyk';
 import { ile, type Prognoza } from './walka';
@@ -22,8 +24,10 @@ export interface Gra {
   /** Osada, budynek albo lokacja pod kursorem. */
   pod(x: number, y: number): { typ: 'osada' | 'budynek' | 'lokacja'; id: number } | null;
 }
-type Cel = { co: 'wrog'; rota: Rota } | { co: 'osada'; osada: Osada } | { co: 'lokacja'; l: Lokacja } | { co: 'ziemia'; p: Punkt };
+type Cel = { co: 'wrog'; rota: Rota } | { co: 'osada'; osada: Osada } | { co: 'mur'; osada: Osada; w: Obwod; q: Odcinek } | { co: 'lokacja'; l: Lokacja } | { co: 'ziemia'; p: Punkt };
 type Strzalka = { x: number; z: number; kat: number; kolor: string; skala?: number };
+/** Ile widać muru nad ziemią: bez muru, palisada, kamień. */
+const WYS_MURU = [0, 2.6, 3.7];
 const ZLOTY = '#f0dca6', CZERWONY = '#ee6a45', BLADY = '#b8ab84';
 const odl = (a: Punkt, b: Punkt) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -108,11 +112,42 @@ export class Dowodzenie {
   cel(x: number, y: number): Cel | null {
     const { stan, ja } = this.gra, q = this.rotaPod(x, y);
     if (q && q.gracz !== ja && q.gracz !== LUD) return { co: 'wrog', rota: q };
-    const co = q ? null : this.gra.pod(x, y);
+    const co = q ? null : this.gra.pod(x, y), mur = q ? null : this.murPod(x, y, co);
+    if (mur && mur.osada.gracz !== ja) return { co: 'mur', ...mur };
     if (co?.typ === 'lokacja') return { co: 'lokacja', l: stan.kraina.lokacja(co.id)! };
     if (co) { const o = co.typ === 'osada' ? stan.osady.find((r) => r.id === co.id) : stan.osady.find((r) => r.id === stan.budynek(co.id)?.osada); if (o && o.gracz !== ja) return { co: 'osada', osada: o }; }
     const p = this.scena.punkt(x, y);
     return p && { co: 'ziemia', p };
+  }
+  /** Odcinek muru pod kursorem: mur taki, jakim go widać, od ziemi po czubki pali, albo ziemia tuż przy nim. */
+  murPod(x: number, y: number, co: ReturnType<Gra['pod']>): { osada: Osada; w: Obwod; q: Odcinek } | null {
+    const { stan, widok } = this.gra, p = this.scena.punkt(x, y);
+    if (!p) return null;
+    // Pole jest płaskie, więc muru nie zasłoni; każdy inny budynek tak, o ile stoi bliżej patrzącego
+    const b = co && (co.typ === 'osada' ? stan.osady.find((o) => o.id === co.id) : co.typ === 'lokacja' ? stan.kraina.lokacja(co.id) : stan.budynek(co.id)), przod = b && !('rodzaj' in b && b.rodzaj === 'pole') ? this.naEkranie(b, 0).y : -1e9;
+    const d = this.scena.camera.getWorldDirection(new Vector3()), dalej = (m: Punkt) => (p.x - m.x) * d.x + (p.z - m.z) * d.z;
+    let widac: { osada: Osada; w: Obwod; q: Odcinek } | null = null, naj = przod;
+    for (const osada of stan.osady) {
+      const w = stan.murOsady(osada);
+      if (!w || odl(osada, p) > w.najdalej + 14 || !widok.znana(osada.gracz, osada)) continue;
+      for (const q of w.odcinki) {
+        const n = Math.ceil(q.dl / 1.2), h = q.zycie > 0 ? WYS_MURU[osada.mur] : 0.7;
+        const slupy = Array.from({ length: n + 1 }, (_, i) => { const m = naMurze(w, q.od + (q.dl * i) / n); return { m, dol: this.naEkranie(m, 0), gora: this.naEkranie(m, h) }; });
+        for (let i = 0; i < n; i++) {
+          const a = slupy[i], c = slupy[i + 1], t = (x - a.dol.x) / (c.dol.x - a.dol.x);
+          if (!(t >= 0 && t <= 1)) continue;
+          const dol = a.dol.y + (c.dol.y - a.dol.y) * t, gora = a.gora.y + (c.gora.y - a.gora.y) * t;
+          if (y <= dol + 2 && y >= gora - 2 && dol > naj && dalej(a.m) > -2) { naj = dol; widac = { osada, w, q }; }
+        }
+      }
+    }
+    if (widac) return widac;
+    for (const osada of stan.osady) {
+      const w = stan.murOsady(osada);
+      if (!w || odl(osada, p) > w.najdalej + 4 || !widok.znana(osada.gracz, osada)) continue;
+      if (Math.abs(odMuru(w, p.x, p.z)) < (co ? 1.1 : 2.4)) return { osada, w, q: odcinekPrzy(w, p) };
+    }
+    return null;
   }
   private kierunek(p: Punkt, roty: Rota[]): number { let x = 0, z = 0; for (const q of roty) { const s = srodek(q); x += s.x / roty.length; z += s.z / roty.length; } return Math.hypot(p.x - x, p.z - z) < 1 ? roty[0].kat : Math.atan2(p.z - z, p.x - x); }
   /** Prawy przycisk: rozkaz zależy od tego, na co wskazuje. */
@@ -121,6 +156,13 @@ export class Dowodzenie {
     if (!c || !roty.length) return false;
     if (c.co === 'wrog') { const s = srodek(c.rota); return this.wyslij(roty, s, this.kierunek(s, roty), 0, { naRote: c.rota.id }); }
     if (c.co === 'osada') return this.naOsade(c.osada.id);
+    if (c.co === 'mur') {
+      const { w, q } = c;
+      if (!this.wyslij(roty, q, this.kierunek(q, roty), 0, { naOsade: c.osada.id })) return false;
+      // Strzałki stają wzdłuż odcinka, w który uderzą
+      const n = 6; this.pokaz(Array.from({ length: n }, (_, i) => { const m = naMurze(w, q.od + ((i + 0.5) * q.dl) / n); return { ...przed(m, 2.4), kat: m.kat + Math.PI, kolor: CZERWONY, skala: 1.5 }; }));
+      return true;
+    }
     if (c.co === 'lokacja') return this.naLokacje(c.l, roty);
     return this.wyslij(roty, c.p, this.kierunek(c.p, roty), 0);
   }
@@ -201,16 +243,32 @@ export class Dowodzenie {
     if (!p) return '';
     return p.wygrana ? `<p class="plus">Przewaga jest Twoja${p.straty[0] ? `, stracisz około ${p.straty[0]} z ${nasi}` : ''}.</p>` : `<p class="minus">Wróg ma przewagę: padnie około ${p.straty[1]} z nich.</p>`;
   }
+  /** Odcinek muru: ile wytrzyma, kto go pilnuje i co zrobi prawy przycisk. */
+  private oMurze(o: Osada, q: Odcinek, roty: Rota[]): string {
+    const { stan, widok, ja } = this.gra, wrog = o.gracz !== ja, widac = !wrog || widok.widzi(q), caly = stan.zycieOdcinka(o, q.brama), wyl = q.zycie <= 0, wiez = stan.wojna.ogien(o, przed(q, 2)).ilu;
+    const nazwa = !widac ? (q.brama ? 'Brama' : 'Odcinek muru') : wyl ? (q.brama ? 'Wyłamana brama' : 'Wyłom') : q.brama ? 'Brama' : 'Odcinek muru';
+    let h = `<b>${o.nazwa}: ${mala(nazwa)}</b>`;
+    if (!widac) h += '<p>Nie widać, w jakim jest stanie.</p>';
+    else if (wyl) h += wrog ? '<p>Tędy można wejść do środka.</p>' : `<p>${stan.wojna.bitwa(o.id) ? 'Naprawa zacznie się po bitwie.' : 'Trwa naprawa.'}</p>`;
+    else h += `<p>Wytrzyma jeszcze ${liczba(Math.round(q.zycie))} z ${liczba(caly)}${q.brama ? '. Brama jest słabsza od reszty muru' : ''}.</p>`;
+    if (!q.dostep && !wyl) return `${h}<p>${wrog ? 'Nie da się tu podejść: wojsko uderzy w najbliższe dostępne miejsce.' : 'Od tej strony nikt nie podejdzie.'}</p>`;
+    h += `<p>${wiez ? `Dosięga tu ${odmiana(wiez, 'strzelnica', 'strzelnice', 'strzelnic')}.` : 'Nie dosięga tu żadna strzelnica.'}</p>`;
+    if (!wrog || !roty.length) return h;
+    const rozne = new Set(roty.map((r) => stan.wojna.pole.predkosc(r))).size > 1 && roty.every((r) => odl(r, q) < POD_MUR);
+    return `${h}<p>Prawy przycisk: ${wyl && widac ? 'wejdź tędy' : 'zrób tu wyłom'}.${rozne ? ' Szybsi zwolnią i wszyscy dojdą razem.' : ''}</p>${widac ? this.szacunek(stan.wojna.prognoza(ja, stan.wojna.sklad(roty), o.id, q.zycie), ilu(roty)) : ''}`;
+  }
   /** Co jest pod kursorem i co zrobi prawy przycisk; `atak` mówi, czy kursor ma wyglądać groźnie. */
   opis(x: number, y: number): { html: string; atak: boolean; nad: boolean } {
     const { stan, ja } = this.gra, q = this.rotaPod(x, y), roty = this.roty();
     this.wskazany = q?.id ?? 0;
+    const { widok } = this.gra, co = q ? null : this.gra.pod(x, y), mur = q ? null : this.murPod(x, y, co), wrogi = mur && mur.osada.gracz !== ja && roty.length ? mur : null;
+    widok.wskazOdcinek(wrogi?.w ?? null, wrogi?.q ?? null);
     if (q && q.gracz === ja) return { html: oOddziale(this.znaki.pod(x, y)?.roty ?? [q], q.do ? 'Sojusznicy pod Twoją komendą. ' : ''), atak: false, nad: true };
     if (q) {
       const obok = stan.wojna.pole.roty.filter((r) => r.gracz === q.gracz && odl(srodek(r), srodek(q)) < 14 && this.gra.widok.widzi(srodek(r))), lud = q.gracz === LUD && stan.ludy.lud(q.straz), wrog = !lud;
       return { html: oOddziale(obok, lud ? `${opisLudu(lud).nazwa[0]}. ` : q.gracz === MGLA ? '' : 'Rywal. ') + (wrog && roty.length ? this.szacunek(stan.wojna.wPolu(roty, obok), ilu(roty)) : ''), atak: wrog && roty.length > 0, nad: true };
     }
-    const co = this.gra.pod(x, y);
+    if (mur && (wrogi || !co)) return { html: this.oMurze(mur.osada, mur.q, roty), atak: !!wrogi, nad: true };
     if (!co) return { html: '', atak: false, nad: false };
     if (!roty.length) return { html: '', atak: false, nad: true };
     const w = stan.wojna.sklad(roty), n = ile(w);
@@ -224,6 +282,6 @@ export class Dowodzenie {
     const o = co.typ === 'osada' ? stan.osady.find((r) => r.id === co.id) : stan.osady.find((r) => r.id === stan.budynek(co.id)?.osada);
     if (!o || o.gracz === ja) return { html: '', atak: false, nad: true };
     const widac = this.gra.widok.widzi(o);
-    return { html: `<b>${o.nazwa}</b><p>Osada rywala. Prawy przycisk: szturm.</p>${widac ? this.szacunek(stan.wojna.prognoza(ja, w, o.id), n) : '<p>Nie wiadomo, kto jej broni.</p>'}${widac && o.murZycie > 0 ? `<p>Mur: ${liczba(Math.round(o.murZycie))}.</p>` : ''}`, atak: true, nad: true };
+    return { html: `<b>${o.nazwa}</b><p>Osada rywala. Prawy przycisk: szturm.${stan.murOsady(o) ? ' Możesz też wskazać miejsce na murze.' : ''}</p>${widac ? this.szacunek(stan.wojna.prognoza(ja, w, o.id), n) : '<p>Nie wiadomo, kto jej broni.</p>'}`, atak: true, nad: true };
   }
 }

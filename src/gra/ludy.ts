@@ -111,7 +111,7 @@ export class Ludy {
   marsz(l: Lud, cel: Punkt & { id: number }): number { const d = this.droga(l, cel.id, this.s.osada(cel.id).gracz !== l.sojusznik); return d.length ? dlugosc(d) / this.s.kraina.predkosc(l.sojusznik ?? 0) : Infinity; }
   /** Droga z osady ludu: do sojusznika pod sam dwór, a do wroga pod mury. */
   private droga(l: Lud, cel: number, naWroga: boolean): Punkt[] {
-    const { s } = this, o = s.osada(cel), droga = s.teren.droga(s.dojscia(o), l.miejsce.x, l.miejsce.z).reverse();
+    const { s } = this, o = s.osada(cel), droga = s.drogaOd(o, l.miejsce.x, l.miejsce.z).reverse();
     return naWroga ? s.podMury(droga, o) : droga;
   }
   /** Ile przychylności kosztuje ten rodzaj pomocy. */
@@ -147,7 +147,7 @@ export class Ludy {
     if (r.co === 'czyn') {
       if (l.gotowi > s.czas) return `Gotowi za ${Math.ceil(l.gotowi - s.czas)} s`;
       if (!cel || cel.gracz === g || !s.mgla.zna(g, cel)) return 'Wskaż osadę rywala';
-      if (kto.czyn.co === 'podkop' && cel.murZycie <= 0) return 'Ta osada nie ma teraz muru';
+      if (kto.czyn.co === 'podkop' && !s.najslabszy(cel)) return s.murOsady(cel) ? 'W tym murze jest już wyłom' : 'Ta osada nie ma muru';
       return this.dojda(l, cel);
     }
     if (!cel || (cel.gracz === g) !== (r.co === 'obrona')) return r.co === 'obrona' ? 'Bronić mogą tylko Twojej osady' : 'Wskaż osadę rywala';

@@ -4,11 +4,12 @@ import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import { N, type Punkt } from '../mapa/swiat';
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu, type Lud } from './ludy';
+import { poMurze, przed, srodekOdcinka, wSrodku, wzdluz } from './palisada';
 import { srodek, type Rota } from './pole';
 import { granica, type Osada, type Stan } from './stan';
 import { konnica, strzelec } from './szyk';
 import { dodaj, ile, przewidz, type Prognoza, type Wojsko } from './walka';
-import { MACHINY, MURY, PODKOP, SOJUSZ_DO, SZKOLENIE, UMOWA, type Jednostka } from './zasady';
+import { JEDNOSTKI, MACHINY, MURY, SOJUSZ_DO, SZKOLENIE, UMOWA, type Jednostka } from './zasady';
 
 /** Od tylu materiałów bot nie liczy się już z kosztem nowych żołnierzy. */
 const BOGATY = 1200;
@@ -16,7 +17,24 @@ const BOGATY = 1200;
 const OCZKO = 18;
 const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
 /** Wspólna wyprawa: najpierw zbiórka, przed osadą rywala jeszcze podejście i obóz pod murem, a na końcu szturm. */
-interface Misja { co: 'osada' | 'jama' | 'lud' | 'miejsce'; id: number; roty: number[]; faza: 'zbiorka' | 'podejscie' | 'marsz'; od: number; gdzie: Punkt }
+interface Misja { co: 'osada' | 'jama' | 'lud' | 'miejsce'; id: number; roty: number[]; faza: 'zbiorka' | 'podejscie' | 'marsz'; od: number; gdzie: Punkt; /** Gdzie w murze ma powstać wyłom. */ wylom?: Punkt }
+
+/**
+ * Gdzie uderzyć w mur: liczy się, jak szybko odcinek padnie, ile wież tam dosięga i ile trzeba obejść, żeby pod nim stanąć.
+ * Bez muru wskazuje po prostu osadę.
+ */
+export function wylomDla(s: Stan, cel: Osada, roty: Rota[]): Punkt {
+  const w = s.murOsady(cel), c = srodek(roty[0]);
+  if (!w || wSrodku(w, c.x, c.z)) return { x: cel.x, z: cel.z };
+  const burzy = Math.max(1, roty.reduce((n, q) => n + q.ludzie.length * JEDNOSTKI[q.kto].burzy, 0)), skad = wzdluz(w, c.x, c.z);
+  let best: Punkt = cel, naj = Infinity;
+  for (const q of w.odcinki) {
+    if (!q.dostep) continue;
+    const { sila } = s.wojna.ogien(cel, przed(q, 2)), czas = Math.max(0, q.zycie) / burzy + poMurze(w, skad, srodekOdcinka(q)) / 2.5, koszt = czas * (10 + sila) + sila * 15;
+    if (koszt < naj) { naj = koszt; best = q; }
+  }
+  return { x: best.x, z: best.z };
+}
 
 export class Dowodca {
   private misje: Misja[] = [];
@@ -240,7 +258,7 @@ export class Dowodca {
         }
       }
       const strzelcy = ich.filter((q) => strzelec(q.kto) && q.kto !== 'mglarz');
-      if (!strzelcy.length || (osada && !swoja && osada.murZycie > 0)) continue;
+      if (!strzelcy.length || (osada && !swoja && s.najslabszy(osada) > 0)) continue;
       for (const q of moi) if (konnica(q.kto) && !q.straz && q.cel?.co !== 'rota') {
         const c = srodek(q), cel = strzelcy.sort((x, y) => odl(srodek(x), c) - odl(srodek(y), c))[0], t = srodek(cel), kat = cel.kat + (((c.x - t.x) * -sin(cel.kat) + (c.z - t.z) * cos(cel.kat)) >= 0 ? 1.9 : -1.9);
         const bok = { x: t.x + cos(kat) * 15, z: t.z + sin(kat) * 15 };
@@ -295,8 +313,13 @@ export class Dowodca {
     return null;
   }
   private naCel(s: Stan, m: Misja, roty: Rota[], cel: Punkt): void {
+    if (m.co === 'osada') m.wylom ??= wylomDla(s, cel as Osada, roty);
     const g = this.gracz, ids = roty.map((q) => q.id);
-    if (m.co === 'osada' || (m.co === 'lud' && s.ludy.wolny(s.ludy.lud(m.id)!))) { s.rozkaz(g, { typ: 'marsz', roty: ids, x: cel.x, z: cel.z, kat: 0, szer: 0, naOsade: m.id }); return; }
+    if (m.co === 'osada' || (m.co === 'lud' && s.ludy.wolny(s.ludy.lud(m.id)!))) { 
+      const gdzie = m.wylom ?? cel;
+      s.rozkaz(g, { typ: 'marsz', roty: ids, x: gdzie.x, z: gdzie.z, kat: 0, szer: 0, naOsade: m.id });
+      return;
+    }
     const l = s.kraina.lokacja(m.id)!, bestia = s.wojna.straz(l)[0];
     // Cudze miejsce przejmuje ten, kto przy nim stanie
     if (m.co === 'miejsce' && !bestia) { const o = this.najblizsza(s, l); if (o) s.rozkaz(g, { typ: 'zajmij', osada: o.id, lokacja: l.id, roty: [ids[0]] }); return; }
@@ -399,10 +422,10 @@ export class Dowodca {
     for (const l of this.sojusznicy(s)) {
       const { co } = opisLudu(l).czyn;
       if (l.przychylnosc[this.gracz] < SOJUSZ_DO + s.ludy.cena(this.gracz, 'czyn')) continue;
-      const cel = s.osady.filter((o) => o.gracz !== this.gracz && s.mgla.zna(this.gracz, o) && (co === 'podkop' ? o.murZycie > s.zycieMuru(o) * 0.5 : s.wojna.strzaly(o) > 6)).find((o) => {
+      const cel = s.osady.filter((o) => o.gracz !== this.gracz && s.mgla.zna(this.gracz, o) && (co === 'podkop' ? s.najslabszy(o) > 100 : s.wojna.strzaly(o) > 6)).find((o) => {
         const st = s.wojna.starcie(o.id, { gracz: this.gracz, wojsko: armia })!;
         st.obrona.grupy = [this.zaloga(s, o, ile(armia))];
-        if (co === 'podkop') st.mur *= 1 - PODKOP.mur; else st.strzaly = 0;
+        if (co === 'podkop') st.mur = 0; else st.strzaly = 0;
         return przewidz(st).wygrana;
       });
       if (cel) s.rozkaz(this.gracz, { typ: 'popros', lokacja: l.miejsce.id, co: 'czyn', cel: cel.id });

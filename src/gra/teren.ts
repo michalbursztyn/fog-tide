@@ -242,6 +242,9 @@ export class Teren {
     for (const k of kola) for (let b = -Math.ceil(k.r); b <= k.r; b++) for (let a = -Math.ceil(k.r); a <= k.r; a++) if (hypot(a, b) <= k.r) this.dom[pole(k.x + a, k.z + b)] = 1;
   }
   zabudowane(x: number, z: number): boolean { return this.dom[pole(x, z)] === 1; }
+  /** Mury osad na mapie: 0 nic, 1 mur, a 2 i więcej brama gracza o numerze mniejszym o dwa. */
+  private readonly plot = new Uint8Array(N * N);
+  ogrodz(mury: { i: number; co: number }[]): void { this.plot.fill(0); for (const m of mury) this.plot[m.i] = m.co; }
   /** Czy da się zrobić krok z jednego punktu do drugiego: bez skakania z tarasu na taras. */
   przejdzie(x0: number, z0: number, x1: number, z1: number): boolean {
     const i = pole(x0, z0), j = pole(x1, z1);
@@ -264,10 +267,11 @@ export class Teren {
   private nrT = 0;
   /**
    * Droga z jednego punktu do drugiego; pusta, gdy nie da się dojść. Szuka od razu w stronę celu, więc jest dużo
-   * szybsza niż `dojscia`, które liczą koszt do każdego pola mapy.
+   * szybsza niż `dojscia`, które liczą koszt do każdego pola mapy. Mury obchodzi: przez swoje przechodzi bramą, przez
+   * cudze wyłomem, a gdy wyłomu nie ma, prowadzi pod bramę.
    */
-  trasa(x0: number, z0: number, x1: number, z1: number): Punkt[] {
-    const start = this.najblizsze(x0, z0), cel = this.najblizsze(x1, z1), { kosztT, skadT, znakT, stopy, chodliwe, trud, dom } = this, nr = ++this.nrT;
+  trasa(x0: number, z0: number, x1: number, z1: number, gracz = -1): Punkt[] {
+    const start = this.najblizsze(x0, z0), cel = this.najblizsze(x1, z1), { kosztT, skadT, znakT, stopy, chodliwe, trud, dom, plot } = this, nr = ++this.nrT, brama = gracz + 2;
     // Najpierw pytanie, czy w ogóle da się dojść: bez niego trzeba by przejrzeć całą krainę, żeby się dowiedzieć, że nie
     if (start < 0 || cel < 0 || this.wKrainie(start) !== this.wKrainie(cel)) return [];
     if (start === cel) return [{ x: x0, z: z0 }, { x: x1, z: z1 }];
@@ -289,7 +293,7 @@ export class Teren {
         if (!chodliwe[j]) continue;
         const skok = Math.abs(stopy[j] - wi);
         if (skok > 1.7) continue;
-        const g = c + (a && b ? 1.41421356 : 1) * (trud[j] + skok * 1.2 + (dom[j] ? 5 : 0));
+        const g = c + (a && b ? 1.41421356 : 1) * (trud[j] + skok * 1.2 + (dom[j] ? 5 : 0) + (plot[j] ? (plot[j] === 1 ? 45 : plot[j] === brama ? 0 : 25) : 0));
         if (znakT[j] !== nr || g < kosztT[j]) { znakT[j] = nr; kosztT[j] = g; skadT[j] = i; kol.push(g + reszta(X, Z), j); }
       }
     }

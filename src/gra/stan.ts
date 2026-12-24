@@ -7,11 +7,12 @@ import { Kraina, oswoi, przeswit, opis, poleceniePoza, rozstaw, type Lokacja, ty
 import { Ludy, type ZdarzenieLudu } from './ludy';
 import { Mgla } from './mgla';
 import { obrys, obrysBudynku, odObrysu, odstep, przerwa, styk, type Obrys } from './obrys';
+import { W_MURZE, ksztalt, odCudzego, odMuru, odcinekPrzy, pola, styka, wSrodku, wytycz, type Obwod } from './palisada';
 import { dlugosc, odSchodow, schodyObok, type Dojscia, type Schody, type Teren } from './teren';
 import { ile } from './walka';
 import { Wojna, rozkazWojska, type RozkazWojska, type ZdarzenieWojny } from './wojna';
 import {
-  BUDYNKI, DO_PRACY, DO_SKALY, DO_WODY, DROZSI_NAJEMNICY, DRUGI_MUR, DRZEW_NA_DRWALA, DWOR, GLEBOKO, KAPITULACJA, KOMPANIA, KURS, ODNOGI, PASTWISKA, PUSZCZA, STARE_ZIEMIE, TANIEJ_U_SIEBIE, WYKOP, Z_PRZYSTANI, odnogi, INNY_BIOM, JE, KIERUNKI, LIPA_TEMPO, LUDZI_Z_WOLAMI, MURY, MUR_RZEMIOSLA, MIEJSC_Z_WAPNEM, NA_START, NAJMNIEJ_LUDZI, NA_NOWEGO, ODCHODZI, ODSTEP,
+  BRAMA_SLABSZA, NOWY_ODCINEK, BUDYNKI, DO_PRACY, DO_SKALY, DO_WODY, DROZSI_NAJEMNICY, DRUGI_MUR, DRZEW_NA_DRWALA, DWOR, GLEBOKO, KAPITULACJA, KOMPANIA, KURS, ODNOGI, PASTWISKA, PUSZCZA, STARE_ZIEMIE, TANIEJ_U_SIEBIE, WYKOP, Z_PRZYSTANI, odnogi, INNY_BIOM, JE, KIERUNKI, LIPA_TEMPO, LUDZI_Z_WOLAMI, MURY, MUR_RZEMIOSLA, MIEJSC_Z_WAPNEM, NA_START, NAJMNIEJ_LUDZI, NA_NOWEGO, ODCHODZI, ODSTEP,
   ODSTEP_OBCY, OSADA_PLAC, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_LANU, BOKOW_LANU, PREMIA_WARSZTATU, PRZYROST, RUINY, SPADEK, SPADEK_ZE_SMOLA, STRAZ, SZKOLENIE, SZLAKOW, SZYBCIEJ_ZE_SMOLA, TEMPO_ZYWNOSCI, TIK, WIEZ, WODA_ZE_SMOLA, WOLNIEJ_NA_OSADE,
   WIECEJ_WOJSKA, W_KOSZARACH, Z_CHRUSTU, Z_DRWALA, Z_KAMIENIOLOMU, Z_POLA, ZE_SZLAKU, ZE_SZLAKU_LOKACJI, ZE_SZLAKU_LUDU, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZDOBYCZ, ZNIZKA_RZEMIOSLA, ZNIZKA_SZLAKOW, ZNIZKA_WOJNY, ZOSTAJE, ZWROT, kosztOsadnikow,
   type Boss, type Jednostka, type Ktokolwiek, type Kierunek, type Lup, type Odnoga, type Rodzaj,
@@ -37,8 +38,10 @@ export interface Osada extends Punkt {
   ludzie: number;
   /** Dokąd idą świeżo wyszkoleni; null znaczy, że zostają w osadzie. */
   zbiorka: Punkt | null;
-  /** Mur: 0 brak, 1 palisada, 2 kamienny. Ile mu zostało i ile zostało głównemu budynkowi. */
-  mur: number; murZycie: number; dwor: number;
+  /** Mur: 0 brak, 1 palisada, 2 kamienny. Ile zostało głównemu budynkowi. */
+  mur: number; dwor: number;
+  /** Którędy biegnie mur i ile zostało każdemu odcinkowi; wytyczony już wtedy, gdy zaczyna się budowa. */
+  obwod: Obwod | null;
   /** Ile zostało drugiemu murowi twierdzy. */
   drugiMur: number;
   /** Kopacze: czego szukają i za ile sekund coś znajdą. Kupcy: za ile sekund stawi się następna kompania. */
@@ -102,7 +105,7 @@ const NAZWY_OSAD = [
   ['Podgrodzie', 'Lipiny', 'Brzezina', 'Zielona', 'Łąki'],
 ];
 export const PROMIEN_DWORU = [4.4, 5.2, 6];
-/** Promień, na którym stoi mur; tu zatrzymuje się każdy, kto atakuje osadę. */
+/** Dokąd sięga okolica osady: stąd widać wroga i stąd bronią jej wieże. Mur biegnie bliżej, tam gdzie stoją budynki. */
 export const granica = (poziom: number) => POZIOMY_OSADY[poziom].teren + 4.5;
 /** Tyle miejsca zostaje dookoła głównego budynku: tam leżą skarby i chodzą ludzie. */
 export const DZIEDZINIEC = PROMIEN_DWORU[2] + 1.2;
@@ -203,8 +206,33 @@ export class Stan {
   kosztUlepszenia(o: Osada): number { return Math.round((POZIOMY_OSADY[o.poziom + 1]?.koszt ?? 0) * this.znizka(o)); }
   kosztOdbudowy(o: Osada, l: Lokacja): number { return Math.round((opis(l).koszt ?? 0) * this.znizka(o)); }
   kosztMuru(o: Osada): number { return Math.round((MURY[o.mur + 1]?.koszt ?? 0) * this.znizka(o)); }
-  /** Ile wytrzyma cały mur tej osady; `poziom` pozwala zapytać o następny. */
+  /** Ile wytrzyma jeden odcinek muru tej osady; `poziom` pozwala zapytać o następny. */
   zycieMuru(o: Osada, poziom = o.mur): number { return MURY[poziom].zycie * (o.kierunek === 'rzemioslo' ? MUR_RZEMIOSLA : 1); }
+  zycieOdcinka(o: Osada, brama: boolean, poziom = o.mur): number { return this.zycieMuru(o, poziom) * (brama ? BRAMA_SLABSZA : 1); }
+  /** Mur, który naprawdę stoi; null, gdy go nie ma albo dopiero się buduje. */
+  murOsady(o: Osada): Obwod | null { return o.mur ? o.obwod : null; }
+  /** Ile zostało najsłabszemu odcinkowi, pod który da się podejść; 0, gdy jest wyłom albo nie ma muru. */
+  najslabszy(o: Osada): number { const w = this.murOsady(o); return w ? Math.max(0, Math.min(...w.odcinki.filter((q) => q.dostep).map((q) => q.zycie))) : 0; }
+  /** Teren dowiaduje się, gdzie stoją mury, bramy i wyłomy: tego trzymają się wszystkie drogi. */
+  ogrodz(): void { this.teren.ogrodz(this.osady.flatMap((o) => { const w = this.murOsady(o); return w ? pola(w, o.gracz) : []; })); }
+  /** Jak pobiegnie mur, gdy stanie dookoła tego, co jest teraz w osadzie, i jeszcze tych budynków. */
+  planMuru(o: Osada, nowe?: (Obrys & { rodzaj: Rodzaj })[]): Obwod { return wytycz(this, o, ksztalt(this, o, o.obwod ?? undefined, nowe), o.obwod); }
+  /** Czy mur stoi na drodze temu budynkowi albo zostawia za sobą coś, co ma otaczać. */
+  zaMurem(o: Osada, q: Obrys & { rodzaj: Rodzaj }): boolean { const w = o.obwod; return !!w && (styka(w, q) || (W_MURZE.has(q.rodzaj) && !wSrodku(w, q.x, q.z))); }
+  /** Osada wyrosła poza mur: cieśle go przesuwają. W czasie bitwy nikt tego nie robi. */
+  private poszerz(o: Osada): void {
+    const w = o.obwod;
+    if (!w || this.wojna.bitwa(o.id)) return;
+    const blisko = this.budynki.filter((b) => odl(b, o) < w.najdalej + 14), schody = blisko.some((b) => b.schody && !b.budowa && wSrodku(w, b.schody.dol.x, b.schody.dol.z) !== wSrodku(w, b.schody.gora.x, b.schody.gora.z) && !w.odcinki.some((q) => q.brama && odl(q, b) < 4));
+    if (!schody && !blisko.some((b) => !b.schody && (b.osada === o.id || !W_MURZE.has(b.rodzaj)) && this.zaMurem(o, { ...obrysBudynku(b), rodzaj: b.osada === o.id ? b.rodzaj : 'pole' }))) return;
+    const n = this.planMuru(o);
+    if (!schody && n.r.every((v, i) => v === w.r[i])) return;
+    for (const q of n.odcinki) {
+      const st = Math.abs(odMuru(w, q.x, q.z)) < 1.2 ? odcinekPrzy(w, q) : null, pelne = this.zycieOdcinka(o, q.brama);
+      q.zycie = !o.mur ? 0 : st ? Math.min(pelne, st.zycie > 0 ? (st.zycie / this.zycieOdcinka(o, st.brama)) * pelne : st.zycie) : pelne * NOWY_ODCINEK;
+    }
+    o.obwod = n; this.ogrodz(); this.zMuru(o); this.wersja++;
+  }
   kosztJednostki(o: Osada, j: Jednostka): { material: number; zywnosc: number } {
     const usiebie = (j === 'turBojowy' && PASTWISKA.includes(o.biom)) || (j === 'katapulta' && PUSZCZA.includes(o.biom)) ? TANIEJ_U_SIEBIE : 1, k = usiebie * (o.kierunek === 'wojna' ? ZNIZKA_WOJNY : o.kierunek === 'szlaki' ? DROZSI_NAJEMNICY : 1);
     return { material: Math.round(SZKOLENIE[j].koszt * k), zywnosc: Math.round((SZKOLENIE[j].zywnosc ?? 0) * k) };
@@ -268,12 +296,23 @@ export class Stan {
   /** Jak daleko jest z tej osady w dane miejsce; Infinity, gdy nie ma drogi. */
   daleko(o: Osada, x: number, z: number): number { const i = this.teren.najblizsze(x, z); return i < 0 ? Infinity : this.wyjscie(o, x, z).d.koszt[i]; }
   /** Droga, którą pójdą ludzie z tej osady w dane miejsce. */
-  drogaZ(o: Osada, x: number, z: number): Punkt[] { return this.teren.droga(this.wyjscie(o, x, z).d, x, z); }
+  drogaZ(o: Osada, x: number, z: number): Punkt[] { const { d, skad } = this.wyjscie(o, x, z), droga = this.teren.droga(d, x, z); return 'obwod' in skad ? this.przezBrame(skad, droga) : droga; }
+  /** Droga z tej osady, bez oglądania się na przejścia Latarników. */
+  drogaOd(o: Osada, x: number, z: number): Punkt[] { return this.przezBrame(o, this.teren.droga(this.dojscia(o), x, z)); }
+  /** Dojścia nie wiedzą o murze, więc początek drogi wytycza się jeszcze raz: ze środka najbliższą bramą. */
+  private przezBrame(o: Osada, droga: Punkt[]): Punkt[] {
+    const w = this.murOsady(o), koniec = droga[droga.length - 1];
+    if (!w || droga.length < 2) return droga;
+    const i = droga.findIndex((p) => hypot(p.x - w.x, p.z - w.z) > w.najdalej + 4), p = i < 0 ? koniec : droga[i];
+    if (i < 0 && wSrodku(w, koniec.x, koniec.z)) return droga;
+    const t = this.teren.trasa(droga[0].x, droga[0].z, p.x, p.z, o.gracz);
+    return t.length ? (i < 0 ? t : [...t, ...droga.slice(i + 1)]) : droga;
+  }
   /** Droga z jednej osady pod drugą. */
   doOsady(z: Osada, cel: Osada): Punkt[] { return this.drogaZ(z, cel.x, cel.z + PROMIEN_DWORU[0] + 2); }
   /** Ta sama droga, ale tylko do granicy osady: dalej trzeba się przebić. */
   podMury(droga: Punkt[], cel: Osada): Punkt[] {
-    const r = granica(cel.poziom) + 1.5, i = droga.findIndex((p) => odl(p, cel) <= r);
+    const r = granica(cel.poziom) + 1.5, w = this.murOsady(cel), i = droga.findIndex((p) => (w ? wSrodku(w, p.x, p.z) || odMuru(w, p.x, p.z) < 1.5 : odl(p, cel) <= r));
     return i < 0 ? droga : droga.slice(0, Math.max(2, i + 1));
   }
   /** O ile poziomów wyżej (na plus) albo niżej (na minus) od głównego budynku leży to miejsce. */
@@ -447,6 +486,8 @@ export class Stan {
     const smola = this.kraina.ma(o.gracz, 'smola'), zle = this.teren.przeszkodaPod(q, smola ? SPADEK_ZE_SMOLA : SPADEK, smola ? WODA_ZE_SMOLA : 0);
     if (zle) return zle;
     if (this.kraina.zajetePod(q)) return 'Miejsce zajęte';
+    const mur = this.osady.find((w) => w.obwod && (w !== o ? styka(w.obwod, q, odCudzego(rodzaj)) : this.wojna.bitwa(o.id) && styka(w.obwod, q)));
+    if (mur) return mur === o ? 'Trwa szturm, więc muru nie da się teraz przesunąć' : 'Za blisko muru sąsiedniej osady';
     if (!this.dojda(o, x, z)) return 'Nie ma tu bliskiej drogi: postaw schody';
     if (rodzaj === 'drwal' && this.ocena(o, 'drwal', x, z, kat).drzew < 2) return 'Brak wolnych drzew w zasięgu';
     if (rodzaj === 'przystan' && this.katWody(x, z) === null) return 'Za daleko od wody';
@@ -524,6 +565,7 @@ export class Stan {
         for (const p of [s.dol, b, s.gora]) this.wytnij(p.x, p.z, 1);
       } else this.wytnij(r.x, r.z, BUDYNKI[r.rodzaj].r);
       this.budynki.push(b); this.spis.clear(); this.przebuduj(); this.ustap(b);
+      for (const q of this.osadyGracza(g)) this.poszerz(q);
     } else if (r.typ === 'ulepsz') {
       gracz.material -= this.kosztUlepszenia(o);
       const praca = POZIOMY_OSADY[o.poziom + 1].praca;
@@ -536,7 +578,7 @@ export class Stan {
     } else if (r.typ === 'umocnij') {
       gracz.material -= this.kosztMuru(o);
       const { praca } = MURY[o.mur + 1];
-      o.umacnia = { praca, razem: praca };
+      o.umacnia = { praca, razem: praca }; o.obwod ??= this.planMuru(o);
     } else {
       const k = this.kosztOsady(o, r), droga = this.drogaZ(o, r.x, r.z);
       gracz.material -= k.material; gracz.zywnosc -= k.zywnosc; o.ludzie -= k.ludzie;
@@ -554,11 +596,16 @@ export class Stan {
     if (b.rodzaj === 'pole') return;
     for (const q of this.wojna.pole.roty) if (!q.straz && q.faza === 'stoi' && odObrysu(obrysBudynku(b), q.post.x, q.post.z) < 1.6) { const o = this.osada(b.osada); if (o.gracz === q.gracz) this.wojna.pole.poslij(q, this.wojna.plac(o, q)); }
   }
+  /** Kto stoi tam, gdzie właśnie stanął mur, ten wchodzi za niego. */
+  private zMuru(o: Osada): void {
+    const w = this.murOsady(o);
+    if (w) for (const q of this.wojna.pole.roty) if (!q.straz && q.faza === 'stoi' && q.gracz === o.gracz && Math.abs(odMuru(w, q.post.x, q.post.z)) < 1.3 && odl(q.post, o) < w.najdalej + 2) this.wojna.pole.poslij(q, this.wojna.plac(o, q));
+  }
   private zaloz(gracz: number, x: number, z: number, ludzie: number): void {
     const id = this.nast++, uzyte = new Set(this.osady.map((o) => o.nazwa)), biom = this.teren.swiat.biomAt(x, z);
     const spis = NAZWY_OSAD[biom], od = Math.floor(hash(x, z, 5) * spis.length);
     const nazwa = [...spis.slice(od), ...spis.slice(0, od)].find((n) => !uzyte.has(n)) ?? `${NAZWY[biom]} ${id}`;
-    this.osady.push({ id, gracz, nazwa, x, z, biom, poziom: 0, kierunek: null, odnoga: null, ludzie, zbiorka: null, mur: 0, murZycie: 0, drugiMur: 0, kopie: 'zapasy', znajdzie: 0, kompania: 0, dwor: DWOR.zycie[0], umacnia: null, przybedzie: PRZYROST, odejdzie: ODCHODZI, ulepsza: null, szkoli: { kolejka: [], czas: 0 }, wolni: ludzie });
+    this.osady.push({ id, gracz, nazwa, x, z, biom, poziom: 0, kierunek: null, odnoga: null, ludzie, zbiorka: null, mur: 0, obwod: null, drugiMur: 0, kopie: 'zapasy', znajdzie: 0, kompania: 0, dwor: DWOR.zycie[0], umacnia: null, przybedzie: PRZYROST, odejdzie: ODCHODZI, ulepsza: null, szkoli: { kolejka: [], czas: 0 }, wolni: ludzie });
     this.wytnij(x, z, PROMIEN_DWORU[2]); this.przebuduj();
     this.zdarzenia.push({ typ: 'zalozona', osada: id });
     this.wytyczSzlaki(gracz);
@@ -572,7 +619,7 @@ export class Stan {
     const dalej = this.osadyGracza(o.gracz).filter((q) => q !== o).map((q) => ({ q, k: this.dojscia(q).koszt[this.teren.najblizsze(o.x, o.z + 8)] })).sort((a, b) => a.k - b.k)[0]?.q ?? null;
     if (dalej) dalej.ludzie += Math.min(o.ludzie - jency, Math.max(0, this.miejsc(dalej) - this.mieszkancy(dalej)));
     this.osady.splice(this.osady.indexOf(o), 1);
-    this.usunBudynki(budynki);
+    this.usunBudynki(budynki); this.ogrodz();
     this.szlaki = this.szlaki.filter((q) => q.z !== o.id && q.do !== o.id);
     this.zgliszcza.push({ x: o.x, z: o.z, poziom: o.poziom });
     if (budynki.some((b) => b.schody)) this.przejscia(); else { this.dojsciaZ.delete(o.id); this.okolice.delete(o.id); }
@@ -649,6 +696,7 @@ export class Stan {
       this.zaloz(w.gracz, w.cel.x, w.cel.z, w.ludzie);
     }
     if (tik % 4 === 0) this.mgla.przelicz();
+    if (tik % 40 === 7) for (const o of this.osady) this.poszerz(o);
   }
   private obsadz(o: Osada): void {
     // Najpierw pola, żeby osada nie zagłodziła się przez złą kolejność; potem reszta tak, jak stawiano.
@@ -705,7 +753,7 @@ export class Stan {
     if (o.umacnia && rece > 0 && !this.wojna.bitwa(o.id)) {
       const ile_ = Math.min(o.umacnia.praca, rece, 5 * TIK * szybko);
       o.umacnia.praca -= ile_; rece -= ile_;
-      if (o.umacnia.praca <= 1e-6) { o.umacnia = null; o.mur++; o.murZycie = this.zycieMuru(o); this.wersja++; this.zdarzenia.push({ typ: 'umocniona', osada: o.id }); }
+      if (o.umacnia.praca <= 1e-6) { o.umacnia = null; o.mur++; for (const q of o.obwod!.odcinki) q.zycie = this.zycieOdcinka(o, q.brama); this.ogrodz(); this.zMuru(o); this.wersja++; this.zdarzenia.push({ typ: 'umocniona', osada: o.id }); }
     }
     for (const b of this.budynki) {
       if (rece <= 0) break;

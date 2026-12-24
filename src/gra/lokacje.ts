@@ -4,12 +4,13 @@ import { cos, hypot, sin } from '../mapa/liczby';
 import { BOR, KOSCI, LEGI, N, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, type Punkt } from '../mapa/swiat';
 import { LUD, type RozkazLudu, type Sprawa } from './ludy';
 import { odObrysu, type Obrys } from './obrys';
+import { doSzturmu } from './palisada';
 import type { Rota } from './pole';
 import type { Osada, Stan } from './stan';
 import { dlugosc, naDrodze, type Teren } from './teren';
 import { dodaj, ile, rodzaje, type Wojsko } from './walka';
 import {
-  BOSS, BRAMA_SZYBCIEJ, JEDNOSTEK, KIERUNKI, LEGOWISKA, LOKACJE, LOWCOW, LUDY, MACHINY, NAJMNIEJ_LUDZI, OBRONA_STRAZNICY, ODRADZA, OSWAJA, PODCHODY, PODKOP, POSLOW, PREDKOSC, ROZMOWA, STADO, SZYBCIEJ_KONNO, SZYBCIEJ_RZEMIOSLO, SZYBCIEJ_ZE_SMOLA, TIK,
+  BOSS, BRAMA_SZYBCIEJ, JEDNOSTEK, KIERUNKI, LEGOWISKA, LOKACJE, LOWCOW, LUDY, MACHINY, NAJMNIEJ_LUDZI, OBRONA_STRAZNICY, ODRADZA, OSWAJA, PODCHODY, POSLOW, PREDKOSC, ROZMOWA, STADO, SZYBCIEJ_KONNO, SZYBCIEJ_RZEMIOSLO, SZYBCIEJ_ZE_SMOLA, TIK,
   WIDZI, WIDZI_WYZEJ, WIELKIE, ZE_ZWIERZECIA, type Bestia, type Lup, type Moc, type OpisLokacji, type Oswojona, type Skarb, type TypLokacji, type TypLudu,
 } from './zasady';
 
@@ -319,7 +320,7 @@ export class Kraina {
   wozem(g: number, skad: Punkt, lup: Lup, miejsce = 0): void {
     const { s } = this, o = s.osadyGracza(g).map((q) => ({ q, k: s.daleko(q, skad.x, skad.z) })).filter((q) => Number.isFinite(q.k)).sort((a, b) => a.k - b.k)[0]?.q;
     if (!o || !(lup.material || lup.zywnosc || lup.ludzie)) return;
-    this.dodaj({ gracz: g, osada: o.id, miejsce, cel: 'lup', wojsko: {}, droga: s.teren.droga(s.dojscia(o), skad.x, skad.z).reverse(), faza: 'powrot', lup: { ...lup } });
+    this.dodaj({ gracz: g, osada: o.id, miejsce, cel: 'lup', wojsko: {}, droga: s.drogaOd(o, skad.x, skad.z).reverse(), faza: 'powrot', lup: { ...lup } });
   }
   private zglos(co: ZdarzenieTerenu['co'], gracz: number, l: Lokacja, reszta: Partial<ZdarzenieTerenu> = {}): void { this.s.zdarzenia.push({ typ: 'teren', co, gracz, lokacja: l.id, ...reszta }); }
 
@@ -384,7 +385,7 @@ export class Kraina {
       s.zdarzenia.push({ typ: 'teren', co: 'napad', gracz: w.gracz, lokacja: 0, lup, rywal: kto.gracz, gdzie: { x: p.x, z: p.z } });
       this.wozem(kto.gracz, p, lup);
       const dom = s.osady.find((o) => o.id === w.z) ?? s.osadyGracza(w.gracz)[0];
-      if (dom) this.dodaj({ gracz: w.gracz, osada: dom.id, miejsce: 0, cel: 'lup', wojsko: {}, ludzie: w.ludzie, droga: s.teren.droga(s.dojscia(dom), p.x, p.z).reverse(), faza: 'powrot', sploszeni: true });
+      if (dom) this.dodaj({ gracz: w.gracz, osada: dom.id, miejsce: 0, cel: 'lup', wojsko: {}, ludzie: w.ludzie, droga: s.drogaOd(dom, p.x, p.z).reverse(), faza: 'powrot', sploszeni: true });
     }
   }
   /** Oddział doszedł do celu albo czeka tam na swoją kolej. */
@@ -402,9 +403,12 @@ export class Kraina {
   /** Gwarkowie skończyli kopać: mur nad podkopem się zapada. */
   private podkopane(q: Oddzial): void {
     const o = this.s.osady.find((p) => p.id === q.miejsce);
-    if (o?.murZycie) {
-      o.murZycie = Math.max(0, o.murZycie - this.s.zycieMuru(o) * PODKOP.mur); this.s.wersja++;
-      this.s.zdarzenia.push({ typ: 'wojna', co: 'podkopany', kto: q.gracz, na: o.gracz, miejsce: o.id });
+    const w = o && this.s.murOsady(o);
+    if (o && w) {
+      const p = this.gdzie(q), odc = doSzturmu(w, p);
+      if (odc.zycie > 0) this.s.wojna.zawal(o, odc);
+      this.s.wersja++;
+      this.s.zdarzenia.push({ typ: 'wojna', co: 'podkopany', kto: q.gracz, na: o.gracz, miejsce: o.id, gdzie: { x: odc.x, z: odc.z } });
     }
     this.zawroc(q);
   }
@@ -429,7 +433,7 @@ export class Kraina {
     const dom = osada ?? s.osadyGracza(g).map((o) => ({ o, k: s.daleko(o, l.x, l.z) })).sort((a, b) => a.k - b.k)[0]?.o.id;
     if (dom === undefined) return;
     if (z) { this.doDomu(l, {}, false); s.ludy.przejety(l, g); }
-    l.zaloga = { gracz: g, osada: dom, ludzie, droga: s.teren.droga(s.dojscia(s.osada(dom)), l.x, l.z) };
+    l.zaloga = { gracz: g, osada: dom, ludzie, droga: s.drogaOd(s.osada(dom), l.x, l.z) };
     if (l.budowa === null) l.budowa = opis(l).praca; else s.gracze[g].material += wiezie;
     l.oplacil = undefined;
     this.zglos('zajeli', g, l, z ? { rywal: z.gracz } : {});
@@ -441,7 +445,7 @@ export class Kraina {
     if (!q.ludzie && !ile(q.wojsko)) { this.usun(q); return; }
     // Dom przepadł, gdy byli w drodze: muszą znaleźć drogę do następnego
     if (q.zPola) {
-      const p = this.gdzie(q), droga = this.s.teren.droga(this.s.dojscia(this.s.osada(q.osada)), p.x, p.z).reverse();
+      const p = this.gdzie(q), droga = this.s.drogaOd(this.s.osada(q.osada), p.x, p.z).reverse();
       Object.assign(q, { droga, dlugosc: dlugosc(droga), przeszla: 0, faza: 'powrot', zPola: false });
       return;
     }
@@ -470,13 +474,13 @@ export class Kraina {
   bezDomu(o: Osada, nowa: Osada | null): void {
     for (const l of this.lokacje) if (l.zaloga?.osada === o.id) {
       if (!nowa) { l.zaloga = null; this.s.ludy.uwolnij(l); continue; }
-      l.zaloga.osada = nowa.id; l.zaloga.droga = this.s.teren.droga(this.s.dojscia(nowa), l.x, l.z);
+      l.zaloga.osada = nowa.id; l.zaloga.droga = this.s.drogaOd(nowa, l.x, l.z);
     }
     for (const q of [...this.oddzialy]) if (q.osada === o.id) {
       if (!nowa) { this.usun(q); continue; }
       q.osada = nowa.id;
       if (q.faza !== 'powrot') { q.zPola = true; continue; }
-      const { x, z } = naDrodze(q.droga, q.przeszla), droga = this.s.teren.droga(this.s.dojscia(nowa), x, z).reverse();
+      const { x, z } = naDrodze(q.droga, q.przeszla), droga = this.s.drogaOd(nowa, x, z).reverse();
       Object.assign(q, { droga, dlugosc: dlugosc(droga), przeszla: 0 });
     }
     if (nowa) for (const q of this.s.wojna.pole.roty) for (const u of q.ludzie) if (u.dom === o.id) u.dom = nowa.id;

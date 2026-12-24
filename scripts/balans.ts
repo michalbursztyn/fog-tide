@@ -20,6 +20,7 @@ function partia(mapa: number, plany: [string, string], minuty: number): Partia {
     if (z.typ === 'teren' && z.co === 'odbudowali') licz(uzyte, NAZWY[s.kraina.lokacja(z.lokacja)!.biom]);
     if (z.typ === 'lud' && ['sojusz', 'podbity', 'zlupiony'].includes(z.co)) licz(ile, z.co);
     if (z.typ === 'wojna' && ['zburzona', 'padl', 'spladrowal'].includes(z.co)) licz(ile, z.co);
+    if (z.typ === 'wojna' && z.co === 'mur' && z.gdzie) licz(ile, z.brama ? 'wyłamana brama' : 'wyłom w murze');
     if (z.typ === 'wojna' && z.co === 'wynik' && z.na < 0 && opis(s.kraina.lokacja(z.miejsce) ?? s.kraina.lokacje[0]).rodzaj === 'legowisko' && z.wygrana) licz(uzyte, NAZWY[s.kraina.lokacja(z.miejsce)!.biom]);
   };
   let nast = 0;

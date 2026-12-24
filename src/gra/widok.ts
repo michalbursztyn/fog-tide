@@ -12,7 +12,8 @@ import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
 import { bieg, dogon, krokow, praca, skrec } from './widokRuchu';
 import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
 import { TROFEUM, WALCZACY } from './modeleWalki';
-import { mur } from './mury';
+import { kluczMuru, ulozMur, type KawalekMuru } from './mury';
+import { naMurze, srodekOdcinka, type Obwod, type Odcinek } from './palisada';
 import { obrys, obrysBudynku, styk, type Miejsce, type Obrys } from './obrys';
 import { PROMIEN_DWORU, type Budynek, type Osada, type Stan } from './stan';
 import { DRZEWA, dlugosc, naDrodze, type Schody } from './teren';
@@ -38,7 +39,7 @@ interface Ludek {
 }
 type Wymien = (id: string, klucz: string, x: number, z: number, r: number, zrob: () => Postawiony, cien?: number) => void;
 /** Jeden egzemplarz powtarzanego modelu, w razie potrzeby rozciągnięty. */
-interface Kawalek { x: number; y: number; z: number; kat: number; sx?: number; sy?: number; sz?: number }
+interface Kawalek { x: number; y: number; z: number; kat: number; sx?: number; sy?: number; sz?: number; wznosi?: number }
 /** Ile ziemia opada pod budynkiem najbardziej, przy jakiej wysokości pale zastępują podmurówkę, i grubość jednej jej warstwy. */
 const NAJWIEKSZY_SPADEK = 3.7, NA_PALE = 1.35, WARSTWA = 0.42;
 interface Postawiony { klucz: string; rzeczy: THREE.Object3D[]; y: number; smigla?: THREE.InstancedMesh; dym: THREE.Vector3[] }
@@ -57,9 +58,6 @@ export class Widok {
   private odLudzi = 0;
   private nr = 0;
   private czasDymu = 0;
-  /** Klucze murów liczone od nowa tylko po zmianie stanu, bo zależą od wszystkiego, co stoi obok. */
-  private mury = new Map<number, ReturnType<typeof mur>>();
-  private wersjaMurow = -1;
   private readonly podglad = new THREE.Group();
   private readonly punkty: THREE.InstancedMesh;
   readonly swiatlo = new Podswietlenie(() => this.s);
@@ -116,6 +114,8 @@ export class Widok {
     return g;
   }
   private readonly pamieta = new Map<number, number | null>();
+  /** Odcinek muru runął: przez chwilę widać kurz. */
+  runal(o: Osada, p: Punkt): void { if (o.obwod) this.kraina.runal(o.obwod.odcinki.reduce((a, b) => (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a))); }
   zaznaczone(ids: ReadonlySet<number>, wskazany: number): void { this.kraina.zaznaczone = ids; this.kraina.wskazany = wskazany; }
   /** Podaje ekranowi nową mgłę. Zwraca `true`, gdy gracz odkrył coś, co trzeba teraz postawić na mapie. */
   private nowaMgla(odRazu: boolean): boolean {
@@ -195,7 +195,7 @@ export class Widok {
   private wiele(nazwa: string, gdzie: Kawalek[], barwa: string): THREE.InstancedMesh {
     const m = new THREE.InstancedMesh(this.ubierz(MODELE[nazwa]().geometria(), gdzie.length, barwa), this.scena.mat.stoi, gdzie.length);
     m.userData.cien = this.scena.mat.cien; m.userData.wlasne = true;
-    gdzie.forEach((p, i) => m.setMatrixAt(i, this.ustaw(p.x, p.y, p.z, p.kat, p.sx, p.sy, p.sz)));
+    gdzie.forEach((p, i) => m.setMatrixAt(i, this.ustaw(p.x, p.y, p.z, p.kat, p.sx, p.sy, p.sz, p.wznosi)));
     m.computeBoundingSphere();
     return m;
   }
@@ -297,16 +297,14 @@ export class Widok {
       if (!this.zna(q) || s.osady.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 34)) return;
       wymien(`z${i}`, 'z', q.x, q.z, 3.4, () => { const p = this.postaw('zgliszcza', q.x, q.z, 3, i * 1.7, 0, 1, undefined, 9); return { klucz: 'z', ...p, dym: this.kominy('', q.x, p.y, q.z, 0, [[0.8, 0.6, 0.5], [-1.1, 0.6, -0.7]]) }; });
     });
-    if (this.wersjaMurow !== s.wersja) { this.wersjaMurow = s.wersja; this.mury.clear(); }
     for (const o of osady) {
-      if (!o.mur && !o.umacnia) continue;
-      const m = this.mury.get(o.id) ?? this.mury.set(o.id, mur(s, o)).get(o.id)!, etap = o.umacnia ? Math.floor((1 - o.umacnia.praca / o.umacnia.razem) * 8) : 0, runal = o.mur > 0 && o.murZycie < s.zycieMuru(o) * 0.35;
-      const klucz = `${m.klucz}|${o.mur}|${etap}|${runal}`;
+      if (!o.obwod) continue;
+      const klucz = kluczMuru(s, o), linia = klucz.slice(0, klucz.indexOf('|'));
       wymien(`m${o.id}`, klucz, o.x, o.z, -1, () => {
-        const czesci = m.uloz(o.mur, etap / 8, runal);
-        for (const p of m.kawalki) { scena.przerzedz(p.x, p.z, 2.8); scena.oczysc(p.x, p.z, 0.8); }
-        return { klucz, y: 0, dym: [], rzeczy: [...czesci].map(([nazwa, gdzie]) => this.wiele(nazwa, gdzie, BARWY[o.gracz])) };
-      }, m.promien + 5);
+        const czesci = ulozMur(s, o);
+        if (this.linie.get(o.id) !== linia) { this.linie.set(o.id, linia); for (const l of czesci.values()) for (const p of l) { scena.przerzedz(p.x, p.z, 2.6); scena.oczysc(p.x, p.z, 0.8); } }
+        return { klucz, y: 0, dym: [], rzeczy: [...czesci].map(([nazwa, gdzie]: [string, KawalekMuru[]]) => this.wiele(nazwa, gdzie, BARWY[o.gracz])) };
+      }, o.obwod.najdalej + 5);
     }
     for (const [id, p] of this.stoi) if (!jest.has(id)) { this.zdejmij(p); this.stoi.delete(id); zmiany.push({ x: p.rzeczy[0].position.x, z: p.rzeczy[0].position.z, r: 0 }); }
     if (!zmiany.length) return;
@@ -399,15 +397,26 @@ export class Widok {
   // ───────── Ludzie ─────────
   /** Mur runął albo ktoś go właśnie podniósł; to dzieje się bez rozkazu, więc trzeba pilnować samemu. */
   private murSieZmienil(): boolean {
-    let n = 0;
-    for (const o of this.s.osady) { if (o.mur) n = n * 2 + (o.murZycie < this.s.zycieMuru(o) * 0.35 ? 1 : 2); if (o.odnoga === 'twierdza') n = n * 2 + (this.padlDrugi(o) ? 1 : 2); }
-    for (const l of this.s.ludy.lista) n = n * 2 + (l.mur < opisLudu(l).mur * 0.35 ? 1 : 2);
+    let n = '';
+    for (const o of this.s.osady) { if (o.obwod) n += kluczMuru(this.s, o); if (o.odnoga === 'twierdza') n += this.padlDrugi(o) ? 'p' : 's'; }
+    for (const l of this.s.ludy.lista) n += l.mur < opisLudu(l).mur * 0.35 ? 'p' : 's';
     const inny = n !== this.stanMurow; this.stanMurow = n;
     return inny;
   }
-  private stanMurow = 0;
+  private stanMurow = '';
+  /** Pod którą linią muru wycięto już drzewa. */
+  private readonly linie = new Map<number, string>();
   private padlDrugi(o: Osada): boolean { return o.drugiMur < this.s.zycieDrugiegoMuru(o) * 0.35; }
-  private droga(o: Osada, b: Punkt): Punkt[] { return this.s.teren.droga(this.s.dojscia(o), b.x, b.z); }
+  /** Droga z osady do budynku, przez bramę. Liczy się od nowa dopiero wtedy, gdy zmieni się teren albo linia muru. */
+  private droga(o: Osada, b: Punkt): Punkt[] {
+    const d = this.s.dojscia(o), mur = this.s.murOsady(o), klucz = `${o.id}|${b.x}|${b.z}`, bylo = this.drogi.get(klucz);
+    if (bylo && bylo.d === d && bylo.mur === mur) return bylo.droga;
+    const droga = this.s.drogaOd(o, b.x, b.z);
+    if (this.drogi.size > 1500) this.drogi.clear();
+    this.drogi.set(klucz, { d, mur, droga });
+    return droga;
+  }
+  private readonly drogi = new Map<string, { d: object; mur: Obwod | null; droga: Punkt[] }>();
   /** Liczba i zajęcia figurek zgodne z tym, ilu ludzi naprawdę gdzie pracuje. */
   private przydziel(): void {
     for (const id of this.ludzie.keys()) if (!this.s.osady.some((o) => o.id === id)) this.ludzie.delete(id);
@@ -452,7 +461,7 @@ export class Widok {
     if (b?.budowa) { l.czeka = 1 + los * 3; const p = obok(b, BUDYNKI[b.rodzaj].r * 0.9); if (this.wolno(p)) this.idz(l, [p]); return; }
     // Z powrotem pod główny budynek tą samą drogą
     l.wPracy = false; l.czeka = 1 + los * 4;
-    const d = this.droga(o, l).reverse();
+    const d = [...this.droga(o, l)].reverse();
     if (d.length) this.idz(l, [...d, obok(o, PROMIEN_DWORU[o.poziom] + 1.5)]);
   }
   private wolno(p: Punkt): boolean { return !!this.s.teren.chodliwe[pole(p.x, p.z)]; }
@@ -572,11 +581,38 @@ export class Widok {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix);
     this.naZiemi(g, kolor);
   }
-  private naZiemi(g: THREE.BufferGeometry, kolor: string): void {
+  private naZiemi(g: THREE.BufferGeometry, kolor: string): THREE.Mesh {
     const m = new THREE.Mesh(g, OBRECZ.get(kolor) ?? OBRECZ.set(kolor, new THREE.MeshBasicMaterial({ color: kolor, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.85 })).get(kolor)!);
     m.frustumCulled = false; m.renderOrder = 5; m.userData.wlasne = true; m.userData.bezCienia = true;
     this.podglad.add(m);
+    return m;
   }
+  /** Pas na ziemi wzdłuż muru, od `od` na długości `dl`. */
+  private pas(w: Obwod, od: number, dl: number, gr: number, kolor: string): THREE.Mesh {
+    const n = Math.max(2, Math.ceil(dl / 0.9)), v: number[] = [], ix: number[] = [], { wys } = this.s.teren.swiat;
+    for (let i = 0; i <= n; i++) { const p = naMurze(w, od + (Math.min(i, n) * dl) / n - (dl >= w.dl && i === n ? 0.001 : 0)); for (const d of [-gr / 2, gr / 2]) { const x = p.x + Math.cos(p.kat) * d, z = p.z + Math.sin(p.kat) * d; v.push(x, wys(x, z) + 0.34, z); } }
+    for (let i = 0; i < n; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix);
+    return this.naZiemi(g, kolor);
+  }
+  /** Którędy pobiegnie mur i gdzie staną w nim bramy. */
+  podgladMuru(w: Obwod): void {
+    const gr = this.scena.jest.widok > 110 ? 0.8 : 0.4;
+    this.pas(w, 0, w.dl, gr, '#e0b25c');
+    for (const q of w.odcinki) if (q.brama) this.pas(w, srodekOdcinka(q) - 1.8, 3.6, gr * 3.4, '#f4ecd6');
+  }
+  /** Odcinek cudzego muru pod kursorem: tu powstanie wyłom. */
+  wskazOdcinek(w: Obwod | null, q: Odcinek | null): void {
+    const klucz = w && q ? `${q.x}|${q.z}|${q.zycie > 0}` : '';
+    if (klucz === this.wskazanyMur.klucz) return;
+    if (this.wskazanyMur.m) { this.podglad.remove(this.wskazanyMur.m); this.scena.scene.remove(this.wskazanyMur.m); this.wskazanyMur.m.geometry.dispose(); }
+    this.wskazanyMur = { klucz, m: null };
+    if (!w || !q) return;
+    const m = this.pas(w, q.od, q.dl, 1.1, q.zycie > 0 ? '#e0603a' : '#9fc46a');
+    // Nie należy do podglądu, który czyści się przy każdym ruchu myszy
+    this.podglad.remove(m); this.scena.scene.add(m); this.wskazanyMur.m = m;
+  }
+  private wskazanyMur: { klucz: string; m: THREE.Mesh | null } = { klucz: '', m: null };
   /** Zaznaczony budynek; przy polu widać cały łan, do którego należy. */
   zaznaczBudynek(b: Budynek, zasieg = 0): void {
     if (b.schody) { this.zaznacz(b.x, b.z, BUDYNKI.schody.r + 0.6); return; }

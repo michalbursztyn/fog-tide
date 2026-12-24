@@ -61,12 +61,23 @@ const wylom = (kam: boolean): Budowla => {
   for (let i = 0; i < 5; i++) { const z = -0.7 + i * 0.35, a = hash(i, 1, 46) * 3; if (kam) b.blok((hash(i, 2, 46) - 0.5) * 1.6, -0.3, z, 0.6, 0.45 + hash(i, 3, 46) * 0.5, 0.55, razy(KOL.kamien, 0.7 + hash(i, 4, 46) * 0.5), { kat: a }); else b.drag([-0.6 + hash(i, 2, 46), 0, z], [0.9 + hash(i, 3, 46), 0.25 + hash(i, 4, 46) * 0.6, z + Math.cos(a) * 0.7], 0.15, razy(KOL.deska, 0.5 + hash(i, 5, 46) * 0.4)); }
   return b;
 };
-/** Brama nad drogą, która wychodzi z osady. */
-function brama(kam: boolean): Budowla {
+/** Paliki ze sznurem: tędy pobiegnie mur, który dopiero się buduje. */
+const palik = (): Budowla => new Budowla(48).blok(0, -0.7, 0, 0.16, 1.55, 0.16, KOL.deska).blok(0, 0.72, 0, 0.2, 0.12, 0.2, GRACZ).drag([0, 0.72, -0.8], [0, 0.6, -0.4], 0.035, KOL.plotno).drag([0, 0.6, -0.4], [0, 0.72, 0], 0.035, KOL.plotno).drag([0, 0.72, 0], [0, 0.6, 0.4], 0.035, KOL.plotno).drag([0, 0.6, 0.4], [0, 0.72, 0.8], 0.035, KOL.plotno) as Budowla;
+/** Brama po wyłamaniu: jeden słup przechylony, belka na ziemi i skrzydło, które wypadło z zawiasów. */
+function wylamana(kam: boolean): Budowla {
+  const b = new Budowla(49), k = kam ? KOL.kamien : KOL.belka, g = kam ? 1.25 : 0.55;
+  b.blok(0, -1.4, -1.9, g, kam ? 3.6 : 4, g, k).blok(0, -1.4, 1.9, g, kam ? 2.5 : 2.4, g, k);
+  b.drag([0.1, kam ? 2 : 2.4, -1.7], [0.7, 0.1, 1.5], 0.2, KOL.belka).blok(-1.3, 0.02, 0.5, 2, 0.16, 1.5, KOL.deska, { kat: 0.4 }).blok(1.1, 0.05, -0.8, 1.2, 0.16, 1.4, KOL.deska, { kat: 1.1 });
+  for (let i = 0; i < 6; i++) { const x = (hash(i, 1, 49) - 0.5) * 2.4, z = (hash(i, 2, 49) - 0.5) * 3.4; if (kam) b.blok(x, -0.25, z, 0.55, 0.4 + hash(i, 3, 49) * 0.4, 0.5, razy(KOL.kamien, 0.7 + hash(i, 4, 49) * 0.5), { kat: i }); else b.drag([x, 0.08, z], [x + 0.8, 0.12, z + (hash(i, 3, 49) - 0.5) * 1.6], 0.1, razy(KOL.deska, 0.6 + hash(i, 5, 49) * 0.4)); }
+  return b;
+}
+/** Brama nad drogą, która wychodzi z osady. Gdy wróg stoi pod murem, skrzydła są zamknięte i zaparte belką. */
+function brama(kam: boolean, zamknieta = false): Budowla {
   const b = new Budowla(47), k = kam ? KOL.kamien : KOL.belka, g = kam ? 1.25 : 0.55, H = kam ? 4.2 : 3.4;
   for (const z of [-1.9, 1.9]) { b.blok(0, -1.4, z, g, H + 1.4, g, k); if (kam) b.daszek(0, H, z, 1.05, 1, KOL.dachowka); else b.daszek(0, H, z, 0.4, 0.5, KOL.deska); }
   b.blok(0, H - 1, 0, g * 0.8, 0.5, 3.4, KOL.belka).blok(0, H - 0.5, 0, g * 0.95, 0.28, 3.8, KOL.deska);
-  for (const z of [-1, 1]) b.blok(-0.9, 0, z * 1.55, 1.7, 2.1, 0.16, KOL.deska, { kat: z * 0.25 });
+  if (zamknieta) { for (const z of [-1, 1]) { b.blok(0, -0.3, z * 0.82, 0.2, 2.7, 1.6, razy(KOL.deska, z > 0 ? 1 : 0.88)); for (const y of [0.35, 1.7]) b.kostka(0.13, y, z * 0.82, 0.08, 0.16, 1.5, KOL.dziura); } b.drag([-0.25, 1.1, -1.7], [-0.25, 1.1, 1.7], 0.13, KOL.belka); }
+  else for (const z of [-1, 1]) b.blok(-0.9, 0, z * 1.55, 1.7, 2.1, 0.16, KOL.deska, { kat: z * 0.25 });
   return b.proporzec(g * 0.42, H - 0.45, 0, 1, 1.3, 0);
 }
 
@@ -174,7 +185,7 @@ export const ROZMIAR: Partial<Record<Ktokolwiek, { skala: number; r: number }>> 
 export const TROFEUM: Record<Boss, string> = { zmora: 'calun', kosciej: 'miecz', zmij: 'luska' };
 export const jestJednostka = (k: Ktokolwiek): k is Jednostka => (JEDNOSTEK as Ktokolwiek[]).includes(k);
 Object.assign(MODELE, {
-  ...FIGURKI, wieza1: () => wieza(1), wieza2: () => wieza(2), baszta, brama1: () => brama(false), brama2: () => brama(true), wylom1: () => wylom(false), wylom2: () => wylom(true),
+  ...FIGURKI, wieza1: () => wieza(1), wieza2: () => wieza(2), baszta, brama1: () => brama(false), brama2: () => brama(true), bramaZ1: () => brama(false, true), bramaZ2: () => brama(true, true), bramaR1: () => wylamana(false), bramaR2: () => wylamana(true), palik, wylom1: () => wylom(false), wylom2: () => wylom(true),
   mur1_0: () => palisada(0), mur1_1: () => palisada(1), mur1_2: () => palisada(2), mur2_0: () => murowany(0), mur2_1: () => murowany(1), mur2_2: () => murowany(2),
   l_wilki0: () => wilki(false), l_wilki1: () => wilki(true), l_utopce0: () => utopce(false), l_utopce1: () => utopce(true), l_ghule0: () => ghule(false), l_ghule1: () => ghule(true),
   l_leszy0: () => ostoja(false), l_leszy1: () => ostoja(true), l_gryf0: () => gniazdo(false), l_gryf1: () => gniazdo(true), posterunek0: () => posterunek(false), posterunek1: () => posterunek(true),

@@ -3,6 +3,7 @@
 // kroku, a rany zadają obie strony naraz, dlatego nikt nie ma przewagi z tego, że liczy się pierwszy.
 import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
+import { PRZEJAZD, doSzturmu, naMurze, odMuru, odcinekPrzy, odcinekW, przed, srodekOdcinka, wSrodku, wylomy, wzdluz, wzgledem, type Obwod, type Odcinek } from './palisada';
 import { konnica, linia, strzelec, ustaw, wKolumnie, wSzyku, przesun, W_ROCIE } from './szyk';
 import { dlugosc, naDrodze, type Teren } from './teren';
 import { BESTIE, CALUN_CZAS, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, POLE, PREDKOSC, TIK, WALKA, WATAHA, type Ktokolwiek } from './zasady';
@@ -20,8 +21,8 @@ export interface Zolnierz extends Punkt {
   /** Ile kroków z rzędu nie mógł ruszyć z miejsca. */
   stoi: number;
 }
-/** Kogo albo co oddział ma zaatakować. */
-export interface CelRoty { co: 'rota' | 'forteca'; id: number }
+/** Kogo albo co oddział ma zaatakować. `x` i `z` wskazują miejsce na murze, w którym ma powstać wyłom. */
+export interface CelRoty { co: 'rota' | 'forteca'; id: number; x?: number; z?: number }
 /** Oddział: do ośmiu żołnierzy jednego rodzaju, którzy razem idą i razem walczą. */
 export interface Rota extends Punkt {
   id: number; gracz: number; kto: Ktokolwiek; ludzie: Zolnierz[];
@@ -60,8 +61,10 @@ export interface Strzelec extends Punkt { id: number; wys: number; zasieg: numbe
 /** Miejsce, które broni się samo: osada gracza albo ludu. */
 export interface Forteca extends Punkt {
   id: number; gracz: number;
-  /** Mur stoi w odległości `r`, drugi mur w odległości `r2`. */
-  r: number; mur: number; r2: number; drugiMur: number;
+  /** Dokąd sięga okolica, którą załoga uważa za swoją. */
+  r: number;
+  /** Mur z odcinków, które padają osobno; null, gdy go nie ma. Drugi mur jest okrągły i stoi w odległości `r2`. */
+  obwod: Obwod | null; r2: number; drugiMur: number;
   /** Główny budynek: ile mu zostało i jaki ma promień. */
   dwor: number; rd: number;
   strzelcy: Strzelec[];
@@ -82,11 +85,17 @@ export interface Otoczenie {
   /** Ktoś zadał cios: tu zaczynają się i trwają bitwy. */
   trafil(kto: number, kogo: number, gdzie: Punkt, forteca?: Forteca): void;
   padl(q: Rota, u: Zolnierz, kto: number): void;
-  runal(f: Forteca, co: 'mur' | 'drugiMur' | 'dwor', kto: number): void;
+  runal(f: Forteca, co: 'mur' | 'drugiMur' | 'dwor', kto: number, odcinek?: Odcinek): void;
 }
 
 interface Wpis { u: Zolnierz; q: Rota }
 const KRATKA = 4;
+/** Tak blisko środka bramy idzie się przejazdem, a nie przez słupki. */
+const W_BRAMIE = PRZEJAZD + 0.5;
+/** Z tej odległości wojsko rusza do szturmu: idzie już szeroko, a nie w kolumnie. */
+export const POD_MUR = 90;
+/** Przy murze pracują dwa szeregi: pierwszy rąbie, drugi podaje belki. */
+const DRUGI_SZEREG = 0.9;
 const klucz = (x: number, z: number): number => ((z / KRATKA) | 0) * 512 + ((x / KRATKA) | 0);
 const odl = (a: Punkt, b: Punkt): number => hypot(a.x - b.x, a.z - b.z);
 export const srodek = (q: Rota): Punkt => { let x = 0, z = 0; for (const u of q.ludzie) { x += u.x; z += u.z; } const n = q.ludzie.length || 1; return { x: x / n, z: z / n }; };
@@ -128,20 +137,34 @@ export class Pole {
     return u;
   }
   usun(q: Rota): void { const i = this.roty.indexOf(q); if (i >= 0) this.roty.splice(i, 1); }
-  /** Miejsce w szyku na posterunku; gdy wypada na ścianie skalnej, przysuwa się do środka. */
+  /** Czy to miejsce wypada w samym murze albo po jego drugiej stronie niż posterunek. */
+  private wMurze(p: Punkt, post: Punkt): boolean { return this.fort.some((f) => { const w = f.obwod; if (!w) return false; const d = odl(p, w); return d > w.najblizej - 1 && d < w.najdalej + 1 && (Math.abs(odMuru(w, p.x, p.z)) < 0.75 || wSrodku(w, p.x, p.z) !== wSrodku(w, post.x, post.z)); }); }
+  /** Nikt nie staje w samym murze: swoi stają tuż za nim, obcy po tej stronie, po której są. */
+  private obokMuru<T extends Punkt>(p: T, gracz: number): T {
+    const { teren } = this.o;
+    for (const f of this.fort) {
+      const w = f.obwod, d = w && odl(p, w) < w.najdalej + 2 ? odMuru(w, p.x, p.z) : 9;
+      if (!w || Math.abs(d) > 1.6 || odcinekPrzy(w, p).zycie <= 0) continue;
+      const m = naMurze(w, wzdluz(w, p.x, p.z)), str = f.gracz === gracz || d < 0 ? -1.8 : 1.8;
+      for (const k of [str, -str]) { const n = przed(m, k); if (teren.najblizsze(n.x, n.z, 0) >= 0 && !teren.zabudowane(n.x, n.z)) return { ...p, ...n }; }
+    }
+    return p;
+  }
+  /** Miejsce w szyku na posterunku; gdy wypada na ścianie skalnej albo w murze, przysuwa się do środka. */
   private naMiejsce(q: Rota, i: number, n: number, post: Punkt & { kat: number }): Punkt {
     const m = wSzyku(i, n, q.kto), { teren } = this.o;
     for (let k = 1; k > 0.05; k -= 0.25) {
       const p = przesun(post, post.kat, m.bok * k, m.tyl * k);
-      if (teren.prosto(post.x, post.z, p.x, p.z)) return p;
+      if (teren.prosto(post.x, post.z, p.x, p.z) && !this.wMurze(p, post)) return p;
     }
     return post;
   }
 
   // ───────── Rozkazy ─────────
   /** Oddział idzie do wskazanego miejsca. Zwraca `false`, gdy nie da się tam dojść. */
-  poslij(q: Rota, post: Punkt & { kat: number }, cel: CelRoty | null = null, tempo = 0, droga?: Punkt[]): boolean {
-    const od = srodek(q), trasa = droga ?? this.trasa(od, post);
+  poslij(q: Rota, dokad: Punkt & { kat: number }, cel: CelRoty | null = null, tempo = 0, droga?: Punkt[]): boolean {
+    const post = cel ? dokad : this.obokMuru(dokad, q.gracz);
+    const od = srodek(q), trasa = droga ?? this.trasa(od, post, q.gracz);
     if (!trasa.length) return false;
     // Kto dostał rozkaz marszu w środku walki, ten się wycofuje; kto ma kogoś zaatakować, ten nie
     q.odwrot = q.faza === 'walczy' && !cel;
@@ -149,7 +172,7 @@ export class Pole {
     this.wDroge(q, trasa);
     return true;
   }
-  stoj(q: Rota): void { const p = srodek(q); q.cel = null; q.dawny = null; q.odwrot = false; q.droga = []; q.dlugosc = q.przeszla = 0; q.faza = 'stoi'; q.post = { x: p.x, z: p.z, kat: q.kat }; }
+  stoj(q: Rota): void { const p = srodek(q); q.cel = null; q.dawny = null; q.odwrot = false; q.droga = []; q.dlugosc = q.przeszla = 0; q.faza = 'stoi'; q.post = this.obokMuru({ x: p.x, z: p.z, kat: q.kat }, q.gracz); }
   /** Jak szybko idzie ten oddział, gdy nic go nie spowalnia. */
   predkosc(q: Rota): number { return PREDKOSC * POLE[q.kto].predkosc * this.o.premie(q.gracz).predkosc; }
   /**
@@ -159,10 +182,13 @@ export class Pole {
   marsz(roty: Rota[], p: Punkt, kat: number, szer = 0, cel: CelRoty | null = null): Rota[] {
     const { teren } = this.o, nieDojda: Rota[] = [], miejsca = ustaw(roty.map((q) => ({ id: q.id, kto: q.kto, ile: q.ludzie.length })), p, kat, szer);
     const post = (q: Rota) => { const m = miejsca.get(q.id)!; return { ...(this.stanie(p, m) ?? p), kat }; };
-    for (const zostalo = [...roty]; zostalo.length;) {
+    // Pod mur wszyscy dochodzą w tej samej chwili: szybsi zwalniają, zamiast stać pod strzałami i czekać na tarany
+    const razem = cel?.co === 'forteca' ? roty.filter((q) => odl(srodek(q), p) < POD_MUR) : [], chwila = Math.max(0, ...razem.map((q) => odl(srodek(q), p) / this.predkosc(q)));
+    for (const q of razem) { const v = this.predkosc(q), d = odl(srodek(q), p); if (!this.poslij(q, post(q), cel, d < 10 ? v : Math.max(v * 0.4, Math.min(v, d / chwila)))) nieDojda.push(q); q.bok = 0; }
+    for (const zostalo = roty.filter((q) => !razem.includes(q)); zostalo.length;) {
       const a = srodek(zostalo[0]), grupa = zostalo.filter((q, i) => { const s = srodek(q); return !i || (odl(s, a) < 24 && teren.prosto(s.x, s.z, a.x, a.z)); });
       for (const q of grupa) zostalo.splice(zostalo.indexOf(q), 1);
-      const tempo = Math.min(...grupa.map((q) => this.predkosc(q))), wspolna = grupa.length > 1 && odl(a, p) > 30 ? this.trasa(a, p) : [];
+      const tempo = Math.min(...grupa.map((q) => this.predkosc(q))), wspolna = grupa.length > 1 && odl(a, p) > 30 ? this.trasa(a, p, zostalo[0]?.gracz ?? grupa[0].gracz) : [];
       if (wspolna.length < 3) { for (const q of grupa) { if (!this.poslij(q, post(q), cel, tempo)) nieDojda.push(q); q.bok = 0; } continue; }
       // Kto ma stać z przodu, ten idzie z przodu; za trójką idzie następna trójka
       const kolej = [...grupa].sort((q, r) => linia(q.kto) - linia(r.kto) || odl(srodek(q), p) - odl(srodek(r), p) || q.id - r.id), pasow = Math.min(3, kolej.length);
@@ -208,7 +234,9 @@ export class Pole {
     }
     this.roty = this.roty.filter((q) => q.ludzie.length);
   }
-  private trasa(a: Punkt, b: Punkt): Punkt[] { const { teren } = this.o; return teren.prosto(a.x, a.z, b.x, b.z) && !teren.zabudowane((a.x + b.x) / 2, (a.z + b.z) / 2) ? [{ x: a.x, z: a.z }, { x: b.x, z: b.z }] : teren.trasa(a.x, a.z, b.x, b.z); }
+  private trasa(a: Punkt, b: Punkt, gracz: number): Punkt[] { const { teren } = this.o; return teren.prosto(a.x, a.z, b.x, b.z) && !teren.zabudowane((a.x + b.x) / 2, (a.z + b.z) / 2) && !this.zagrodzone(a, b, gracz) ? [{ x: a.x, z: a.z }, { x: b.x, z: b.z }] : teren.trasa(a.x, a.z, b.x, b.z, gracz); }
+  /** Czy na prostej drodze stoi jakikolwiek mur, także własny: swój też przechodzi się tylko bramą. */
+  private zagrodzone(a: Punkt, b: Punkt, gracz: number): boolean { return (this.fort.length ? this.fort : this.o.fortece()).some((f) => f.obwod && this.przecina(f.obwod, a.x, a.z, b.x, b.z, f.gracz === gracz)); }
   private wDroge(q: Rota, trasa: Punkt[]): void {
     q.droga = trasa; q.dlugosc = dlugosc(trasa);
     // Kolumna rusza od środka oddziału, więc nikt nie musi się najpierw cofać
@@ -243,15 +271,41 @@ export class Pole {
   }
   private premia(g: number): Premie { let p = this.premie.get(g); if (!p) this.premie.set(g, (p = this.o.premie(g))); return p; }
 
-  /** Czy między tymi punktami stoi mur, którego ten oddział nie przejdzie. Własny mur ma bramy. */
-  private mur(q: Rota, x0: number, z0: number, x1: number, z1: number): Forteca | null {
+  /** Czy ten odcinek drogi przechodzi przez mur, który stoi. Wyłom przepuszcza wszystkich, a brama tylko swoich. */
+  private przecina(w: Obwod, x0: number, z0: number, x1: number, z1: number, swoj: boolean): boolean {
+    const L = hypot(x1 - x0, z1 - z0), a = hypot(x0 - w.x, z0 - w.z), b = hypot(x1 - w.x, z1 - w.z);
+    if (Math.min(a, b) > w.najdalej + L / 2 || Math.max(a, b) < w.najblizej) return false;
+    // Długą drogę sprawdza się po kawałku, bo może wejść do osady i z niej wyjść
+    const n = Math.max(1, Math.ceil(L / 3));
+    let x = x0, z = z0, w0 = wSrodku(w, x0, z0);
+    for (let i = 1; i <= n; i++) {
+      const X = x0 + ((x1 - x0) * i) / n, Z = z0 + ((z1 - z0) * i) / n, w1 = wSrodku(w, X, Z);
+      if (w0 !== w1) {
+        let p = 0, k = 1;
+        for (let j = 0; j < 7; j++) { const m = (p + k) / 2; if (wSrodku(w, x + (X - x) * m, z + (Z - z) * m) === w0) p = m; else k = m; }
+        const s = wzdluz(w, x + (X - x) * k, z + (Z - z) * k), o = odcinekW(w, s);
+        if (o.zycie > 0 && !(swoj && o.brama && Math.abs(wzgledem(w, s, srodekOdcinka(o))) < W_BRAMIE)) return true;
+      }
+      x = X; z = Z; w0 = w1;
+    }
+    return false;
+  }
+  /** Czy między tymi punktami stoi mur, którego ten oddział nie przejdzie. `swoj` pyta też o własny mur, przez który chodzi się tylko bramą. */
+  private mur(q: Rota, x0: number, z0: number, x1: number, z1: number, swoj = false): Forteca | null {
     for (const f of this.fort) {
-      if (f.gracz === q.gracz || (f.mur <= 0 && f.drugiMur <= 0) || !this.o.wrogaForteca(q, f)) continue;
-      const a = hypot(x0 - f.x, z0 - f.z), b = hypot(x1 - f.x, z1 - f.z);
-      if ((f.mur > 0 && a > f.r !== b > f.r) || (f.drugiMur > 0 && a > f.r2 !== b > f.r2)) return f;
+      const moj = f.gracz === q.gracz;
+      if (moj ? !swoj || !f.obwod : (!f.obwod && f.drugiMur <= 0) || !this.o.wrogaForteca(q, f)) continue;
+      if (f.obwod && this.przecina(f.obwod, x0, z0, x1, z1, moj)) return f;
+      if (!moj && f.drugiMur > 0 && hypot(x0 - f.x, z0 - f.z) > f.r2 !== hypot(x1 - f.x, z1 - f.z) > f.r2) return f;
     }
     return null;
   }
+  /** Czy stąd do głównego budynku trzeba jeszcze przejść przez mur. */
+  private przedMurem(f: Forteca, p: Punkt): boolean { return !!f.obwod && !wSrodku(f.obwod, p.x, p.z); }
+  /** Najbliższy wyłom, przez który da się wejść. */
+  private wylom(f: Forteca, p: Punkt): Odcinek | null { let best: Odcinek | null = null, naj = Infinity; if (f.obwod) for (const o of wylomy(f.obwod)) { const d = odl(o, p); if (d < naj) { naj = d; best = o; } } return best; }
+  /** Odcinek, w którym ten oddział robi wyłom: wskazany w rozkazie albo najbliższy. */
+  private odcinek(q: Rota, f: Forteca, p: Punkt): Odcinek { const { cel } = q; return doSzturmu(f.obwod!, cel?.id === f.id && cel.x !== undefined ? { x: cel.x, z: cel.z! } : p); }
 
   // ───────── Co robi oddział ─────────
   private namysl(q: Rota): void {
@@ -271,7 +325,12 @@ export class Pole {
       if (w) wrog = !this.zaDaleko(q, w.u, dom);
       // Kogo mają zaatakować, tego widzą z daleka
       if (!wrog && celRoty && celRoty.ludzie.length) { const c = this.srodki.get(celRoty.id)!; wrog = odl(s, c) < 16 && (strzela || this.osiagalny(q, s, c)); }
-      if (!wrog && celFort) wrog = odl(s, celFort) <= (celFort.mur > 0 ? celFort.r : celFort.rd) + Math.max(3.5, zasieg);
+      if (!wrog && celFort) {
+        const przy = Math.max(3.5, zasieg);
+        // Wyłom to droga do środka, więc nikt się przed nim nie zatrzymuje
+        if (!this.przedMurem(celFort, s)) wrog = odl(s, celFort) <= celFort.rd + przy;
+        else if (!this.wylom(celFort, s)) { const o = this.odcinek(q, celFort, s); wrog = odl(s, o) <= przy + 2; }
+      }
     }
     if (wrog) { if (!walczyl) { q.czekaja = q.faza === 'stoi' && !q.cel; q.faza = 'walczy'; q.wWalce = 0; } q.wWalce += TIK; q.x = s.x; q.z = s.z; return; }
     if (walczyl) this.poWalce(q, s, celRoty, celFort);
@@ -285,12 +344,18 @@ export class Pole {
     if (!dom) return;
     let wrog: Punkt | null = null, naj = dom.r + 9;
     for (const r of this.roty) { if (r.gracz === q.gracz || !this.o.wrogie(q, r)) continue; const c = this.srodki.get(r.id)!, d = odl(c, dom); if (d < naj) { naj = d; wrog = c; } }
-    const dawny = q.dawny ?? q.post;
-    if (!wrog) { if (q.dawny) { const t = this.trasa(s, dawny); q.post = { ...dawny }; q.dawny = null; if (t.length) this.wDroge(q, t); } return; }
+    const dawny = q.dawny ?? q.post, w = dom.obwod;
+    if (!wrog) { if (q.dawny) { const t = this.trasa(s, dawny, q.gracz); q.post = { ...dawny }; q.dawny = null; if (t.length) this.wDroge(q, t); } return; }
     // Za murem stoi się tuż przy nim, a strzelcy krok dalej; bez muru wychodzi się wrogowi naprzeciw
-    const kat = atan2(wrog.z - dom.z, wrog.x - dom.x), d = Math.max(dom.rd + 2, Math.min(naj - 2, dom.mur > 0 ? dom.r - (strzelec(q.kto) ? 3.5 : 1.4) : dom.r)), cel = { x: dom.x + cos(kat) * d, z: dom.z + sin(kat) * d };
+    let kat = atan2(wrog.z - dom.z, wrog.x - dom.x), cel: Punkt;
+    if (w && !wSrodku(w, wrog.x, wrog.z)) {
+      // Wyłomu pilnuje się najpierw; oddziały stają obok siebie, a nie w jednym miejscu
+      const o = this.wylom(dom, wrog), bliski = o && odl(o, wrog) < 26 ? srodekOdcinka(o) : wzdluz(w, wrog.x, wrog.z), m = naMurze(w, bliski + ((q.id % 5) - 2) * 2.2);
+      kat = m.kat;
+      cel = [strzelec(q.kto) ? 3.8 : 1.5, 2.4, 1.2].map((d) => przed(m, -d)).find((p) => !this.o.teren.zabudowane(p.x, p.z)) ?? przed(m, -1.5);
+    } else { const d = Math.max(dom.rd + 2, Math.min(naj - 2, w ? 99 : dom.r)); cel = { x: dom.x + cos(kat) * d, z: dom.z + sin(kat) * d }; }
     if (odl(cel, q.post) < 5) return;
-    const t = this.trasa(s, cel);
+    const t = this.trasa(s, cel, q.gracz);
     if (t.length) { this.wDroge(q, t); q.dawny = dawny; q.post = { ...cel, kat }; }
   }
   /** Walka obok się skończyła: wracają do przerwanego rozkazu albo na posterunek. */
@@ -298,26 +363,35 @@ export class Pole {
     q.wWalce = 0; q.faza = 'stoi'; q.x = s.x; q.z = s.z;
     if (celRoty) { this.gon(q, s, this.srodki.get(celRoty.id)!); return; }
     if (celFort) { this.podForteca(q, s, celFort); return; }
-    if (odl(s, q.post) > 1.5) { const t = this.trasa(s, q.post); if (t.length) this.wDroge(q, t); else q.post = { ...s, kat: q.kat }; }
+    if (odl(s, q.post) > 1.5) { const t = this.trasa(s, q.post, q.gracz); if (t.length) this.wDroge(q, t); else q.post = { ...s, kat: q.kat }; }
   }
   /** Szturm trwa: pod mur, a przez wyłom prosto do głównego budynku. */
   private podForteca(q: Rota, s: Punkt, f: Forteca): void {
-    const od = odl(s, f), R = f.mur > 0 && od > f.r - 0.4 ? f.r : f.drugiMur > 0 && od > f.r2 - 0.4 ? f.r2 : f.rd, t = this.trasa(s, f), i = t.findIndex((p) => odl(p, f) <= R + 1.6);
+    if (this.przedMurem(f, s) && !this.wylom(f, s)) {
+      const o = this.odcinek(q, f, s), p = przed(o, 1.8), t = this.trasa(s, p, q.gracz);
+      if (t.length) { q.post = { ...p, kat: atan2(o.z - p.z, o.x - p.x) }; this.wDroge(q, t); }
+      return;
+    }
+    const od = odl(s, f), R = f.drugiMur > 0 && od > f.r2 - 0.4 ? f.r2 : f.rd, t = this.trasa(s, f, q.gracz), i = t.findIndex((p) => odl(p, f) <= R + 1.6);
     if (!t.length) return;
     // Ostatni odcinek może być długi, więc drogę ucina się dokładnie tam, gdzie zaczyna się ściana
     const b = t[Math.max(1, i)], a = t[Math.max(1, i) - 1], d = odl(a, b) || 1, k = Math.max(0, d - Math.max(0, R + 1.6 - odl(b, f))) / d, p = { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
     q.post = { ...p, kat: atan2(f.z - p.z, f.x - p.x) };
     this.wDroge(q, [...t.slice(0, Math.max(1, i)), p]);
   }
-  private gon(q: Rota, s: Punkt, c: Punkt): void { const t = this.trasa(s, c); if (t.length) { q.post = { x: c.x, z: c.z, kat: atan2(c.z - s.z, c.x - s.x) }; this.wDroge(q, t); } }
+  private gon(q: Rota, s: Punkt, c: Punkt): void { const t = this.trasa(s, c, q.gracz); if (t.length) { q.post = { x: c.x, z: c.z, kat: atan2(c.z - s.z, c.x - s.x) }; this.wDroge(q, t); } }
   /** Straż nie odchodzi daleko od miejsca, którego pilnuje, a obrońcy nie wybiegają za swój mur. */
   private zaDaleko(q: Rota, wrog: Punkt, dom?: Forteca): boolean {
     if (q.cel || q.faza === 'idzie' || (q.faza === 'walczy' && !q.czekaja)) return false;
     if (q.straz) return odl(q.post, wrog) > 15;
     if (!dom) return odl(q.post, wrog) > 20;
-    return dom.mur > 0 ? !strzelec(q.kto) && odl(dom, wrog) > dom.r + 0.5 : odl(dom, wrog) > dom.r + 8;
+    if (!dom.obwod) return odl(dom, wrog) > dom.r + 8;
+    if (strzelec(q.kto) || wSrodku(dom.obwod, wrog.x, wrog.z)) return false;
+    // Przed wyłom wychodzi się najwyżej na kilka kroków
+    const o = this.wylom(dom, wrog);
+    return !o || odl(o, wrog) > 7;
   }
-  private osiagalny(q: Rota, a: Punkt, b: Punkt): boolean { return this.o.teren.prosto(a.x, a.z, b.x, b.z) && !this.mur(q, a.x, a.z, b.x, b.z); }
+  private osiagalny(q: Rota, a: Punkt, b: Punkt): boolean { return this.o.teren.prosto(a.x, a.z, b.x, b.z) && !this.mur(q, a.x, a.z, b.x, b.z, true); }
   /** Najbliższy wróg w promieniu; `dojdzie` pomija tych, do których nie ma prostej drogi. */
   private najblizszy(q: Rota, s: Punkt, promien: number, dojdzie = false): Wpis | null {
     const strzela = strzelec(q.kto), mozliwe: { w: Wpis; d: number }[] = [];
@@ -349,10 +423,13 @@ export class Pole {
   private maszeruj(q: Rota, v0: number): void {
     const n = q.ludzie.length, wlasne = v0 * this.wolniej(q) * (q.odwrot ? WALKA.odwrot : 1), v = q.tempo && !q.odwrot ? Math.min(wlasne, q.tempo) : wlasne;
     let zostal = 0;
+    // Przez bramę własnej osady przechodzi się wąską kolumną
+    const bramy = this.fort.flatMap((f) => (f.gracz === q.gracz && f.obwod && odl(q, f) < f.obwod.najdalej + 14 ? f.obwod.odcinki.filter((o) => o.brama && o.zycie > 0) : []));
     const cele = q.ludzie.map((u, i) => {
       const m = wKolumnie(i, n, q.kto), ile = Math.max(0, q.przeszla - m.tyl), p = naDrodze(q.droga, ile), { teren } = this.o;
       // Na początku i na końcu drogi wszyscy są jeszcze przy swoim miejscu, więc pas dopiero się rozchodzi
-      const pas = q.bok * Math.min(1, ile / 8, Math.max(0, q.dlugosc - ile) / 8), cel = [przesun(p, p.kat, m.bok + pas, 0), przesun(p, p.kat, m.bok, 0)].find((c) => teren.prosto(p.x, p.z, c.x, c.z) && !teren.zabudowane(c.x, c.z)) ?? { x: p.x, z: p.z };
+      const wBramie = bramy.length > 0 && bramy.some((o) => odl(o, p) < 4.5), bok = wBramie ? Math.max(-1.1, Math.min(1.1, m.bok * 0.5)) : m.bok;
+      const pas = wBramie ? 0 : q.bok * Math.min(1, ile / 8, Math.max(0, q.dlugosc - ile) / 8), cel = [przesun(p, p.kat, bok + pas, 0), przesun(p, p.kat, bok, 0)].find((c) => teren.prosto(p.x, p.z, c.x, c.z) && !teren.zabudowane(c.x, c.z)) ?? { x: p.x, z: p.z };
       zostal = Math.max(zostal, hypot(cel.x - u.px, cel.z - u.pz));
       return cel;
     });
@@ -360,7 +437,7 @@ export class Pole {
     q.przeszla += v * TIK * (zostal > 7 ? 0 : zostal > 4 ? 0.5 : 1);
     const czolo = naDrodze(q.droga, q.przeszla), brama = this.mur(q, q.x, q.z, czolo.x, czolo.z);
     // Drogę zagradza cudzy mur: trzeba się przez niego przebić
-    if (brama) { q.cel = { co: 'forteca', id: brama.id }; q.faza = 'walczy'; q.wWalce = 0; q.czekaja = false; return; }
+    if (brama) { if (q.cel?.id !== brama.id) q.cel = { co: 'forteca', id: brama.id }; q.faza = 'walczy'; q.wWalce = 0; q.czekaja = false; return; }
     q.x = czolo.x; q.z = czolo.z; q.kat = czolo.kat;
     q.ludzie.forEach((u, i) => this.idz(q, u, cele[i].x, cele[i].z, v * 1.3));
     if (q.przeszla >= q.dlugosc) {
@@ -403,7 +480,7 @@ export class Pole {
     // Kto już się z kimś bije, ten go nie zostawia
     if (stary && stary.u.hp > 0 && (!wskazany || stary.q.id === wskazany || hypot(stary.u.px - u.px, stary.u.pz - u.pz) < 2.4)) {
       const d = hypot(stary.u.px - u.px, stary.u.pz - u.pz);
-      if (d <= (strzela ? op.zasieg : 2.6) && (this.tik + u.id) % 6 && (strzela ? this.trafi(q, s, stary.u) : !this.mur(q, u.px, u.pz, stary.u.px, stary.u.pz))) return stary;
+      if (d <= (strzela ? op.zasieg : 2.6) && (this.tik + u.id) % 6 && (strzela ? this.trafi(q, s, stary.u) : !this.mur(q, u.px, u.pz, stary.u.px, stary.u.pz, true))) return stary;
     }
     const kand: { w: Wpis; koszt: number }[] = [], K = Math.ceil(R / KRATKA), kx = (u.px / KRATKA) | 0, kz = (u.pz / KRATKA) | 0;
     for (let b = -K; b <= K; b++) for (let a = -K; a <= K; a++) for (const w of this.kraty.get((kz + b) * 512 + kx + a) ?? []) {
@@ -450,8 +527,9 @@ export class Pole {
   }
   /** Mur, a gdy go nie ma, główny budynek. */
   private szturm(q: Rota, u: Zolnierz, f: Forteca, v: number, p: Premie): void {
-    const od = hypot(u.px - f.x, u.pz - f.z), op = POLE[q.kto], strzela = strzelec(q.kto), poza = f.mur > 0 && od > f.r - 0.4, drugi = !poza && f.drugiMur > 0 && od > f.r2 - 0.4;
-    const R = poza ? f.r : drugi ? f.r2 : f.rd, siega = R + (strzela ? op.zasieg * 0.8 : op.r + 0.5);
+    if (this.przedMurem(f, { x: u.px, z: u.pz })) { this.podMurem(q, u, f, v, p); return; }
+    const od = hypot(u.px - f.x, u.pz - f.z), op = POLE[q.kto], strzela = strzelec(q.kto), drugi = f.drugiMur > 0 && od > f.r2 - 0.4;
+    const R = drugi ? f.r2 : f.rd, siega = R + (strzela ? op.zasieg * 0.8 : op.r + 0.5);
     const nx = (u.px - f.x) / (od || 1), nz = (u.pz - f.z) / (od || 1);
     if (od > siega) { this.idz(q, u, f.x + nx * (siega - 0.2), f.z + nz * (siega - 0.2), Math.min(v, Math.max(0.6, od - siega + 0.2) / TIK)); if (od > siega + 0.3) return; }
     u.kat = atan2(-nz, -nx);
@@ -461,9 +539,28 @@ export class Pole {
     if (burzy <= 0) return;
     if (strzela) this.pociski.push({ co: q.kto === 'katapulta' ? 'pocisk' : 'strzala', x: u.px, z: u.pz, wys: 1.4, dx: f.x + nx * R, dz: f.z + nz * R });
     this.o.trafil(q.gracz, f.gracz, { x: u.px, z: u.pz }, f); q.spokoj = 0;
-    const co = poza ? 'mur' : drugi ? 'drugiMur' : 'dwor', bylo = f[co];
+    const co = drugi ? 'drugiMur' : 'dwor', bylo = f[co];
     f[co] = Math.max(0, bylo - burzy);
     if (bylo > 0 && f[co] <= 0) this.o.runal(f, co, q.gracz);
+  }
+  /** Przed murem: przez wyłom do środka, a gdy wyłomu nie ma, wszyscy biją w jeden odcinek. */
+  private podMurem(q: Rota, u: Zolnierz, f: Forteca, v: number, p: Premie): void {
+    const w = f.obwod!, tu = { x: u.px, z: u.pz }, dziura = this.wylom(f, tu), o = dziura ?? this.odcinek(q, f, tu), c = srodekOdcinka(o), bok = wzgledem(w, wzdluz(w, u.px, u.pz), c), pol = Math.max(0.4, o.dl / 2 - 0.7), m = naMurze(w, c + Math.max(-pol, Math.min(pol, bok)));
+    // Kto stoi z boku, najpierw podchodzi przed wyłom, a dopiero potem skręca w środek
+    if (dziura) { const cel = przed(m, Math.abs(bok) > pol + 0.4 ? 1.2 : -3); this.idz(q, u, cel.x, cel.z, v); return; }
+    const op = POLE[q.kto], strzela = strzelec(q.kto), dx = m.x - u.px, dz = m.z - u.pz, d = hypot(dx, dz), siega = strzela ? op.zasieg * 0.8 : op.r + 0.5 + DRUGI_SZEREG;
+    if (d > siega * (strzela ? 1 : 0.6)) { const cel = przed(m, strzela ? siega - 0.2 : op.r + 0.35); this.idz(q, u, cel.x, cel.z, Math.min(v, Math.max(0.3, hypot(cel.x - u.px, cel.z - u.pz)) / TIK)); }
+    if (d > siega + 0.3) return;
+    u.kat = atan2(dz, dx);
+    if (u.cios > 0) return;
+    u.cios = op.co; u.rozped = 0;
+    const burzy = JEDNOSTKI[q.kto].burzy * op.co * (p.miecz ? MIECZ_BURZY : 1);
+    if (burzy <= 0) return;
+    if (strzela) this.pociski.push({ co: q.kto === 'katapulta' ? 'pocisk' : 'strzala', x: u.px, z: u.pz, wys: 1.4, dx: m.x, dz: m.z });
+    this.o.trafil(q.gracz, f.gracz, { x: u.px, z: u.pz }, f); q.spokoj = 0;
+    const bylo = o.zycie;
+    o.zycie = Math.max(0, bylo - burzy);
+    if (bylo > 0 && o.zycie <= 0) this.o.runal(f, 'mur', q.gracz, o);
   }
   private *wokol(x: number, z: number, r: number): Generator<Wpis> {
     const K = Math.ceil(r / KRATKA), kx = (x / KRATKA) | 0, kz = (z / KRATKA) | 0;
@@ -486,7 +583,7 @@ export class Pole {
     }
     if (d > 0.01) { dx /= d; dz /= d; u.kat = atan2(dz, dx); }
     const op = hypot(ox, oz), max = Math.max(krok, 0.3), k = op > max ? max / op : 1;
-    const wolno = (x: number, z: number) => teren.przejdzie(u.px, u.pz, x, z) && (!teren.zabudowane(x, z) || teren.zabudowane(u.px, u.pz)) && !this.mur(q, u.px, u.pz, x, z);
+    const wolno = (x: number, z: number) => teren.przejdzie(u.px, u.pz, x, z) && (!teren.zabudowane(x, z) || teren.zabudowane(u.px, u.pz)) && !this.mur(q, u.px, u.pz, x, z, q.faza !== 'idzie');
     for (const [c, s] of OBEJSCIA) {
       const x = u.px + (dx * c - dz * s) * krok + ox * k, z = u.pz + (dx * s + dz * c) * krok + oz * k;
       if (!wolno(x, z)) continue;

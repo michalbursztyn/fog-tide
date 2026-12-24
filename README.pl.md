@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.md">English version</a></p>
 
-![Oblężenie: niebieska armia przebiła palisadę](docs/screenshots/siege.jpg)
+![Oblężenie: czerwona armia walczy w wyłomie obok bramy](docs/screenshots/siege.jpg)
 
 > **Gra w trakcie tworzenia.** Ta gałąź to nowa wersja [Przypływu Mgły](https://github.com/michalbursztyn/fog-tide/tree/main), napisana od zera w 3D. Wersja 2D zostaje na `main`. Gra działa w przeglądarce na komputerze, z myszą.
 
@@ -15,6 +15,7 @@
 - **Jedna zasada zwycięstwa:** wygrywa ostatni gracz, który ma osadę. Partie rozgrywane przez boty trwają około 45 minut.
 - **Miasta dopasowane do terenu.** Mapa ma osiem biomów na pięciu poziomach. Osada może zająć kilka tarasów połączonych schodami. Pola dają więcej poniżej głównego budynku, a wieże biją mocniej powyżej niego.
 - **Równe osady bez mozołu.** Budynki same równają do sąsiadów, a przeciągnięcie myszą stawia od razu cały rząd. Pola, które stykają się bokami, zrastają się w łan ze wspólnym płotem i dają więcej. Podświetlona ziemia pokazuje, gdzie budynek stanie i gdzie najlepiej, a przy zakładaniu osady świeci cała mapa.
+- **Mur, który dopasowuje się do osady.** Palisada nie jest kołem: otacza domy, warsztaty i wieże, trzyma się tarasów, pola zostawia na zewnątrz i odsuwa się, gdy osada rośnie. Składa się z osobnych odcinków, a na drogach ma bramy. Oblężenie toczy się o ten jeden odcinek, który wskażesz: gdy padnie, przez wyłom wchodzi się do środka, dopóki ktoś go nie naprawi.
 - **Cztery kierunki:** Żywność, Rzemiosło, Wojna i Szlaki. Każdy zmienia główny budynek i to, co osada potrafi. Osad może być dowolnie dużo, ale każda następna kosztuje więcej i spowalnia rozwój wszystkich.
 - **Osiem odnóg.** Na ostatnim poziomie każdy kierunek dzieli się na dwie, a każda daje coś, czego nie ma nikt inny: przystanie rybackie, bojowe tury, wykopywanie starej broni, katapulty strzelające ponad murem, oswojone bestie, drugi mur, wymianę i najemną kompanię albo przejścia przez mgłę. Większość działa najlepiej w konkretnych krainach.
 - **Miejsca, dla których warto wyjść z domu:** ruiny do odbudowy, siedem skarbów zmieniających gospodarkę, stada do oswojenia i po jednym wielkim miejscu w każdym dzikim biomie.

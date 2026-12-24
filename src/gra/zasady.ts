@@ -118,10 +118,12 @@ export interface OpisKierunku {
   stale: string;
   budynek: Rodzaj;
 }
+/** Tyle materiałów dostaje za każdego pokonanego wroga gracz, który ma osadę o kierunku Wojna; druga taka osada nic nie dodaje. */
+export const LUP_WAROWNI = 12;
 export const KIERUNKI: Record<Kierunek, OpisKierunku> = {
   zywnosc: { nazwa: 'Żywność', dwor: 'Dwór', skrot: 'Szybko rośnie i oswaja stada.', daje: ['Na nowego mieszkańca czeka się o 20% krócej', 'Na nowego mieszkańca czeka się o 40% krócej'], stale: 'Tylko stąd oswoisz tury i konie.', budynek: 'mlyn' },
   rzemioslo: { nazwa: 'Rzemiosło', dwor: 'Kuźnica', skrot: 'Buduje taniej i ma najmocniejsze mury.', daje: ['Wszystko, co się buduje, kosztuje o 30% mniej', 'Wszystko, co się buduje, kosztuje o 45% mniej'], stale: 'Mury wytrzymują 2 razy więcej, lokacje odbudowuje 2 razy szybciej, a wojska mieści o połowę więcej.', budynek: 'warsztat' },
-  wojna: { nazwa: 'Wojna', dwor: 'Warownia', skrot: 'Ma najwięcej wojska.', daje: ['Żołnierze o 40% tańsi', 'Żołnierze o 40% tańsi i szkoleni 2 razy szybciej'], stale: 'Za każdego pokonanego wroga dostajesz 20 materiałów, za potwory też.', budynek: 'koszary' },
+  wojna: { nazwa: 'Wojna', dwor: 'Warownia', skrot: 'Ma najwięcej wojska.', daje: ['Żołnierze o 40% tańsi', 'Żołnierze o 40% tańsi i szkoleni 2 razy szybciej'], stale: `Za każdego pokonanego wroga dostajesz ${LUP_WAROWNI} materiałów, za potwory też.`, budynek: 'koszary' },
   szlaki: { nazwa: 'Szlaki', dwor: 'Zajazd', skrot: 'Zarabia na osadach i lokacjach, ma najtańszych sojuszników.', daje: ['Osadnicy wysłani stąd kosztują o 25% mniej', 'Osadnicy wysłani stąd kosztują o 40% mniej'], stale: 'Żołnierze to najemnicy: 2 razy drożsi, ale mieści się ich 2 razy więcej i nie ubywa przez nich mieszkańców. Dary stąd dają o połowę więcej przychylności, a pomoc sojuszników kosztuje jej o połowę mniej.', budynek: 'targ' },
 };
 export const KIERUNKOW = Object.keys(KIERUNKI) as Kierunek[];
@@ -187,8 +189,6 @@ export const W_KOSZARACH = 6;
 export const WIECEJ_WOJSKA: Partial<Record<Kierunek, number>> = { szlaki: 2, rzemioslo: 1.5 };
 /** Wojna szkoli o 40% taniej; Szlaki najmują za podwójną, ale nie zabierają mieszkańca. */
 export const ZNIZKA_WOJNY = 0.6;
-/** Tyle materiałów dostaje za każdego pokonanego wroga gracz, który ma osadę o kierunku Wojna; druga taka osada nic nie dodaje. */
-export const LUP_WAROWNI = 20;
 export const DROZSI_NAJEMNICY = 2;
 
 /** Jeden szlak targu, na minutę; więcej, gdy osady leżą w różnych biomach. */
@@ -413,7 +413,7 @@ export const MGLA_TLUMI = { kazdy: 0.04, najwyzej: 0.4 };
 export const OBRONA_STRAZNICY = 1.3;
 
 // ───────── Obrona osad ─────────
-/** Mur: dopóki stoi, obrońcom nic się nie dzieje. Indeks 0 to brak muru. */
+/** Mur: dopóki stoi, obrońcom nic się nie dzieje. `zycie` to wytrzymałość jednego odcinka, bo pada tylko ten, w który biją. Indeks 0 to brak muru. */
 export const MURY = [
   { nazwa: '', koszt: 0, praca: 0, zycie: 0, poziom: 0 },
   { nazwa: 'Palisada', koszt: 160, praca: 90, zycie: 440, poziom: 1 },
@@ -421,6 +421,12 @@ export const MURY = [
 ];
 /** Tyle razy więcej wytrzymuje mur w osadzie o kierunku Rzemiosło. */
 export const MUR_RZEMIOSLA = 2;
+/** Brama to najsłabsze miejsce muru: wytrzymuje taką część tego, co zwykły odcinek. */
+export const BRAMA_SLABSZA = 0.7;
+/** Nowy odcinek przesuniętego muru stoi od razu, ale zaczyna z taką częścią wytrzymałości. */
+export const NOWY_ODCINEK = 0.5;
+/** Zanim wyłom znów stanie się murem, trzeba uprzątnąć gruz: to tyle pracy, co odbudowa takiej części odcinka. */
+export const GRUZ = 0.25;
 /** Wytrzymałość głównego budynku na każdym poziomie i to, jak mocno strzela z niego straż. */
 /** Ile miejsca i jak równego potrzebuje główny budynek nowej osady. */
 export const OSADA_PLAC = { r: 6, spadek: 2.4 };
@@ -440,8 +446,9 @@ export const ZDOBYCZ = { zapasy: 0.35, budynki: 0.5, ludzie: 0.3 };
 export const BITWA = { zasieg: 34, cisza: 6, alarm: 30, znow: 60, ghule: 14 };
 /** Lud, który pomaga sojusznikowi, oddaje mu oddział pod komendę na tyle sekund. */
 export const POD_KOMENDA = 240;
-/** Kiedy rywal proponuje, że się podda: najwcześniej w tej sekundzie i gdy ma najwyżej taką część siły zwycięzcy. */
-export const KAPITULACJA = { od: 900, sila: 0.22, ponownie: 300 };
+/** Kiedy rywal proponuje, że się podda: najwcześniej w tej sekundzie i gdy ma mniej niż część `sila` siły
+ * zwycięzcy albo przez `dlugo` sekund bez przerwy mniej niż część `slabnie`. */
+export const KAPITULACJA = { od: 900, sila: 0.22, ponownie: 300, slabnie: 0.35, dlugo: 300 };
 
 // ───────── Legowiska, wielkie miejsca i bossy ─────────
 /** Kto mieszka w jamie danej wielkości i co się tam zdobywa. */
@@ -511,14 +518,14 @@ export interface OpisLudu {
   hold: Lup;
   lup: Lup;
 }
-export const PODKOP = { kopie: 2, trwa: 20, mur: 0.6 };
+export const PODKOP = { kopie: 2, trwa: 20 };
 /** Mgła nad osadą rywala: ilu Mglarzy ją niesie i ile sekund się trzyma. */
 export const ZASLONA = { niesie: 2, trwa: 90 };
 export const LUDY: Record<TypLudu, OpisLudu> = {
   gwarkowie: {
     nazwa: ['Gwarkowie', 'Gwarków', 'Gwarkami'], biom: TURNIE, chce: 'zywnosc', daje: 'material', wymiana: [60, 90], jednostka: 'mlotnik', wojsko: { mlotnik: 5 }, mur: 300, dwor: 200, strzaly: 2,
     ocenia: { legowisko: 8, boss: 15, budzi: -10 }, prosi: { zajmij: ['kopalnia', 'straznica'], pokonaj: true },
-    czyn: { co: 'podkop', nazwa: 'Podkop', biernik: 'podkop', opis: `Dwóch kopie pod murem rywala przez ${PODKOP.trwa} s i mur traci ${Math.round(PODKOP.mur * 100)}% wytrzymałości` },
+    czyn: { co: 'podkop', nazwa: 'Podkop', biernik: 'podkop', opis: `Dwóch kopie pod murem rywala przez ${PODKOP.trwa} s, a potem ten odcinek muru się zapada i zostaje wyłom` },
     hold: { material: 60 }, lup: { material: 600, zywnosc: 100, ludzie: 4 },
   },
   mglarze: {

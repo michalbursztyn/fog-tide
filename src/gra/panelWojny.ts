@@ -2,13 +2,13 @@
 // Szacunek nie wie, jak gracz ustawi wojsko, więc mówi tylko, kto ma większą siłę.
 import { oswoi, opis, type Lokacja } from './lokacje';
 import { opisLudu } from './ludy';
-import { akcja, duza, liczba, mala, minuty, pasekPracy, proc, sklad, wrogow, zolnierzy } from './napisy';
+import { akcja, duza, liczba, mala, minuty, odmiana, pasekPracy, proc, sklad, wrogow, zolnierzy } from './napisy';
 import { ikona } from './panelOddzialow';
 import { srodek, type Rota } from './pole';
 import { granica, type Osada, type Stan } from './stan';
 import { ile, przewidz, type Prognoza } from './walka';
 import type { Bitwa } from './wojna';
-import { BITWA, DWOR, JEDNOSTEK, JEDNOSTKI, MURY, ODNOGI, SOJUSZ_DO, SZKOLENIE, WALKA, Z_ODNOGI, type Jednostka } from './zasady';
+import { BITWA, BRAMA_SLABSZA, DWOR, JEDNOSTEK, JEDNOSTKI, MURY, ODNOGI, SOJUSZ_DO, SZKOLENIE, WALKA, Z_ODNOGI, type Jednostka } from './zasady';
 
 const odl = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 export const ilu = (roty: Rota[]): number => roty.reduce((n, q) => n + q.ludzie.length, 0);
@@ -56,11 +56,18 @@ export function umocnienia(s: Stan, o: Osada): string {
   const nast = MURY[o.mur + 1];
   let h = '';
   if (o.umacnia) h += `<h3>Budowa: ${mala(nast.nazwa)}</h3>${pasekPracy(1 - o.umacnia.praca / o.umacnia.razem)}`;
-  else if (nast && o.poziom) h += akcja('umocnij', `Zbuduj: ${mala(nast.nazwa)}`, `${s.kosztMuru(o)} materiałów. Dopóki stoi, obrońcom nic się nie dzieje. Wytrzymałość ${s.zycieMuru(o, o.mur + 1)}${o.mur ? ` zamiast ${s.zycieMuru(o)}` : ''}.`, s.czemuNie(o.gracz, { typ: 'umocnij', osada: o.id }));
+  else if (nast && o.poziom) h += akcja('umocnij', `Zbuduj: ${mala(nast.nazwa)}`, `${s.kosztMuru(o)} materiałów. ${o.mur ? 'Stanie w miejscu palisady.' : 'Otoczy domy, warsztaty i wieże, a pola zostawi na zewnątrz. Na mapie widać, którędy pobiegnie; jasne miejsca to bramy.'} Każdy odcinek wytrzyma ${s.zycieMuru(o, o.mur + 1)}${o.mur ? ` zamiast ${s.zycieMuru(o)}` : ''}, brama ${Math.round(BRAMA_SLABSZA * 100)}% tego.`, s.czemuNie(o.gracz, { typ: 'umocnij', osada: o.id }));
   return h;
 }
+/** Mur w liczbach: ile ma odcinków i co z najsłabszym. */
+function opisMuru(s: Stan, o: Osada): string {
+  const w = s.murOsady(o);
+  if (!w) return '';
+  const wylomow = w.odcinki.filter((q) => q.zycie <= 0).length, bramy = w.odcinki.filter((q) => q.brama).length, slaby = [...w.odcinki].sort((a, b) => a.zycie / s.zycieOdcinka(o, a.brama) - b.zycie / s.zycieOdcinka(o, b.brama))[0], caly = s.zycieOdcinka(o, slaby.brama);
+  return `<dt>${MURY[o.mur].nazwa}</dt><dd>${odmiana(w.odcinki.length, 'odcinek', 'odcinki', 'odcinków')}, w tym ${odmiana(bramy, 'brama', 'bramy', 'bram')}</dd>` + (wylomow ? `<dt class="minus">Wyłomy</dt><dd class="minus">${wylomow}, wróg może tędy wejść</dd>` : slaby.zycie < caly ? `<dt>Najsłabszy odcinek</dt><dd>${Math.round(slaby.zycie)} z ${caly}</dd>` : `<dt>Odcinek wytrzyma</dt><dd>${s.zycieOdcinka(o, false)}, brama ${s.zycieOdcinka(o, true)}</dd>`);
+}
 export function obrona(s: Stan, o: Osada): string {
-  return `<dt>Strzały na sekundę</dt><dd>${liczba(s.wojna.strzaly(o))}</dd>${o.mur ? `<dt>${MURY[o.mur].nazwa}</dt><dd>${Math.round(o.murZycie)} z ${s.zycieMuru(o)}</dd>` : ''}${o.odnoga === 'twierdza' ? `<dt>Drugi mur</dt><dd>${Math.round(o.drugiMur)} z ${s.zycieDrugiegoMuru(o)}</dd>` : ''}${o.dwor < DWOR.zycie[o.poziom] ? `<dt>Główny budynek</dt><dd>${Math.round(o.dwor)} z ${DWOR.zycie[o.poziom]}</dd>` : ''}`;
+  return `<dt>Strzały na sekundę</dt><dd>${liczba(s.wojna.strzaly(o))}</dd>${opisMuru(s, o)}${o.odnoga === 'twierdza' ? `<dt>Drugi mur</dt><dd>${Math.round(o.drugiMur)} z ${s.zycieDrugiegoMuru(o)}</dd>` : ''}${o.dwor < DWOR.zycie[o.poziom] ? `<dt>Główny budynek</dt><dd>${Math.round(o.dwor)} z ${DWOR.zycie[o.poziom]}</dd>` : ''}`;
 }
 /** Kto idzie na tę osadę i jak to się zapewne skończy. */
 export function zagrozenie(s: Stan, o: Osada): string {
@@ -85,7 +92,7 @@ export function atakZaznaczonymi(s: Stan, g: number, roty: Rota[], miejsce: numb
   return `${s.wojna.bitwa(miejsce)?.kto === g ? '' : prognoza(s.wojna.prognoza(g, w, miejsce), ile(w), naMiejscu)}${bezTaranow}${akcja('atakuj', tytul, `${duza(sklad(w))}.`, null)}`;
 }
 function rada(s: Stan, miejsce: number, roty: Rota[]): string {
-  const o = s.osady.find((q) => q.id === miejsce), mur = o ? o.murZycie : s.ludy.lud(miejsce)?.mur ?? 0;
+  const o = s.osady.find((q) => q.id === miejsce), mur = o ? s.najslabszy(o) : s.ludy.lud(miejsce)?.mur ?? 0;
   return mur > 0 && !roty.some((q) => JEDNOSTKI[q.kto].burzy >= 3) ? '<p>Stoi mur, a nikt z zaznaczonych nie umie szybko go zburzyć. Pomogą tarany, młotnicy, tury albo katapulty.</p>' : '';
 }
 function sojusznicy(s: Stan, g: number, cel: Osada): string {

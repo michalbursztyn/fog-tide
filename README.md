@@ -12,7 +12,7 @@
   <a href="README.pl.md">Wersja polska</a>
 </p>
 
-![A siege: the blue army has broken through the palisade](docs/screenshots/siege.jpg)
+![A siege: the red army fights in a breach next to the gate](docs/screenshots/siege.jpg)
 
 > **Work in progress.** This branch is a new version of [Fog Tide](https://github.com/michalbursztyn/fog-tide/tree/main), rebuilt from scratch in 3D. The 2D game stays on `main`. The game is in Polish and is made for a desktop browser with a mouse.
 
@@ -21,6 +21,7 @@
 - **One rule for winning:** the last player with a settlement wins. Matches between bots last about 45 minutes.
 - **Towns that follow the land.** The map has eight biomes on five terrain levels. A town can spread over several terraces joined by stairs. Fields yield more below the main building, towers hit harder above it.
 - **Tidy towns without fiddling.** Buildings line up with their neighbours on their own, and one drag of the mouse places a whole row. Fields that share an edge grow into one big field with a common fence and yield more. Glowing ground shows where a building fits and where it works best, and when you found a settlement the whole map lights up.
+- **Walls shaped by the town.** A palisade is not a circle: it wraps around the houses, workshops and towers, follows the terraces, leaves the fields outside and moves outwards when the town grows. It is made of separate sections with gates on the roads. A siege is about the one section you point at: when it falls, the breach is the way in, for as long as nobody repairs it.
 - **Four directions:** Food, Crafts, War and Trade. Each one changes the main building and what the town can do. There is no limit on settlements, but every next one costs more and slows down growth everywhere.
 - **Eight branches.** At the last level each direction splits in two, and each branch brings something nobody else has: fishing harbours, war aurochs, digging up old weapons, catapults that shoot over walls, tamed beasts, a second wall, exchange and a hired company, or passages through the fog. Most of them work best in particular lands.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.
@@ -60,6 +61,7 @@
 | --- | --- |
 | `src/mapa/` | the world: generator, scattering of trees and rocks, materials, camera and light |
 | `src/gra/stan.ts`, `lokacje.ts`, `wojna.ts`, `walka.ts` | the rules: settlements, places outside them, sieges and bosses, the forecast of a fight |
+| `src/gra/palisada.ts` | the line of a town wall: its shape, gates, sections and breaches |
 | `src/gra/pole.ts`, `szyk.ts`, `mgla.ts` | squads in the field, formations, and what each player can see |
 | `src/gra/ludy.ts` | the peoples: trust, requests, alliances, tribute and plunder |
 | `src/gra/bot.ts`, `dowodca.ts`, `dyplomata.ts` | the computer rival: economy, war and diplomacy |
@@ -67,7 +69,7 @@
 | `src/gra/dzwiek.ts`, `syntezator.ts` | sound and music |
 | `src/gra/widok*.ts`, `modele*.ts`, `mury.ts` | what you see: models, crowds, walls, battles |
 | `src/gra/main.ts`, `panel*.ts`, `menu.ts`, `samouczek.ts` | input, panels, alerts, hints, menu and tutorial |
-| `scripts/` | matches without graphics: balance, map fairness, value of each treasure |
+| `scripts/` | matches without graphics: balance, map fairness, how sieges go, value of each treasure |
 
 ## Run it
 

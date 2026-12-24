@@ -26,6 +26,7 @@ import { Samouczek, bezRak, type Widziane } from './samouczek';
 import { obrys, rzedy, styk, type Miejsce } from './obrys';
 import { PROMIEN_DWORU, Stan, type Budynek, type Osada, type Rozkaz, type Zdarzenie } from './stan';
 import type { Probka } from './syntezator';
+import { odMuru } from './palisada';
 import { srodek, type Rota } from './pole';
 import { Teren, dlugosc } from './teren';
 import { dosun, samObrot, wObrocie } from './ukladanie';
@@ -373,7 +374,7 @@ function radaWojenna(os: Osada[]): string {
     if (jama) return `Masz dość wojska, żeby zdobyć: ${opis(jama).nazwa}. Łup: ${opisLupu(jama.lup)}.${stan.gracze[JA].pokonal ? '' : ' Potem możesz szkolić łowców bestii.'}${pokaz(jama)}`;
   }
   const bezMuru = os.find((o) => o.poziom && !o.mur && !o.umacnia);
-  if (stan.czas > 420 && bezMuru && stan.gracze[JA].material > stan.kosztMuru(bezMuru)) return `${bezMuru.nazwa} nie ma jeszcze muru. Dopóki mur stoi, wróg nie wejdzie do środka. <button data-o="${bezMuru.id}">Pokaż</button>`;
+  if (stan.czas > 420 && bezMuru && stan.gracze[JA].material > stan.kosztMuru(bezMuru)) return `${bezMuru.nazwa} nie ma jeszcze muru. Otoczy domy i warsztaty, a wróg będzie musiał najpierw zrobić wyłom. <button data-o="${bezMuru.id}">Pokaż</button>`;
   const bezWiezy = os.find((o) => o.poziom && !stan.budynkiOsady(o.id).some((b) => b.rodzaj === 'wieza'));
   if (stan.czas > 420 && bezWiezy) return `${bezWiezy.nazwa}: postaw wieżę na najwyższym tarasie. Strzela stamtąd mocniej i pozwala szkolić łuczników.`;
   if (os.length > 1 && n > 7 && !zajeci) {
@@ -607,7 +608,7 @@ function wskaznik(): void {
 }
 
 // ───────── Podgląd na mapie ─────────
-let nadKierunkiem: Kierunek | null = null, nadOdnoga: Odnoga | null = null, dworPodmieniony = 0;
+let nadKierunkiem: Kierunek | null = null, nadOdnoga: Odnoga | null = null, nadMurem = false, dworPodmieniony = 0;
 function kropki(): void {
   if (tryb?.typ !== 'buduj') {
     // Zaznaczona lokacja pokazuje drogę, którą pójdą ludzie
@@ -642,7 +643,7 @@ function doPostawienia(r: Rodzaj, p: Punkt): { o: Osada; lista: (Miejsce & { ok:
 /** Rysuje zaznaczenie, stawiany budynek albo cel osadników i podpis przy kursorze. */
 function podglad(): void {
   const p = mysz.nad && tryb ? scena.punkt(mysz.x, mysz.y) : null;
-  const klucz = JSON.stringify([tryb, stan.osady.find((o) => o.id === wybrane?.id)?.zbiorka, wybrane, nadKierunkiem, nadOdnoga, stan.wersja, wlasnyKat, bezDosuwania, ciag?.co === 'rzad' && ciag.ruszyl, p && [Math.round(p.x * 4), Math.round(p.z * 4)], Math.floor(stan.gracze[JA].material / 5)]);
+  const klucz = JSON.stringify([tryb, stan.osady.find((o) => o.id === wybrane?.id)?.zbiorka, wybrane, nadKierunkiem, nadOdnoga, nadMurem, stan.wersja, wlasnyKat, bezDosuwania, ciag?.co === 'rzad' && ciag.ruszyl, p && [Math.round(p.x * 4), Math.round(p.z * 4)], Math.floor(stan.gracze[JA].material / 5)]);
   if (klucz === wersjaPodgladu) { if (!$('#dymek').hidden && (tryb || podKursorem)) dymekPrzyMyszy(); return; }
   wersjaPodgladu = klucz;
   widok.czyscPodglad();
@@ -651,7 +652,7 @@ function podglad(): void {
     if (!podKursorem) $('#dymek').hidden = true;
     if (wybrane?.typ === 'osada') {
       const o = stan.osady.find((q) => q.id === wybrane!.id);
-      if (o) { widok.zaznacz(o.x, o.z, PROMIEN_DWORU[o.poziom] + 1.2, o.gracz === JA ? POZIOMY_OSADY[o.poziom].teren : 0); if (o.zbiorka && o.gracz === JA) widok.cel(o.zbiorka.x, o.zbiorka.z, 2.4, 'mozliwy'); if (nadKierunkiem || nadOdnoga) { widok.podgladDworu(o, nadOdnoga ?? modelDworu(nadKierunkiem, 1), nadOdnoga ? 2 : 1); dworPodmieniony = o.id; } }
+      if (o) { widok.zaznacz(o.x, o.z, PROMIEN_DWORU[o.poziom] + 1.2, o.gracz === JA ? POZIOMY_OSADY[o.poziom].teren : 0); if (o.zbiorka && o.gracz === JA) widok.cel(o.zbiorka.x, o.zbiorka.z, 2.4, 'mozliwy'); if (nadKierunkiem || nadOdnoga) { widok.podgladDworu(o, nadOdnoga ?? modelDworu(nadKierunkiem, 1), nadOdnoga ? 2 : 1); dworPodmieniony = o.id; } if (o.gracz === JA && nadMurem) widok.podgladMuru(o.obwod ?? stan.planMuru(o)); }
     } else if (wybrane?.typ === 'lokacja') { const l = stan.kraina.lokacja(wybrane.id)!; if (zyje(l)) widok.zaznacz(l.x, l.z, opis(l).r + 0.8, l.typ === 'straznica' ? stan.kraina.zasieg(l) : 0); else { wybrane = null; odswiezPanele(true); }
     } else if (wybrane) { const b = stan.budynek(wybrane.id); if (b) widok.zaznaczBudynek(b, b.rodzaj === 'kamieniolom' ? 0 : BUDYNKI[b.rodzaj].zasieg); else wybrane = null; }
     return;
@@ -670,9 +671,12 @@ function podglad(): void {
   if (!p) { $('#dymek').hidden = true; return; }
   const r = tryb.rodzaj, { o, lista } = doPostawienia(r, p), [m] = lista;
   widok.podgladBudynkow(o, r, lista);
+  // Mur rośnie razem z osadą, więc od razu widać, dokąd się przesunie
+  const stana = lista.filter((q) => q.ok === 'tak').map((q) => ({ ...obrys(r, q.x, q.z, q.kat), rodzaj: r })), przesunie = r !== 'schody' && stana.some((q) => stan.zaMurem(o, q)), zewn = !!o.obwod && !przesunie && !!stana[0] && odMuru(o.obwod, stana[0].x, stana[0].z) > 0;
+  if (przesunie) widok.podgladMuru(stan.planMuru(o, stana));
   if (lista.length > 1) { dymek(opisRzedu(o, r, lista)); return; }
   const zle = stan.czemuNie(JA, { typ: 'buduj', osada: o.id, rodzaj: r, x: m.x, z: m.z, obrot: m.kat }), miejsce = m.zle, q = zLanem(o, r, m), ile = Stan.zMinuty(r);
-  dymek(miejsce ? `<span class="minus">${miejsce}</span>` : `<b>${BUDYNKI[r].nazwa}${ile ? `: ${(ile * q.ile).toFixed(1).replace('.', ',')} na minutę` : ''}</b><dl>${powody(o, r, m, q).replace(/<dt>/g, '<p>').replace(/<\/dt><dd>/g, ': ').replace(/<\/dd>/g, '</p>')}</dl>${zle ? `<span class="minus">${zle}</span>` : ''}`);
+  dymek(miejsce ? `<span class="minus">${miejsce}</span>` : `<b>${BUDYNKI[r].nazwa}${ile ? `: ${(ile * q.ile).toFixed(1).replace('.', ',')} na minutę` : ''}</b><dl>${powody(o, r, m, q).replace(/<dt>/g, '<p>').replace(/<\/dt><dd>/g, ': ').replace(/<\/dd>/g, '</p>')}</dl>${przesunie ? `<p>Mur przesunie się i otoczy to miejsce.${o.mur ? ' Nowe odcinki będą najpierw słabsze.' : ''}</p>` : zewn ? '<p>Zostanie na zewnątrz muru.</p>' : ''}${zle ? `<span class="minus">${zle}</span>` : ''}`);
 }
 /** Ocena miejsca tak, jakby wszystkie sąsiednie pola, także te z tego samego rzędu, były już gotowe. */
 function zLanem(o: Osada, r: Rodzaj, m: Miejsce, rzad: Miejsce[] = []): ReturnType<Stan['ocena']> {
@@ -777,8 +781,8 @@ $('#budowa').addEventListener('pointerover', (e) => {
 });
 $('#budowa').addEventListener('pointerleave', () => { $('#dymek').hidden = true; wersjaPodgladu = ''; });
 $('#osady').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-o]'); if (b) wybierzOsade(Number(b.dataset.o), true); });
-$('#panel').addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k],[data-q]'); nadKierunkiem = (b?.dataset.k as Kierunek) ?? null; nadOdnoga = (b?.dataset.q as Odnoga) ?? null; });
-$('#panel').addEventListener('pointerleave', () => { nadKierunkiem = null; nadOdnoga = null; });
+$('#panel').addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k],[data-q],[data-a="umocnij"]'); nadMurem = b?.dataset.a === 'umocnij'; nadKierunkiem = (b?.dataset.k as Kierunek) ?? null; nadOdnoga = (b?.dataset.q as Odnoga) ?? null; });
+$('#panel').addEventListener('pointerleave', () => { nadKierunkiem = null; nadOdnoga = null; nadMurem = false; });
 $('#alarmy').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pokoj],[data-siec]');
   if (!b) return;
@@ -1004,8 +1008,9 @@ function zWojny(z: ZdarzenieWojny): void {
     if (stan.osady.some((o) => o.id === z.miejsce) || !z.nazwa) wiesc(`${n}: ${dobrze ? (moje ? 'wygrana' : 'atak odparty') : moje ? 'odwrót' : 'obrona przełamana'}. ${ile(nasi) ? `Polegli: ${sklad(nasi)}` : 'Nikt z Twoich nie zginął'}${ile(oni) ? `. Pokonani: ${ile(oni)}` : ''}${zebrane ? `, łup: ${zebrane} materiałów` : ''}`, !dobrze);
   }
   if (z.co === 'mur' && z.drugi && (moje || nam)) wiesc(`${n}: runął drugi mur`, nam);
-  if (z.co === 'mur' && !z.drugi && (moje || nam)) wiesc(moje ? `${n}: mur runął, Twoi wchodzą do środka` : `${n}: mur runął`, nam);
-  if (z.co === 'podkopany' && (moje || nam)) wiesc(`${n}: Gwarkowie podkopali mur`, nam);
+  if (z.co === 'mur' && !z.drugi && (moje || nam)) wiesc(moje ? `${n}: ${z.brama ? 'brama wyłamana' : 'wyłom w murze'}, Twoi wchodzą do środka` : `${n}: wróg ${z.brama ? 'wyłamał bramę' : 'zrobił wyłom w murze'}`, nam);
+  if ((z.co === 'mur' || z.co === 'podkopany') && z.gdzie) { const o = stan.osady.find((q) => q.id === z.miejsce); if (o) widok.runal(o, z.gdzie); }
+  if (z.co === 'podkopany' && (moje || nam)) wiesc(`${n}: Gwarkowie podkopali mur i zrobili wyłom`, nam);
   if (z.co === 'zburzona') {
     if (moje) wynik.zburzone++;
     if (nam) { wynik.stracone++; wyslij = NIC; if (tryb && (tryb.typ !== 'buduj' ? tryb.osada === z.miejsce : !stan.osadyGracza(JA).length)) ustawTryb(null); }
@@ -1127,7 +1132,7 @@ function nasluchuj(dt: number): void {
 let bylAlarm = false, odZapisu = 5, odPingu = 0, odMapki = 0, odKursora = 0, podKursorem = false;
 /** Kursor i podpowiedź mówią, co stanie się po kliknięciu. */
 function kursor(): void {
-  if (tryb || ciag || !mysz.nad || wstep || menu.otwarte) { if (podKursorem && !tryb) $('#dymek').hidden = true; podKursorem = false; dowodzi.wskazany = 0; canvas.classList.remove('nad', 'atak'); return; }
+  if (tryb || ciag || !mysz.nad || wstep || menu.otwarte) { if (podKursorem && !tryb) $('#dymek').hidden = true; podKursorem = false; dowodzi.wskazany = 0; widok.wskazOdcinek(null, null); canvas.classList.remove('nad', 'atak'); return; }
   const o = powtorka ? { html: '', atak: false, nad: !!pod(mysz.x, mysz.y) } : dowodzi.opis(mysz.x, mysz.y);
   canvas.classList.toggle('nad', o.nad && !o.atak); canvas.classList.toggle('atak', o.atak);
   if (o.html) { podKursorem = true; dymek(o.html); } else if (podKursorem) { podKursorem = false; $('#dymek').hidden = true; }

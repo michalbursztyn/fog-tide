@@ -6,10 +6,11 @@ import { Dowodca } from './dowodca';
 import { Dyplomata } from './dyplomata';
 import { opis, type Lokacja } from './lokacje';
 import { przylega, type Miejsce } from './obrys';
+import { wSrodku } from './palisada';
 import { DZIEDZINIEC, type Osada, type Stan } from './stan';
 import { samObrot } from './ukladanie';
 import { ile } from './walka';
-import { BUDYNKI, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, ZIEMIA, ZOSTAJE, odnogi, type Kierunek, type Odnoga, type Rodzaj } from './zasady';
+import { BUDYNKI, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, WIEZA_SIEGA, ZIEMIA, ZOSTAJE, odnogi, type Kierunek, type Odnoga, type Rodzaj } from './zasady';
 
 export interface Plan {
   /** Kierunek kolejnych osad. Dalsze bot dobiera sam, a w stylu innym niż `rozwoj` powtarza ostatni. */
@@ -37,6 +38,8 @@ export class Bot {
   private ostatnio = -1;
   /** Kiedy ostatnio szukał miejsca na schody w danej osadzie. */
   private readonly szukal = new Map<number, number>();
+  /** Od kiedy jest wyraźnie słabszy od rywala; `null`, gdy się trzyma. */
+  private slabyOd: number | null = null;
   private readonly dowodca: Dowodca;
   private readonly dyplomata: Dyplomata;
   constructor(private readonly gracz: number, private readonly plan: Plan) {
@@ -75,9 +78,11 @@ export class Bot {
   private pokoj(s: Stan): boolean {
     const g = this.gracz;
     if (s.poddaje !== null) return s.poddaje === g || !s.rozkaz(g, { typ: 'przyjmij', zgoda: true });
-    if (s.czas < s.gracze[g].podda || s.czas % 5 >= 1) return false;
-    const wrog = Math.max(...s.gracze.filter((q) => q.id !== g).map((q) => s.sila(q.id)));
-    return s.sila(g) < wrog * KAPITULACJA.sila && !s.rozkaz(g, { typ: 'poddaj' });
+    if (s.czas % 5 >= 1) return false;
+    const ile = s.sila(g) / Math.max(...s.gracze.filter((q) => q.id !== g).map((q) => s.sila(q.id)));
+    if (ile >= KAPITULACJA.slabnie) this.slabyOd = null; else this.slabyOd ??= s.czas;
+    if (s.czas < s.gracze[g].podda || (ile >= KAPITULACJA.sila && (this.slabyOd === null || s.czas - this.slabyOd < KAPITULACJA.dlugo))) return false;
+    return !s.rozkaz(g, { typ: 'poddaj' });
   }
   /** Kierunek osady o tym numerze. Gdy plan się kończy, bot dobiera to, czego mu brakuje. */
   private kierunek(s: Stan, osady: Osada[], nr: number): Kierunek {
@@ -222,6 +227,8 @@ export class Bot {
   /** Najlepsze miejsce w zasięgu osady: najpierw wydajność, potem bliskość środka. Pola i chaty dokłada do tych, które już stoją. */
   private miejsce(s: Stan, o: Osada, rodzaj: Rodzaj): Miejsce | null {
     const R = POZIOMY_OSADY[o.poziom].teren, op = BUDYNKI[rodzaj], od = DZIEDZINIEC + Math.min(...op.bok);
+    // Wieża ma sięgać do bram, których nie pilnuje jeszcze żadna inna
+    const wieze = s.budynkiOsady(o.id).filter((b) => b.rodzaj === 'wieza'), bramy = rodzaj === 'wieza' && o.obwod ? o.obwod.odcinki.filter((q) => q.brama && q.dostep && !wieze.some((b) => hypot(b.x - q.x, b.z - q.z) < WIEZA_SIEGA - 6)) : [];
     let best: Miejsce | null = null, naj = rodzaj === 'przystan' ? 0.7 : rodzaj === 'drwal' || rodzaj === 'kamieniolom' ? 0.3 : -99;
     const proby: Miejsce[] = rodzaj !== 'pole' && rodzaj !== 'chata' ? [] : s.budynkiOsady(o.id).filter((b) => b.rodzaj === rodzaj).flatMap((b) => przylega(rodzaj, b, b.obrot));
     for (let i = 0; i < 90; i++) {
@@ -231,7 +238,7 @@ export class Bot {
     for (const { x, z, kat } of proby) {
       if (s.czemuNieTu(o, rodzaj, x, z, kat)) continue;
       const d = hypot(x - o.x, z - o.z), blisko = d / R;
-      const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'wieza' ? (s.wyzej(o, x, z) > 0 ? 1 : 0) - Math.abs(blisko - 0.75) : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z, kat).ile - Math.abs(blisko - 0.65) * 0.3
+      const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'wieza' ? (s.wyzej(o, x, z) > 0 ? 1 : 0) - (o.obwod ? (wSrodku(o.obwod, x, z) ? 0 : 0.4) : Math.abs(blisko - 0.75)) + bramy.reduce((n, b) => n + (hypot(b.x - x, b.z - z) < WIEZA_SIEGA - 6 ? 0.4 : 0), 0) - wieze.reduce((n, b) => n + Math.max(0, 0.3 - hypot(b.x - x, b.z - z) / 60), 0) : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z, kat).ile - Math.abs(blisko - 0.65) * 0.3
         : op.kierunek ? s.budynkiOsady(o.id).filter((b) => (rodzaj === 'mlyn' ? b.rodzaj === 'pole' : b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom') && hypot(b.x - x, b.z - z) < (op.zasieg ?? 0)).length + (rodzaj === 'mlyn' && s.wyzej(o, x, z) > 0 ? 1.5 : 0) - blisko * 0.3
           : s.ocena(o, rodzaj, x, z, kat).ile - blisko * 0.05;
       if (w > naj) { naj = w; best = { x, z, kat }; }

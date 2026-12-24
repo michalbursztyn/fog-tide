@@ -121,6 +121,21 @@ export class Choragiewki {
     // Najniższa zostaje na swoim miejscu, a te, które by ją zasłoniły, odsuwają się w górę
     for (const q of l.sort((a, b) => b.y - a.y)) for (const p of l) { if (p === q) break; if (Math.abs(p.x - q.x) < 40 && Math.abs(p.y - q.y) < 27) q.y = p.y - 27; }
     for (const q of l) this.jedna(k, q, zaznaczone.has(q.roty[0].id));
+    this.mury(k, s, widok);
+  }
+  /** W czasie szturmu pod każdym naruszonym odcinkiem muru widać, ile jeszcze wytrzyma. */
+  private mury(k: CanvasRenderingContext2D, s: Stan, widok: Widok): void {
+    for (const o of s.osady) {
+      const w = s.murOsady(o);
+      if (!w || !s.wojna.bitwa(o.id) || !widok.znana(o.gracz, o)) continue;
+      for (const q of w.odcinki) {
+        const c = q.zycie / s.zycieOdcinka(o, q.brama);
+        if (c <= 0 || c > 0.995 || !widok.widzi(q)) continue;
+        const e = this.scena.naEkranie(q.x, s.teren.podNogami(q.x, q.z), q.z), x = Math.round(e.x) - 21, y = Math.round(e.y) + 7;
+        k.fillStyle = 'rgba(12,13,12,.88)'; k.fillRect(x - 1.5, y - 1.5, 45, 8); k.fillStyle = 'rgba(233,226,208,.2)'; k.fillRect(x, y, 42, 5);
+        k.fillStyle = c < 0.36 ? '#e08466' : c < 0.72 ? '#d9b24c' : '#c9bfa4'; k.fillRect(x, y, 42 * c, 5);
+      }
+    }
   }
   private jedna(k: CanvasRenderingContext2D, q: Znacznik, zaz: boolean): void {
     const n = q.roty.reduce((s, r) => s + r.ludzie.length, 0), rodzaje = [...new Set(q.roty.map((r) => r.kto))].sort((a, b) => q.roty.filter((r) => r.kto === b).length - q.roty.filter((r) => r.kto === a).length).slice(0, 3), tekst = String(n), kol = barwaRoty(q.gracz);
