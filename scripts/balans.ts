@@ -2,7 +2,7 @@
 // i jej końcówka, kiedy osady rosną, gdzie gracze się osiedlają i z czego korzystają.
 // npx tsx scripts/balans.ts [układy] [pary planów] [najwięcej minut] [procesów]
 import { spawn } from 'node:child_process';
-import { opis } from '../src/gra/lokacje';
+import { MGLA, opis } from '../src/gra/lokacje';
 import type { Zdarzenie } from '../src/gra/stan';
 import { nowyStan, plan, rozegraj } from './mecz';
 import { NAZWY } from '../src/mapa/swiat';
@@ -20,6 +20,9 @@ function partia(mapa: number, plany: [string, string], minuty: number): Partia {
     if (z.typ === 'teren' && z.co === 'odbudowali') licz(uzyte, NAZWY[s.kraina.lokacja(z.lokacja)!.biom]);
     if (z.typ === 'lud' && ['sojusz', 'podbity', 'zlupiony'].includes(z.co)) licz(ile, z.co);
     if (z.typ === 'wojna' && ['zburzona', 'padl', 'spladrowal'].includes(z.co)) licz(ile, z.co);
+    if (z.typ === 'ogien') licz(ile, z.co === 'plonie' ? (z.przeskok ? 'ogień przeskoczył' : z.kto === MGLA ? 'podpalił boss' : z.szturm ? 'podpalone w szturmie' : z.lup && s.budynek(z.budynek)?.rodzaj === 'pole' ? 'podpalone pole' : 'podpalony budynek') : z.co === 'zgaszony' ? 'ugaszone' : 'spłonęło');
+    if (z.typ === 'plotka') licz(ile, 'plotka');
+    if (z.typ === 'gotowe') { const b = s.budynek(z.budynek); if (b && ['studnia', 'spichlerz', 'karczma'].includes(b.rodzaj)) licz(ile, b.rodzaj); }
     if (z.typ === 'wojna' && z.co === 'mur' && z.gdzie) licz(ile, z.brama ? 'wyłamana brama' : 'wyłom w murze');
     if (z.typ === 'wojna' && z.co === 'wynik' && z.na < 0 && opis(s.kraina.lokacja(z.miejsce) ?? s.kraina.lokacje[0]).rodzaj === 'legowisko' && z.wygrana) licz(uzyte, NAZWY[s.kraina.lokacja(z.miejsce)!.biom]);
   };

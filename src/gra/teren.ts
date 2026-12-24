@@ -268,9 +268,10 @@ export class Teren {
   /**
    * Droga z jednego punktu do drugiego; pusta, gdy nie da się dojść. Szuka od razu w stronę celu, więc jest dużo
    * szybsza niż `dojscia`, które liczą koszt do każdego pola mapy. Mury obchodzi: przez swoje przechodzi bramą, przez
-   * cudze wyłomem, a gdy wyłomu nie ma, prowadzi pod bramę.
+   * cudze wyłomem, a gdy wyłomu nie ma, prowadzi pod bramę. `omijaj` mówi, ile razy dłuższą drogę warto nadłożyć, żeby
+   * nie iść przez cudzą osadę ani tuż pod jej murem.
    */
-  trasa(x0: number, z0: number, x1: number, z1: number, gracz = -1): Punkt[] {
+  trasa(x0: number, z0: number, x1: number, z1: number, gracz = -1, omijaj = 1): Punkt[] {
     const start = this.najblizsze(x0, z0), cel = this.najblizsze(x1, z1), { kosztT, skadT, znakT, stopy, chodliwe, trud, dom, plot } = this, nr = ++this.nrT, brama = gracz + 2;
     // Najpierw pytanie, czy w ogóle da się dojść: bez niego trzeba by przejrzeć całą krainę, żeby się dowiedzieć, że nie
     if (start < 0 || cel < 0 || this.wKrainie(start) !== this.wKrainie(cel)) return [];
@@ -293,7 +294,7 @@ export class Teren {
         if (!chodliwe[j]) continue;
         const skok = Math.abs(stopy[j] - wi);
         if (skok > 1.7) continue;
-        const g = c + (a && b ? 1.41421356 : 1) * (trud[j] + skok * 1.2 + (dom[j] ? 5 : 0) + (plot[j] ? (plot[j] === 1 ? 45 : plot[j] === brama ? 0 : 25) : 0));
+        const g = c + (a && b ? 1.41421356 : 1) * (trud[j] + skok * 1.2 + (dom[j] ? 5 : 0) + (plot[j] ? (plot[j] === brama ? 0 : (plot[j] === 1 ? 45 : 25) * omijaj) : omijaj > 1 && (plot[j + 3] || plot[j - 3] || plot[j + 3 * N] || plot[j - 3 * N]) ? 3 : 0));
         if (znakT[j] !== nr || g < kosztT[j]) { znakT[j] = nr; kosztT[j] = g; skadT[j] = i; kol.push(g + reszta(X, Z), j); }
       }
     }

@@ -4,7 +4,7 @@ import { czytaj, pisz } from './pamiec';
 import { F, PROBKI, nutaHarfy, type Probka } from './syntezator';
 
 /** Co słychać tam, gdzie patrzy kamera. Wszystko od 0 do 1. */
-export interface Otoczenie { biom: number; blisko: number; woda: number; osada: number; bitwa: number; noc: boolean }
+export interface Otoczenie { biom: number; blisko: number; woda: number; osada: number; bitwa: number; /** Pożary w pobliżu. */ pozar: number; noc: boolean }
 /** Wiatr w krainie: siła i jasność. */
 const WIATR: Record<number, [number, number]> = { [LEGI]: [0.4, 500], [BOR]: [0.5, 420], [TOPIEL]: [0.35, 330], [WRZOS]: [0.8, 700], [TURNIE]: [1, 950], [POPIEL]: [0.65, 380], [KOSCI]: [0.8, 560], [POLANA]: [0.4, 500] };
 const PTAKI: Record<number, number> = { [LEGI]: 1, [BOR]: 0.9, [TOPIEL]: 0.25, [WRZOS]: 0.5, [TURNIE]: 0.2, [POPIEL]: 0, [KOSCI]: 0.1, [POLANA]: 1 };
@@ -75,7 +75,7 @@ export class Dzwiek {
     if (this.ustaw.dzwieki) {
       const [sila, jasno] = WIATR[o.biom] ?? [0.5, 500], podmuch = 0.65 + 0.35 * Math.sin(this.czas * 0.23) * Math.sin(this.czas * 0.081 + 2);
       this.petla('wiatr', sila * podmuch * (0.45 + 0.55 * (1 - o.blisko)), jasno * (0.7 + 0.6 * podmuch));
-      this.petla('woda', o.woda * o.blisko * 0.5); this.petla('ogien', o.osada * o.blisko * 0.32);
+      this.petla('woda', o.woda * o.blisko * 0.5); this.petla('ogien', Math.max(o.osada * o.blisko * 0.32, o.pozar));
       if ((this.doGlosu -= dt) <= 0) {
         this.doGlosu = 1.5 + this.los() * 6;
         const g = o.blisko * (0.4 + this.los() * 0.6), strona = this.los() * 1.6 - 0.8, chce = this.los();

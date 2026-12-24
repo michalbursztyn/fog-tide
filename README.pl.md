@@ -16,6 +16,7 @@
 - **Miasta dopasowane do terenu.** Mapa ma osiem biomów na pięciu poziomach. Osada może zająć kilka tarasów połączonych schodami. Pola dają więcej poniżej głównego budynku, a wieże biją mocniej powyżej niego.
 - **Równe osady bez mozołu.** Budynki same równają do sąsiadów, a przeciągnięcie myszą stawia od razu cały rząd. Pola, które stykają się bokami, zrastają się w łan ze wspólnym płotem i dają więcej. Podświetlona ziemia pokazuje, gdzie budynek stanie i gdzie najlepiej, a przy zakładaniu osady świeci cała mapa.
 - **Mur, który dopasowuje się do osady.** Palisada nie jest kołem: otacza domy, warsztaty i wieże, trzyma się tarasów, pola zostawia na zewnątrz i odsuwa się, gdy osada rośnie. Składa się z osobnych odcinków, a na drogach ma bramy. Oblężenie toczy się o ten jeden odcinek, który wskażesz: gdy padnie, przez wyłom wchodzi się do środka, dopóki ktoś go nie naprawi.
+- **Najazdy i ogień.** Mały oddział z pochodniami podpala pola i domy poza murem, zabiera, co się da, i ucieka, zanim załoga otworzy bramę. Wojsko, które wedrze się do osady, podpala wszystko, co mija, więc nawet nieudany szturm zostawia ślady. Ogień przeskakuje na budynki, które stoją blisko siebie. Ludzie rzucają pracę i biegną z wiadrami, a spalone budynki odbudowują się bez kosztów, ale potrzebują na to czasu. Studnia nie pozwala ogniowi się rozejść, spichlerz o połowę zmniejsza łup rabusiów, a do karczmy trafiają wieści o miejscach, których nikt jeszcze nie widział.
 - **Cztery kierunki:** Żywność, Rzemiosło, Wojna i Szlaki. Każdy zmienia główny budynek i to, co osada potrafi. Osad może być dowolnie dużo, ale każda następna kosztuje więcej i spowalnia rozwój wszystkich.
 - **Osiem odnóg.** Na ostatnim poziomie każdy kierunek dzieli się na dwie, a każda daje coś, czego nie ma nikt inny: przystanie rybackie, bojowe tury, wykopywanie starej broni, katapulty strzelające ponad murem, oswojone bestie, drugi mur, wymianę i najemną kompanię albo przejścia przez mgłę. Większość działa najlepiej w konkretnych krainach.
 - **Miejsca, dla których warto wyjść z domu:** ruiny do odbudowy, siedem skarbów zmieniających gospodarkę, stada do oswojenia i po jednym wielkim miejscu w każdym dzikim biomie.
@@ -29,6 +30,8 @@
 - **Nic nie ginie.** Partia zapisuje się sama, także po zerwaniu połączenia, i oboje mogą do niej wrócić. Skończoną można obejrzeć jeszcze raz, z dowolnej strony.
 - **Samouczek w prawdziwej partii.** Dwanaście krótkich kroków ze strzałką, w co kliknąć, a potem gra po prostu toczy się dalej.
 - **Bez ukrytych szans.** Przed każdą walką gra pokazuje szacunek policzony z tych samych liczb, które potem rozstrzygają bitwę. Dobrym ustawieniem oddziałów da się go jeszcze odwrócić.
+
+![Nocny najazd: pochodnie między płonącymi polami pod osadą](docs/screenshots/raid.jpg)
 
 | | |
 | --- | --- |

@@ -4,10 +4,10 @@ import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
-import { obrysBudynku, odObrysu } from './obrys';
+import { obrysBudynku, odObrysu, type Obrys } from './obrys';
 import { doSzturmu, odMuru, okrag, przed, wSrodku, wylomy, type Obwod, type Odcinek } from './palisada';
-import { Pole, srodek, zycie, type Forteca, type Otoczenie, type Premie, type Rota, type Zolnierz } from './pole';
-import { DZIEDZINIEC, PROMIEN_DWORU, granica, type Osada, type Stan } from './stan';
+import { Pole, srodek, umiePalic, zycie, type Forteca, type Otoczenie, type Premie, type Rota, type Zolnierz } from './pole';
+import { DZIEDZINIEC, PROMIEN_DWORU, granica, type Budynek, type Osada, type Stan } from './stan';
 import { W_ROCIE, strzelec } from './szyk';
 import { przewidz, rodzaje, strona, type Prognoza, type Starcie, type Strona, type Wojsko } from './walka';
 import {
@@ -28,8 +28,8 @@ export interface ZdarzenieWojny {
   wygrana?: boolean; polegli?: [Wojsko, Wojsko]; zebrane?: [number, number]; lup?: Lup; boss?: Boss; nazwa?: string; gdzie?: Punkt; ilu?: number;
 }
 export type RozkazWojska =
-  /** Oddziały idą w szyku na wskazane miejsce; `naRote` i `naOsade` znaczą, że mają kogoś albo coś zaatakować. */
-  | { typ: 'marsz'; roty: number[]; x: number; z: number; kat: number; szer: number; naRote?: number; naOsade?: number }
+  /** Oddziały idą w szyku na wskazane miejsce; `naRote` i `naOsade` znaczą, że mają kogoś albo coś zaatakować, a `naBudynek`, że mają go podpalić. */
+  | { typ: 'marsz'; roty: number[]; x: number; z: number; kat: number; szer: number; naRote?: number; naOsade?: number; naBudynek?: number }
   | { typ: 'stoj'; roty: number[] }
   /** Do najbliższej własnej osady. */
   | { typ: 'dodomu'; roty: number[] }
@@ -158,6 +158,9 @@ export class Wojna implements Otoczenie {
     this.s.wersja++;
     this.s.zdarzenia.push({ typ: 'wojna', co: 'mur', kto, na: f.gracz, miejsce: f.id, drugi: co === 'drugiMur' || undefined, brama: q?.brama || undefined, gdzie: q && { x: q.x, z: q.z } });
   }
+  doPodpalenia(id: number, z: Punkt): { obrys: Obrys; przy: Punkt } | null { const { s } = this, b = s.budynek(id); return b && s.ogien.palny(b) ? { obrys: obrysBudynku(b), przy: s.ogien.przy(b, z) } : null; }
+  podklada(q: Rota, id: number, ile: number): void { this.s.ogien.podklada(q, id, ile); }
+  nastepny(q: Rota, id: number): number { return this.s.ogien.nastepny(q, id)?.id ?? 0; }
   /** Odcinek pada: zostaje wyłom z gruzem, przez który od tej chwili prowadzą drogi. */
   zawal(o: Osada, q: Odcinek): void { q.zycie = -this.s.zycieOdcinka(o, q.brama) * GRUZ; this.s.ogrodz(); }
 
@@ -305,6 +308,16 @@ export class Wojna implements Otoczenie {
       if (l?.miejsce.pusta) return 'Nikt tu już nie mieszka';
       if (!(o ? s.mgla.zna(g, o) : s.mgla.odkryl(g, l!.miejsce))) return 'Tego miejsca jeszcze nie odkryłeś';
     }
+    if (r.naBudynek) {
+      const b = s.budynek(r.naBudynek);
+      if (!b) return 'Tego budynku już nie ma';
+      if (s.osada(b.osada).gracz === g) return 'To Twój budynek';
+      if (!s.mgla.zna(g, b)) return 'Tego miejsca jeszcze nie odkryłeś';
+      if (BUDYNKI[b.rodzaj].niepalny) return 'Tego nie da się podpalić';
+      if (b.ogien) return 'To już płonie';
+      if (b.budowa) return b.spalone ? 'To już spłonęło' : 'Nie ma tu jeszcze co palić';
+      if (!roty.some((q) => umiePalic(q.kto))) return 'Zwierzęta i tarany nie podłożą ognia';
+    }
     const c = srodek(roty[0]);
     return s.teren.najblizsze(r.x, r.z) < 0 || !s.teren.polaczone(c.x, c.z, r.x, r.z) ? 'Nie da się tam dojść' : null;
   }
@@ -325,6 +338,7 @@ export class Wojna implements Otoczenie {
       this.naOsade(roty, r.naOsade, { x: r.x, z: r.z });
       return;
     }
+    if (r.naBudynek) { this.podpal(roty, r.naBudynek); return; }
     pole.marsz(roty, { x: r.x, z: r.z }, r.kat, r.szer, r.naRote && pole.rota(r.naRote) ? { co: 'rota', id: r.naRote } : null);
   }
   /** Oddziały idą pod mury i zaczynają szturm. `gdzie` wskazuje miejsce na murze; bez niego biją tam, dokąd prowadzi droga, a więc zwykle w bramę. */
@@ -338,6 +352,14 @@ export class Wojna implements Otoczenie {
     const o = this.s.osady.find((q) => q.id === id), l = this.s.kraina.lokacja(id), m: Punkt = o ?? l!, r = o ? granica(o.poziom) : opis(l!).r + 1, c = srodek(roty[0]), droga = this.teren.trasa(c.x, c.z, m.x, m.z + (o ? PROMIEN_DWORU[0] + 2 : 0), roty[0].gracz);
     const pod = droga.find((p) => odl(p, m) <= r + 2.5) ?? c;
     return this.pole.marsz(roty, pod, atan2(m.z - pod.z, m.x - pod.x), 0, { co: 'forteca', id });
+  }
+  /** Czy z tego miejsca da się dojść do budynku, nie przebijając się po drodze przez żaden mur. */
+  dojdzie(b: Budynek, z: Punkt, g: number): boolean { return this.s.ogien.dostepny(b, z) && this.pole.wolnaDroga(z, this.s.ogien.przy(b, z), g, this.spiszFortece()); }
+  /** Oddziały idą podpalić budynek. Stoi za całym murem? Najpierw trzeba się przebić, chyba że idą same katapulty. */
+  podpal(roty: Rota[], id: number): Rota[] {
+    const { s } = this, b = s.budynek(id)!, c = srodek(roty[0]), p = s.ogien.przy(b, c);
+    if (!this.dojdzie(b, c, roty[0].gracz) && !roty.every((q) => q.kto === 'katapulta')) return this.naOsade(roty, b.osada, b);
+    return this.pole.marsz(roty, p, atan2(p.z - c.z, p.x - c.x), 0, { co: 'budynek', id });
   }
   /** Oddziały idą pilnować lokacji. */
   obsada(roty: Rota[], l: Lokacja): void {
@@ -459,12 +481,10 @@ export class Wojna implements Otoczenie {
     this.spladruj(o);
   }
   private spladruj(o: Osada): void {
-    const { s } = this, g = s.gracze[o.gracz], lup = { material: Math.round(g.material * BOSS.zabiera), zywnosc: Math.round(g.zywnosc * BOSS.zabiera) };
+    const { s } = this, g = s.gracze[o.gracz], k = BOSS.zabiera * s.traci(o), lup = { material: Math.round(g.material * k), zywnosc: Math.round(g.zywnosc * k) };
     g.material -= lup.material; g.zywnosc -= lup.zywnosc; o.dwor = Math.max(o.dwor, DWOR.zycie[o.poziom] * 0.4);
     for (const q of this.pole.roty.filter((r) => r.gracz === MGLA && !r.straz && r.cel?.id === o.id)) this.pole.usun(q);
-    const stoja = s.budynkiOsady(o.id).filter((b) => !b.budowa && !b.schody).sort((a, b) => odl(a, o) - odl(b, o) || a.id - b.id);
-    s.usunBudynki(stoja.slice(0, BOSS.niszczy));
-    s.wytyczSzlaki(o.gracz);
+    s.ogien.odBossa(o.id);
     s.wersja++;
     s.zdarzenia.push({ typ: 'wojna', co: 'spladrowal', kto: MGLA, na: o.gracz, miejsce: o.id, lup });
   }

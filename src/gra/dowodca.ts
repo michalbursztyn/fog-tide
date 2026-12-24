@@ -4,12 +4,12 @@ import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import { N, type Punkt } from '../mapa/swiat';
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu, type Lud } from './ludy';
-import { poMurze, przed, srodekOdcinka, wSrodku, wzdluz } from './palisada';
-import { srodek, type Rota } from './pole';
-import { granica, type Osada, type Stan } from './stan';
+import { W_MURZE, poMurze, przed, srodekOdcinka, wSrodku, wzdluz } from './palisada';
+import { srodek, umiePalic, type Rota } from './pole';
+import { granica, type Budynek, type Osada, type Stan } from './stan';
 import { konnica, strzelec } from './szyk';
 import { dodaj, ile, przewidz, type Prognoza, type Wojsko } from './walka';
-import { JEDNOSTKI, MACHINY, MURY, SOJUSZ_DO, SZKOLENIE, UMOWA, type Jednostka } from './zasady';
+import { BUDYNKI, JEDNOSTKI, MACHINY, MURY, OGIEN, POLE, SOJUSZ_DO, SZKOLENIE, UMOWA, type Jednostka } from './zasady';
 
 /** Od tylu materiałów bot nie liczy się już z kosztem nowych żołnierzy. */
 const BOGATY = 1200;
@@ -17,7 +17,7 @@ const BOGATY = 1200;
 const OCZKO = 18;
 const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
 /** Wspólna wyprawa: najpierw zbiórka, przed osadą rywala jeszcze podejście i obóz pod murem, a na końcu szturm. */
-interface Misja { co: 'osada' | 'jama' | 'lud' | 'miejsce'; id: number; roty: number[]; faza: 'zbiorka' | 'podejscie' | 'marsz'; od: number; gdzie: Punkt; /** Gdzie w murze ma powstać wyłom. */ wylom?: Punkt }
+interface Misja { co: 'osada' | 'jama' | 'lud' | 'miejsce' | 'najazd'; id: number; roty: number[]; faza: 'zbiorka' | 'podejscie' | 'marsz'; od: number; gdzie: Punkt; /** Gdzie w murze ma powstać wyłom. */ wylom?: Punkt; /** Gdzie stoi budynek do podpalenia. */ cel?: Punkt; /** Ilu wyruszyło na najazd. */ ilu?: number }
 
 /**
  * Gdzie uderzyć w mur: liczy się, jak szybko odcinek padnie, ile wież tam dosięga i ile trzeba obejść, żeby pod nim stanąć.
@@ -55,6 +55,10 @@ export class Dowodca {
   private readonly skrzydlo = new Map<number, { p: Punkt; kogo: number }>();
   /** Najwcześniejsza pora następnego wypadu na lokację rywala. */
   private wypad = 0;
+  /** Najwcześniejsza pora następnego najazdu na pola. */
+  private najazdOd = 0;
+  /** Kto z załogi wybiegł na podpalaczy i której osady broni. */
+  private readonly pogon = new Map<number, number>();
   /** O ile silniejszego rywala się spodziewa, niż widać. Uczy się tego z odpartych szturmów. */
   private zapas = 0.25;
   /** Kiedy znów rozejrzy się za celem. Boty patrzą na zmianę, żeby żaden nie był zawsze pierwszy. */
@@ -67,10 +71,12 @@ export class Dowodca {
     this.zapamietaj(s, osady);
     this.porzadki(s);
     this.bron(s, osady);
+    this.odpedz(s, osady);
     this.wBitwie(s);
     for (const m of [...this.misje]) this.prowadz(s, m);
     // Duże wojsko prowadzi kilka wypraw naraz
     if (s.czas >= this.szukaOd && this.misje.length < 1 + Math.floor(this.zolnierzy(s) / 70)) { this.szukaOd = s.czas + 4; this.szukajCelu(s, osady); }
+    if (s.czas >= this.najazdOd && !this.misje.some((m) => m.co === 'najazd')) { this.najazdOd = s.czas + 15; this.najedz(s, osady); }
     this.zwiaduj(s);
     let odloz = this.umacniaj(s, osady, wolno);
     odloz += this.szkol(s, osady, wolno - odloz);
@@ -233,6 +239,24 @@ export class Dowodca {
       for (const q of ida) { const m = this.misjaRoty(q); if (m) this.koniecMisji(m); if (q.id === this.zwiad?.rota) this.zwiad = null; }
     }
   }
+  /** Podpalacze przy budynku poza murem: gdy załoga da im radę, wybiega za bramę, a gdy uciekną za daleko, wraca. */
+  private odpedz(s: Stan, osady: Osada[]): void {
+    const g = this.gracz;
+    for (const [id, dom] of this.pogon) {
+      const q = s.wojna.pole.rota(id), o = osady.find((r) => r.id === dom);
+      if (q && o && q.cel?.co === 'rota' && odl(srodek(q), o) < granica(o.poziom) + 16) continue;
+      this.pogon.delete(id);
+      if (q && !this.misjaRoty(q) && !q.straz) s.rozkaz(g, { typ: 'dodomu', roty: [id] });
+    }
+    for (const o of osady) {
+      const w = s.murOsady(o), ich = this.obok(s, o, granica(o.poziom) + 14).filter((q) => q.gracz >= 0 && !(w && wSrodku(w, srodek(q).x, srodek(q).z)));
+      if (!ich.length || !w || !ich.some((q) => { const c = srodek(q); return s.budynkiOsady(o.id).some((b) => odl(b, c) < BUDYNKI[b.rodzaj].r + 5 && !wSrodku(w, b.x, b.z)); })) continue;
+      const moi = s.wojna.wOsadzie(o).filter((q) => q.faza !== 'walczy' && !this.misjaRoty(q) && !this.pogon.has(q.id) && !MACHINY.includes(q.kto as Jednostka) && !strzelec(q.kto));
+      if (!moi.length || !this.wygra(s, moi, ich, 0.45)) continue;
+      const cel = ich.sort((a, b) => odl(srodek(a), o) - odl(srodek(b), o) || a.id - b.id)[0], c = srodek(cel);
+      if (!s.rozkaz(g, { typ: 'marsz', roty: moi.map((q) => q.id), x: c.x, z: c.z, kat: 0, szer: 0, naRote: cel.id })) for (const q of moi) this.pogon.set(q.id, o.id);
+    }
+  }
   private sojusznicy(s: Stan): Lud[] { return this.ludy ? s.ludy.lista.filter((l) => l.sojusznik === this.gracz) : []; }
 
   // ───────── W bitwie ─────────
@@ -241,7 +265,8 @@ export class Dowodca {
     const g = this.gracz;
     for (const b of s.wojna.bitwy) {
       if ((b.kto !== g && b.na !== g) || s.czas - b.od < 2) continue;
-      const moi = this.roty(s).filter((q) => odl(srodek(q), b) < 34 && !q.odwrot), ich = this.obok(s, b, 34);
+      // Podpalacze sami wiedzą, kiedy uciekać
+      const moi = this.roty(s).filter((q) => odl(srodek(q), b) < 34 && !q.odwrot && this.misjaRoty(q)?.co !== 'najazd'), ich = this.obok(s, b, 34);
       if (!moi.length || !ich.length) continue;
       const osada = s.osady.find((o) => o.id === b.miejsce), swoja = osada?.gracz === g;
       if (!swoja && !moi.every((q) => q.straz)) {
@@ -282,6 +307,7 @@ export class Dowodca {
   }
   /** Zbiórka trwa, aż wszyscy dojdą; potem idą razem, a gdy cel padnie, wracają albo ruszają na następny. */
   private prowadz(s: Stan, m: Misja): void {
+    if (m.co === 'najazd') { this.prowadzNajazd(s, m); return; }
     const g = this.gracz, cel = this.miejsceMisji(s, m), roty = m.roty.map((id) => s.wojna.pole.rota(id)).filter((q): q is Rota => !!q && q.gracz === g && !q.straz);
     if (!cel || !roty.length) { this.koniecMisji(m); if (m.co === 'osada' && roty.length && this.napadnij(s, roty)) return; if (roty.length) s.rozkaz(g, { typ: 'dodomu', roty: roty.filter((q) => q.faza !== 'walczy').map((q) => q.id) }); return; }
     if (m.faza === 'zbiorka') {
@@ -303,6 +329,63 @@ export class Dowodca {
     const stoja = roty.filter((q) => q.faza === 'stoi' && !this.skrzydlo.has(q.id));
     if (stoja.length && Math.floor(s.czas) % 3 === 0) this.naCel(s, m, stoja, cel);
     if (s.czas - m.od > 300) { s.rozkaz(g, { typ: 'dodomu', roty: roty.map((q) => q.id) }); this.koniecMisji(m); }
+  }
+  /** Podpalacze sami przechodzą z pola na pole; wracają, gdy skończą, gdy trwa to za długo albo gdy ktoś silniejszy już po nich idzie. */
+  private prowadzNajazd(s: Stan, m: Misja): void {
+    const roty = m.roty.map((id) => s.wojna.pole.rota(id)).filter((q): q is Rota => !!q && !q.straz), minelo = s.czas - m.od;
+    let b = s.budynek(m.id);
+    if (!roty.length) { this.koniecMisji(m); this.najazdOd = s.czas + 150; return; }
+    // Gospodarz rozebrał cel, zanim tam doszli: podpalą to, co stoi obok
+    if (!b && m.cel) {
+      const { cel } = m, c = srodek(roty[0]);
+      b = s.budynki.filter((q) => s.osada(q.osada).gracz !== this.gracz && !W_MURZE.has(q.rodzaj) && s.ogien.palny(q) && odl(q, cel) < 26).sort((p, q) => odl(p, cel) - odl(q, cel) || p.id - q.id).slice(0, 3).find((q) => s.wojna.dojdzie(q, c, this.gracz));
+      if (b && !s.rozkaz(this.gracz, { typ: 'marsz', roty: roty.map((q) => q.id), x: b.x, z: b.z, kat: 0, szer: 0, naBudynek: b.id })) m.id = b.id;
+    }
+    // Załoga zamknięta za murem im nie grozi; groźni są dopiero ci, którzy wyszli za bramę i są już blisko
+    const o = b && s.osady.find((q) => q.id === b.osada), w = o && s.murOsady(o), wrog = this.obok(s, srodek(roty[0]), 13).filter((q) => { const c = srodek(q); return !w || !wSrodku(w, c.x, c.z); });
+    const dosc = roty.every((q) => q.cel?.co !== 'budynek' && q.faza === 'stoi'), zle = (wrog.length > 0 && !this.wygra(s, roty, wrog, 0.5)) || roty.reduce((n, q) => n + q.ludzie.length, 0) <= (m.ilu ?? 0) * 0.5, mur = roty.every((q) => q.cel?.co === 'forteca');
+    if (o && !dosc && !zle && !mur && minelo < 170) return;
+    if (minelo < 3 && !zle) return;
+    s.rozkaz(this.gracz, { typ: 'dodomu', roty: roty.map((q) => q.id) });
+    this.koniecMisji(m); this.najazdOd = s.czas + (zle ? 120 : 75);
+  }
+  /**
+   * Najazd: mały i szybki oddział podpala pola, drwali i przystanie za murem, zabiera, co się da, i ucieka. Liczy się, ile
+   * celów jest obok siebie, jak mocno strzelają stamtąd wieże i czy nikt nie zdąży wyjść za bramę.
+   */
+  private najedz(s: Stan, osady: Osada[]): void {
+    const g = this.gracz;
+    if (s.czas < this.atakOd * 0.8 || this.zolnierzy(s) < 8 || osady.some((o) => this.wOpalach(s, o))) return;
+    const wolne = this.wolne(s).filter((q) => !q.do && q.faza === 'stoi' && !this.pogon.has(q.id) && umiePalic(q.kto) && !strzelec(q.kto));
+    const pola = s.budynki.filter((b) => !W_MURZE.has(b.rodzaj) && s.osada(b.osada).gracz !== g && s.mgla.zna(g, b) && s.ogien.palny(b));
+    const pomysly: { b: Budynek; ida: Rota[]; warto: number }[] = [];
+    for (const dom of pola.length ? osady : []) {
+      // Z jednej osady wybiega kilka oddziałów, najpierw najszybsze, a ktoś zawsze zostaje na straży
+      const ida: Rota[] = [];
+      let n = 0;
+      for (const q of wolne.filter((r) => odl(srodek(r), dom) < granica(dom.poziom) + 7).sort((x, y) => POLE[y.kto].predkosc - POLE[x.kto].predkosc || y.ludzie.length - x.ludzie.length || x.id - y.id)) { if (n >= 8 || ida.length >= 4) break; if (n >= 5 && POLE[q.kto].predkosc < POLE[ida[0].kto].predkosc * 0.85) break; ida.push(q); n += q.ludzie.length; }
+      if (n < 4 || (osady.length > 1 && s.wojskaOsady(dom) - n < 1)) continue;
+      const c = srodek(ida[0]), zycie = ida.reduce((k, q) => k + JEDNOSTKI[q.kto].zycie * q.ludzie.length, 0) / n, tempo = Math.min(...ida.map((q) => POLE[q.kto].predkosc));
+      for (const b of pola) {
+        const o = s.osada(b.osada), zaloga = this.pamiec.get(o.id);
+        if (odl(b, c) > 330 || !s.ogien.dostepny(b, c)) continue;
+        // Osady bez muru broni cała załoga, więc tam idzie się tylko wtedy, gdy prawie nikogo nie ma
+        if (!o.mur && zaloga && ile(zaloga.wojsko) > n * 0.5) continue;
+        if ([...this.widziane.values()].some((w) => w.gracz === o.gracz && odl(w, b) < 26 && !(o.obwod && wSrodku(o.obwod, w.x, w.z)))) continue;
+        // Silna załoga wybiegnie za bramę, więc wtedy podpalają jeden, najwyżej dwa budynki i uciekają
+        const razem = Math.min(zaloga && ile(zaloga.wojsko) > n ? 2 : 4, pola.filter((p) => p.osada === o.id && (p.rodzaj === 'pole') === (b.rodzaj === 'pole') && odl(p, b) < OGIEN.dalej).length), { sila } = s.wojna.ogien(o, b);
+        // Im więcej podpali, tym dłużej stoi pod strzałami, więc czasem lepiej uciec po pierwszym polu
+        for (let k = 1; k <= razem; k++) {
+          const strata = (sila * (30 / tempo + k * (OGIEN.podklada / n + 2.5))) / zycie, warto = k * (b.rodzaj === 'pole' ? 30 : 24) - strata * 13 - odl(b, c) * 0.05;
+          if (strata <= n * 0.6 && warto > 0) pomysly.push({ b, ida, warto });
+        }
+      }
+    }
+    // Drogę sprawdza się tylko do kilku najlepszych celów: do pola na tarasie nieraz prowadzi tylko brama
+    const best = pomysly.sort((p, q) => q.warto - p.warto || p.b.id - q.b.id).filter((p, i, l) => l.findIndex((q) => q.b === p.b && q.ida[0] === p.ida[0]) === i).slice(0, 4).find((p) => s.wojna.dojdzie(p.b, srodek(p.ida[0]), g));
+    if (!best) return;
+    const { b, ida } = best, roty = ida.map((q) => q.id);
+    if (!s.rozkaz(g, { typ: 'marsz', roty, x: b.x, z: b.z, kat: 0, szer: 0, naBudynek: b.id })) this.misje.push({ co: 'najazd', id: b.id, roty, faza: 'marsz', od: s.czas, gdzie: srodek(ida[0]), cel: { x: b.x, z: b.z }, ilu: ida.reduce((n, q) => n + q.ludzie.length, 0) });
   }
   /** Miejsce na drodze do osady rywala, tuż poza zasięgiem jej wież; brak, gdy wojsko stoi już bliżej. */
   private obozPod(s: Stan, cel: Osada, skad: Punkt): Punkt | null {

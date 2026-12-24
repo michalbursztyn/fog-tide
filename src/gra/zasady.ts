@@ -8,7 +8,7 @@ export const TIK = 0.25;
 export type Kierunek = 'zywnosc' | 'rzemioslo' | 'wojna' | 'szlaki';
 /** Odnoga kierunku, wybierana przy przejściu na najwyższy poziom. Każda dodaje coś, czego nie umie nikt inny. */
 export type Odnoga = 'rybacy' | 'hodowcy' | 'kopacze' | 'ciesle' | 'pogromcy' | 'twierdza' | 'kupcy' | 'latarnicy';
-export type Rodzaj = 'chata' | 'pole' | 'drwal' | 'kamieniolom' | 'mlyn' | 'warsztat' | 'koszary' | 'targ' | 'schody' | 'wieza' | 'przystan';
+export type Rodzaj = 'chata' | 'pole' | 'drwal' | 'kamieniolom' | 'mlyn' | 'warsztat' | 'koszary' | 'targ' | 'schody' | 'wieza' | 'przystan' | 'studnia' | 'spichlerz' | 'karczma';
 
 export interface OpisBudynku {
   nazwa: string;
@@ -28,19 +28,46 @@ export interface OpisBudynku {
   kierunek?: Kierunek;
   /** Tylko dla osady o tej odnodze. */
   odnoga?: Odnoga;
+  /** W osadzie wystarczy jeden: następny nic by nie dodał, więc nie da się go postawić. */
+  jeden?: boolean;
+  /** Kamień i woda: ogień się tego nie ima. */
+  niepalny?: boolean;
   opis: string;
 }
+
+// ───────── Ogień, zapasy i goście ─────────
+/** Kto podpala, jak długo się pali i jak szybko gasną pożary. */
+export const OGIEN = {
+  /** Tyle osobosekund trwa podłożenie ognia, czyli ośmiu ludziom dwie sekundy. Katapulta robi za sześciu. */ podklada: 16, katapulta: 6,
+  /** Z tylu metrów się podkłada i tak daleko oddział sam przechodzi do następnego celu. */ siega: 3.4, dalej: 13,
+  /** Tyle sekund ogień rośnie, a potem tyle sekund pole albo budynek płonie do cna. */ rosnie: 12, pole: 40, budynek: 75,
+  /** Gdy tyle spłonie, ogień przeskakuje na wszystko palne, co stoi najwyżej o tyle metrów dalej. */ przeskakuje: 0.5, przeskok: 2.2,
+  /** Przy jednym pożarze jest miejsce dla tylu ludzi, dobiegają po tylu sekundach, a jeden gasiłby największy ogień tyle sekund. */ gasi: 6, dobiega: 4, gasnie: 60,
+  /** Przy studni gasi się tyle razy szybciej. Gdy wróg jest tak blisko, nikt nie wychodzi gasić ani odbudowywać. */ studnia: 3, wrog: 12,
+  /** To, co spłonęło, stawia się bez materiałów, ale wymaga tyle razy więcej pracy niż nowe i mieszczą się przy tym tylko dwie osoby. */ odbudowa: 3, naraz: 2,
+  /** Co podpalacze zabierają ze sobą: żywność z pola i taką część ceny budynku. */ zPola: 15, zBudynku: 0.4,
+  /** Tyle budynków podpala boss, który splądrował osadę. */ boss: 4,
+};
+/** Spichlerz: jaka część strat w zapasach zostaje i o ile więcej dają pola osady. */
+export const SPICHLERZ = { traci: 0.5, pola: 0.1 };
+/** Karczma: ile czeka się na nowego mieszkańca w porównaniu ze zwykłym tempem i co ile sekund ktoś opowiada o nieznanym miejscu. */
+export const KARCZMA = { czeka: 0.85, plotka: 180 };
+/** Studnia pilnuje wszystkiego, co stoi w tylu metrach od niej. */
+export const STUDNIA_SIEGA = 16;
 
 export const BUDYNKI: Record<Rodzaj, OpisBudynku> = {
   chata: { nazwa: 'Chata', koszt: 20, ludzie: 0, praca: 22, r: 2.5, bok: [2.3, 2.3], opis: 'Miejsce dla kolejnych mieszkańców.' },
   pole: { nazwa: 'Pole', koszt: 18, ludzie: 3, praca: 16, r: 4, bok: [3.4, 2.6], opis: 'Daje żywność, zależnie od ziemi. Niżej niż główny budynek: o 20% więcej, bo spływa tam woda. Pola stykające się bokami tworzą łan: każdy taki bok daje 5% więcej, najwyżej 15%.' },
   drwal: { nazwa: 'Drwal', koszt: 18, ludzie: 2, praca: 20, r: 2.6, bok: [2.5, 2.5], zasieg: 14, opis: 'Daje materiały. Potrzebuje drzew w zasięgu.' },
-  kamieniolom: { nazwa: 'Kamieniołom', koszt: 35, ludzie: 4, praca: 36, r: 3.3, bok: [3.2, 2.6], zasieg: 13, opis: 'Daje dużo materiałów. Musi stać pod skalną ścianą.' },
+  kamieniolom: { nazwa: 'Kamieniołom', koszt: 35, ludzie: 4, praca: 36, r: 3.3, bok: [3.2, 2.6], zasieg: 13, niepalny: true, opis: 'Daje dużo materiałów. Musi stać pod skalną ścianą.' },
+  studnia: { nazwa: 'Studnia', koszt: 25, ludzie: 0, praca: 24, r: 1.6, bok: [1.5, 1.5], zasieg: STUDNIA_SIEGA, niepalny: true, opis: `W jej zasięgu pożary gasi się ${OGIEN.studnia} razy szybciej, a ogień nie przeskakuje z budynku na budynek.` },
+  spichlerz: { nazwa: 'Spichlerz', koszt: 50, ludzie: 0, praca: 40, r: 2.7, bok: [2.6, 2.3], jeden: true, opis: `Pola tej osady dają o ${SPICHLERZ.pola * 100}% więcej, bo ziarno się nie marnuje. Podpalacze, bossy i ten, kto zburzy osadę, zabierają o połowę mniej zapasów. Wystarczy jeden.` },
+  karczma: { nazwa: 'Karczma', koszt: 50, ludzie: 1, praca: 42, r: 2.9, bok: [2.8, 2.5], jeden: true, opis: `Na nowego mieszkańca czeka się o ${Math.round((1 - KARCZMA.czeka) * 100)}% krócej. Co ${KARCZMA.plotka / 60} minuty podróżni opowiadają o miejscu, którego jeszcze nie znasz. Wystarczy jedna.` },
   mlyn: { nazwa: 'Młyn', koszt: 60, ludzie: 2, praca: 45, r: 2.8, bok: [2.7, 2.3], zasieg: 14, kierunek: 'zywnosc', opis: 'Pola w zasięgu dają o 50% więcej. Młyn stojący wyżej niż główny budynek łapie wiatr: o 75%.' },
   warsztat: { nazwa: 'Warsztat', koszt: 60, ludzie: 2, praca: 45, r: 2.9, bok: [2.6, 2.6], zasieg: 14, kierunek: 'rzemioslo', opis: 'Drwale i kamieniołomy w zasięgu dają o 75% więcej. Buduje tarany.' },
   koszary: { nazwa: 'Koszary', koszt: 55, ludzie: 0, praca: 45, r: 3.2, bok: [3, 3], kierunek: 'wojna', opis: 'Miejsce dla 6 żołnierzy.' },
-  wieza: { nazwa: 'Wieża', koszt: 70, ludzie: 1, praca: 50, r: 1.9, bok: [1.9, 1.9], opis: 'Strzela do wszystkich, którzy atakują tę osadę. Wyżej niż główny budynek: o połowę mocniej. Pozwala szkolić łuczników.' },
-  schody: { nazwa: 'Schody', koszt: 25, ludzie: 0, praca: 24, r: 1.5, bok: [1.5, 1], opis: 'Łączą dwa tarasy przy skalnej ścianie. Otwierają nowe miejsce i skracają drogi.' },
+  wieza: { nazwa: 'Wieża', koszt: 70, ludzie: 1, praca: 50, r: 1.9, bok: [1.9, 1.9], niepalny: true, opis: 'Strzela do wszystkich, którzy atakują tę osadę. Wyżej niż główny budynek: o połowę mocniej. Pozwala szkolić łuczników.' },
+  schody: { nazwa: 'Schody', koszt: 25, ludzie: 0, praca: 24, r: 1.5, bok: [1.5, 1], niepalny: true, opis: 'Łączą dwa tarasy przy skalnej ścianie. Otwierają nowe miejsce i skracają drogi.' },
   targ: { nazwa: 'Targ', koszt: 60, ludzie: 2, praca: 45, r: 3.4, bok: [3.1, 3], kierunek: 'szlaki', opis: 'Wozy do innych Twoich osad i obsadzonych lokacji przywożą żywność i materiały.' },
   przystan: { nazwa: 'Przystań', koszt: 45, ludzie: 2, praca: 36, r: 2.6, bok: [2.7, 2.5], zasieg: 11, odnoga: 'rybacy', opis: 'Daje dużo żywności na każdej ziemi. Musi stać nad wodą, a przystanie stojące blisko siebie dzielą się rybami.' },
 };
@@ -401,6 +428,8 @@ export const SZKOLENIE: Record<Jednostka, { /** Materiały. */ koszt: number; /*
 export const Z_ODNOGI: Partial<Record<Jednostka, Odnoga>> = { turBojowy: 'hodowcy', katapulta: 'ciesle', wilkOswojony: 'pogromcy', utopiecOswojony: 'pogromcy', ghulOswojony: 'pogromcy' };
 /** Tur na pastwisku i katapulta w puszczy: jaka część zwykłej ceny. */
 export const TANIEJ_U_SIEBIE = 0.6;
+/** Zwierzęta i taran nie podłożą ognia; robią to ludzie, a katapulta rzuca nim z daleka, także ponad murem. */
+export const BEZ_OGNIA: Ktokolwiek[] = ['taran', 'turBojowy', 'wilkOswojony', 'utopiecOswojony', 'ghulOswojony', 'wilk', 'utopiec', 'ghul', 'leszy', 'gryf', 'zmora', 'kosciej', 'zmij'];
 /** Machiny nie idą na bestie ani na pomoc: same się nie obronią. */
 export const MACHINY: Jednostka[] = ['taran', 'katapulta'];
 export const JEDNOSTEK = Object.keys(SZKOLENIE) as Jednostka[];
@@ -477,7 +506,7 @@ export const BRAMA_WOJSKU = 1.2;
 export const KRATER_ATAK = 1.25;
 /** Pierwsze zajęcie wielkiego miejsca budzi bossa. Zbiera siły tyle sekund, potem rusza. Każdy następny jest mocniejszy. */
 export const BOSSY: Boss[] = ['zmora', 'kosciej', 'zmij'];
-export const BOSS = { zbiera: 80, predkosc: 2.4, mocniej: 0.3, lup: { material: 260, zywnosc: 160 } as Lup, /** Czego pozbawia osadę, która mu ulegnie. */ zabiera: 0.4, niszczy: 2 };
+export const BOSS = { zbiera: 80, predkosc: 2.4, mocniej: 0.3, lup: { material: 260, zywnosc: 160 } as Lup, /** Czego pozbawia osadę, która mu ulegnie. */ zabiera: 0.4 };
 /** Trofeum bossa zostaje na zawsze przy głównym budynku. */
 export const TROFEA: Record<Boss, { nazwa: string; daje: string }> = {
   zmora: { nazwa: 'Całun Zmory', daje: 'W każdej walce wróg zaczyna bić dopiero po 8 sekundach' },

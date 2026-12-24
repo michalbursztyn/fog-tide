@@ -36,6 +36,9 @@ export class Mgla {
     return n;
   }
 
+  /** Podróżni w karczmie: gdzie leży miejsce, którego gracz jeszcze nie zna. */
+  opowiedz(g: number, p: Punkt & { id: number }, osada: boolean): void { if (osada) this.poznane[g].add(p.id); this.odslon(g, p, osada ? 14 : 9); }
+
   private kolo(pole: Uint8Array, p: Punkt, r: number): void {
     const od = (v: number) => Math.max(0, Math.floor((v - r) / OKO)), po = (v: number) => Math.min(OCZEK - 1, Math.floor((v + r) / OKO));
     for (let b = od(p.z); b <= po(p.z); b++) for (let a = od(p.x); a <= po(p.x); a++) { const x = (a + 0.5) * OKO - p.x, z = (b + 0.5) * OKO - p.z; if (x * x + z * z <= r * r) pole[b * OCZEK + a] = 1; }

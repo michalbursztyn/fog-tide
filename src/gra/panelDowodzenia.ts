@@ -5,18 +5,18 @@ import type { Scena } from '../mapa/scena';
 import type { Punkt } from '../mapa/swiat';
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
-import { liczba, mala, odmiana, osob, zolnierzy } from './napisy';
+import { liczba, mala, odmiana, opisLupu, osob, zolnierzy } from './napisy';
 import { rozkazDo, skad, straznicy, NIC } from './panelLokacji';
 import { oOddziale } from './panelOddzialow';
 import { ilu } from './panelWojny';
-import { POD_MUR, srodek, type Rota } from './pole';
+import { POD_MUR, srodek, umiePalic, type Rota } from './pole';
 import { naMurze, odMuru, odcinekPrzy, przed, type Obwod, type Odcinek } from './palisada';
-import type { Osada, Rozkaz, Stan } from './stan';
+import type { Budynek, Osada, Rozkaz, Stan } from './stan';
 import { przesun, ustaw, wSzyku } from './szyk';
 import { ile, type Prognoza } from './walka';
 import type { Widok } from './widok';
 import type { Choragiewki } from './widokMapy';
-import { JEDNOSTKI, POLE } from './zasady';
+import { BUDYNKI, JEDNOSTKI, OGIEN, POLE } from './zasady';
 
 export interface Gra {
   readonly stan: Stan; readonly widok: Widok; readonly ja: number;
@@ -24,7 +24,7 @@ export interface Gra {
   /** Osada, budynek albo lokacja pod kursorem. */
   pod(x: number, y: number): { typ: 'osada' | 'budynek' | 'lokacja'; id: number } | null;
 }
-type Cel = { co: 'wrog'; rota: Rota } | { co: 'osada'; osada: Osada } | { co: 'mur'; osada: Osada; w: Obwod; q: Odcinek } | { co: 'lokacja'; l: Lokacja } | { co: 'ziemia'; p: Punkt };
+type Cel = { co: 'wrog'; rota: Rota } | { co: 'budynek'; b: Budynek } | { co: 'osada'; osada: Osada } | { co: 'mur'; osada: Osada; w: Obwod; q: Odcinek } | { co: 'lokacja'; l: Lokacja } | { co: 'ziemia'; p: Punkt };
 type Strzalka = { x: number; z: number; kat: number; kolor: string; skala?: number };
 /** Ile widać muru nad ziemią: bez muru, palisada, kamień. */
 const WYS_MURU = [0, 2.6, 3.7];
@@ -42,6 +42,7 @@ export class Dowodzenie {
   /** Ślad po wydanym rozkazie: przez chwilę widać, kto gdzie stanie. */
   private slad: { l: Strzalka[]; do: number } = { l: [], do: 0 };
   private klikniety = { rota: 0, kiedy: 0 }; private wezwana = { nr: 0, kiedy: 0 };
+  private droga = { klucz: '', jest: false };
   constructor(private readonly gra: Gra, private readonly scena: Scena, private readonly znaki: Choragiewki) {}
 
   // ───────── Zaznaczanie ─────────
@@ -115,9 +116,19 @@ export class Dowodzenie {
     const co = q ? null : this.gra.pod(x, y), mur = q ? null : this.murPod(x, y, co);
     if (mur && mur.osada.gracz !== ja) return { co: 'mur', ...mur };
     if (co?.typ === 'lokacja') return { co: 'lokacja', l: stan.kraina.lokacja(co.id)! };
-    if (co) { const o = co.typ === 'osada' ? stan.osady.find((r) => r.id === co.id) : stan.osady.find((r) => r.id === stan.budynek(co.id)?.osada); if (o && o.gracz !== ja) return { co: 'osada', osada: o }; }
+    if (co) { const o = co.typ === 'osada' ? stan.osady.find((r) => r.id === co.id) : stan.osady.find((r) => r.id === stan.budynek(co.id)?.osada), b = co.typ === 'budynek' ? this.doPodpalenia(co.id, this.roty()) : null; if (b) return { co: 'budynek', b }; if (o && o.gracz !== ja) return { co: 'osada', osada: o }; }
     const p = this.scena.punkt(x, y);
     return p && { co: 'ziemia', p };
+  }
+  /** Budynek rywala, który zaznaczone oddziały mogą podpalić. Gdy stoi za całym murem, zostaje szturm, chyba że rzucają same katapulty. */
+  private doPodpalenia(id: number, roty: Rota[]): Budynek | null {
+    const { stan, ja } = this.gra, b = stan.budynek(id);
+    if (!b || !roty.length || stan.osada(b.osada).gracz === ja || !stan.ogien.palny(b) || !roty.some((q) => umiePalic(q.kto))) return null;
+    if (roty.every((q) => q.kto === 'katapulta')) return b;
+    // Droga liczy się raz na sekundę gry, bo kursor pyta o nią w każdej klatce
+    const klucz = `${id}|${roty.map((q) => q.id)}|${Math.floor(stan.czas)}|${stan.wersja}`;
+    if (this.droga.klucz !== klucz) this.droga = { klucz, jest: stan.wojna.dojdzie(b, srodek(roty[0]), ja) };
+    return this.droga.jest ? b : null;
   }
   /** Odcinek muru pod kursorem: mur taki, jakim go widać, od ziemi po czubki pali, albo ziemia tuż przy nim. */
   murPod(x: number, y: number, co: ReturnType<Gra['pod']>): { osada: Osada; w: Obwod; q: Odcinek } | null {
@@ -155,6 +166,7 @@ export class Dowodzenie {
     const roty = this.roty();
     if (!c || !roty.length) return false;
     if (c.co === 'wrog') { const s = srodek(c.rota); return this.wyslij(roty, s, this.kierunek(s, roty), 0, { naRote: c.rota.id }); }
+    if (c.co === 'budynek') return this.wyslij(roty, c.b, this.kierunek(c.b, roty), 0, { naBudynek: c.b.id });
     if (c.co === 'osada') return this.naOsade(c.osada.id);
     if (c.co === 'mur') {
       const { w, q } = c;
@@ -172,11 +184,11 @@ export class Dowodzenie {
     const { stan } = this.gra, roty = this.roty(), m: Punkt | undefined = stan.osady.find((o) => o.id === id) ?? stan.kraina.lokacja(id);
     return !!m && !!roty.length && this.wyslij(roty, m, this.kierunek(m, roty), 0, { naOsade: id });
   }
-  private wyslij(roty: Rota[], p: Punkt, kat: number, szer: number, atak: { naRote?: number; naOsade?: number } = {}): boolean {
+  private wyslij(roty: Rota[], p: Punkt, kat: number, szer: number, atak: { naRote?: number; naOsade?: number; naBudynek?: number } = {}): boolean {
     const zle = this.gra.rozkaz({ typ: 'marsz', roty: roty.map((q) => q.id), x: p.x, z: p.z, kat, szer, ...atak });
     if (zle) { this.gra.wiesc(zle, true); return false; }
-    const wrogi = atak.naRote || atak.naOsade;
-    this.pokaz(wrogi ? this.wokol(p, atak.naOsade ? 9 : 3.4) : this.miejsca(roty, p, kat, szer, ZLOTY));
+    const wrogi = atak.naRote || atak.naOsade || atak.naBudynek, dom = atak.naBudynek ? this.gra.stan.budynek(atak.naBudynek) : undefined;
+    this.pokaz(wrogi ? this.wokol(p, atak.naOsade ? 9 : dom ? BUDYNKI[dom.rodzaj].r + 1.6 : 3.4) : this.miejsca(roty, p, kat, szer, ZLOTY));
     return true;
   }
   private pokaz(l: Strzalka[]): void { this.slad = { l, do: performance.now() + 1500 }; }
@@ -281,7 +293,12 @@ export class Dowodzenie {
     }
     const o = co.typ === 'osada' ? stan.osady.find((r) => r.id === co.id) : stan.osady.find((r) => r.id === stan.budynek(co.id)?.osada);
     if (!o || o.gracz === ja) return { html: '', atak: false, nad: true };
-    const widac = this.gra.widok.widzi(o);
-    return { html: `<b>${o.nazwa}</b><p>Osada rywala. Prawy przycisk: szturm.${stan.murOsady(o) ? ' Możesz też wskazać miejsce na murze.' : ''}</p>${widac ? this.szacunek(stan.wojna.prognoza(ja, w, o.id), n) : '<p>Nie wiadomo, kto jej broni.</p>'}`, atak: true, nad: true };
+    const widac = this.gra.widok.widzi(o), b = co.typ === 'budynek' ? stan.budynek(co.id) : undefined, dom = b && this.doPodpalenia(b.id, roty);
+    if (dom) {
+      const sila = roty.reduce((s, r) => s + (umiePalic(r.kto) ? r.ludzie.length * (r.kto === 'katapulta' ? OGIEN.katapulta : 1) : 0), 0), lup = opisLupu(stan.ogien.lup(dom)), { ilu: wiez } = stan.wojna.ogien(o, dom), rola = dom.rodzaj === 'pole';
+      return { html: `<b>${BUDYNKI[dom.rodzaj].nazwa}, ${o.nazwa}</b><p>Prawy przycisk: podpal. ${zolnierzy(ilu(roty))}: to potrwa ${Math.max(1, Math.ceil(OGIEN.podklada / sila))} s${lup ? `, a łup to ${lup}` : ''}.</p><p>${rola ? 'Potem same pójdą na następne pole, a na końcu wrócą.' : 'Potem same pójdą do następnego budynku w pobliżu, a na końcu wrócą.'}</p><p class="${wiez ? 'minus' : 'plus'}">${wiez ? `Dosięga tu ${odmiana(wiez, 'strzelnica', 'strzelnice', 'strzelnic')}.` : 'Nie dosięga tu żadna strzelnica.'}</p>`, atak: true, nad: true };
+    }
+    if (b?.ogien) return { html: `<b>${BUDYNKI[b.rodzaj].nazwa}, ${o.nazwa}</b><p>Płonie: spaliło się już ${Math.round(b.spalone * 100)}%. Prawy przycisk: szturm na osadę.</p>`, atak: true, nad: true };
+    return { html: `<b>${o.nazwa}</b><p>${b && stan.ogien.palny(b) && roty.some((r) => umiePalic(r.kto)) ? `${BUDYNKI[b.rodzaj].nazwa}: droga prowadzi przez mur, więc najpierw trzeba się przebić.` : 'Osada rywala.'} Prawy przycisk: szturm.${stan.murOsady(o) ? ' Możesz też wskazać miejsce na murze.' : ''}${roty.some((r) => umiePalic(r.kto)) ? ' Po drodze żołnierze podpalą to, co miną.' : ''}</p>${widac ? this.szacunek(stan.wojna.prognoza(ja, w, o.id), n) : '<p>Nie wiadomo, kto jej broni.</p>'}`, atak: true, nad: true };
   }
 }

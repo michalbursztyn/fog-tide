@@ -43,7 +43,7 @@ export const JAK: Record<Jednostka, string> = {
 };
 /** Jaka część zdrowia została oddziałowi. */
 export const zdrowie = (roty: Rota[]): number => { let ma = 0, moze = 0; for (const q of roty) for (const u of q.ludzie) { ma += u.hp; moze += zycie(q.kto); } return moze ? Math.min(1, ma / moze) : 0; };
-const co = (q: Rota): string => (q.faza === 'walczy' ? 'walczy' : q.odwrot ? 'wycofuje się' : q.faza === 'idzie' ? (q.cel ? 'idzie do ataku' : 'idzie') : q.straz ? 'na straży' : 'stoi');
+const co = (q: Rota): string => (q.faza === 'walczy' ? 'walczy' : q.odwrot ? 'wycofuje się' : q.faza === 'idzie' ? (q.cel?.co === 'budynek' ? 'idzie z ogniem' : q.cel ? 'idzie do ataku' : 'idzie') : q.straz ? 'na straży' : q.cel?.co === 'budynek' ? 'podkłada ogień' : 'stoi');
 const PRZYCISKI: [string, string, string, string][] = [
   ['stoj', 'Stój', 'F', 'Zatrzymuje oddziały tam, gdzie są'],
   ['polowa', 'Połowa', 'X', 'Zostawia zaznaczoną połowę wojska, a samotny oddział dzieli na dwa'],

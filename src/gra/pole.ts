@@ -3,10 +3,11 @@
 // kroku, a rany zadają obie strony naraz, dlatego nikt nie ma przewagi z tego, że liczy się pierwszy.
 import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
+import { odObrysu, type Obrys } from './obrys';
 import { PRZEJAZD, doSzturmu, naMurze, odMuru, odcinekPrzy, odcinekW, przed, srodekOdcinka, wSrodku, wylomy, wzdluz, wzgledem, type Obwod, type Odcinek } from './palisada';
 import { konnica, linia, strzelec, ustaw, wKolumnie, wSzyku, przesun, W_ROCIE } from './szyk';
 import { dlugosc, naDrodze, type Teren } from './teren';
-import { BESTIE, CALUN_CZAS, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, POLE, PREDKOSC, TIK, WALKA, WATAHA, type Ktokolwiek } from './zasady';
+import { BESTIE, BEZ_OGNIA, CALUN_CZAS, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, OGIEN, POLE, PREDKOSC, TIK, WALKA, WATAHA, type Ktokolwiek } from './zasady';
 
 export interface Zolnierz extends Punkt {
   id: number;
@@ -21,8 +22,8 @@ export interface Zolnierz extends Punkt {
   /** Ile kroków z rzędu nie mógł ruszyć z miejsca. */
   stoi: number;
 }
-/** Kogo albo co oddział ma zaatakować. `x` i `z` wskazują miejsce na murze, w którym ma powstać wyłom. */
-export interface CelRoty { co: 'rota' | 'forteca'; id: number; x?: number; z?: number }
+/** Kogo albo co oddział ma zaatakować, a budynek podpalić. `x` i `z` wskazują miejsce na murze, w którym ma powstać wyłom, a podpalaczom to, skąd przyszli i dokąd wrócą. */
+export interface CelRoty { co: 'rota' | 'forteca' | 'budynek'; id: number; x?: number; z?: number }
 /** Oddział: do ośmiu żołnierzy jednego rodzaju, którzy razem idą i razem walczą. */
 export interface Rota extends Punkt {
   id: number; gracz: number; kto: Ktokolwiek; ludzie: Zolnierz[];
@@ -86,6 +87,12 @@ export interface Otoczenie {
   trafil(kto: number, kogo: number, gdzie: Punkt, forteca?: Forteca): void;
   padl(q: Rota, u: Zolnierz, kto: number): void;
   runal(f: Forteca, co: 'mur' | 'drugiMur' | 'dwor', kto: number, odcinek?: Odcinek): void;
+  /** Budynek, który da się teraz podpalić, i miejsce tuż przy nim po stronie punktu `z`; null, gdy już płonie albo go nie ma. */
+  doPodpalenia(id: number, z: Punkt): { obrys: Obrys; przy: Punkt } | null;
+  /** Podpalacze pracują: tyle osobosekund przybyło. */
+  podklada(q: Rota, id: number, ile: number): void;
+  /** Następny budynek dla oddziału, który skończył z tym; 0, gdy nie ma. */
+  nastepny(q: Rota, id: number): number;
 }
 
 interface Wpis { u: Zolnierz; q: Rota }
@@ -94,12 +101,17 @@ const KRATKA = 4;
 const W_BRAMIE = PRZEJAZD + 0.5;
 /** Z tej odległości wojsko rusza do szturmu: idzie już szeroko, a nie w kolumnie. */
 export const POD_MUR = 90;
+/** Podpalacze obchodzą osady szerokim łukiem: ile razy dłużej wolą iść, niż wejść przez cudzą bramę. */
+const OMIJA = 8;
 /** Przy murze pracują dwa szeregi: pierwszy rąbie, drugi podaje belki. */
 const DRUGI_SZEREG = 0.9;
 const klucz = (x: number, z: number): number => ((z / KRATKA) | 0) * 512 + ((x / KRATKA) | 0);
 const odl = (a: Punkt, b: Punkt): number => hypot(a.x - b.x, a.z - b.z);
 export const srodek = (q: Rota): Punkt => { let x = 0, z = 0; for (const u of q.ludzie) { x += u.x; z += u.z; } const n = q.ludzie.length || 1; return { x: x / n, z: z / n }; };
 export const zycie = (k: Ktokolwiek): number => JEDNOSTKI[k].zycie;
+/** Czy ten oddział umie podpalać i z ilu metrów. */
+export const umiePalic = (k: Ktokolwiek): boolean => !BEZ_OGNIA.includes(k);
+const siegaOgniem = (k: Ktokolwiek): number => (k === 'katapulta' ? POLE.katapulta.zasieg * 0.8 : OGIEN.siega);
 const bestia = (k: Ktokolwiek): boolean => (BESTIE as Ktokolwiek[]).includes(k);
 
 export class Pole {
@@ -163,8 +175,10 @@ export class Pole {
   // ───────── Rozkazy ─────────
   /** Oddział idzie do wskazanego miejsca. Zwraca `false`, gdy nie da się tam dojść. */
   poslij(q: Rota, dokad: Punkt & { kat: number }, cel: CelRoty | null = null, tempo = 0, droga?: Punkt[]): boolean {
+    // Kto nie umie podpalać, ten osłania podpalaczy
+    if (cel?.co === 'budynek') { const c = srodek(q); cel = umiePalic(q.kto) ? { ...cel, x: c.x, z: c.z } : null; }
     const post = cel ? dokad : this.obokMuru(dokad, q.gracz);
-    const od = srodek(q), trasa = droga ?? this.trasa(od, post, q.gracz);
+    const od = srodek(q), trasa = droga ?? this.trasa(od, post, q.gracz, cel?.co === 'budynek' ? OMIJA : 1);
     if (!trasa.length) return false;
     // Kto dostał rozkaz marszu w środku walki, ten się wycofuje; kto ma kogoś zaatakować, ten nie
     q.odwrot = q.faza === 'walczy' && !cel;
@@ -181,14 +195,14 @@ export class Pole {
    */
   marsz(roty: Rota[], p: Punkt, kat: number, szer = 0, cel: CelRoty | null = null): Rota[] {
     const { teren } = this.o, nieDojda: Rota[] = [], miejsca = ustaw(roty.map((q) => ({ id: q.id, kto: q.kto, ile: q.ludzie.length })), p, kat, szer);
-    const post = (q: Rota) => { const m = miejsca.get(q.id)!; return { ...(this.stanie(p, m) ?? p), kat }; };
+    const post = (q: Rota) => { const m = this.stanie(p, miejsca.get(q.id)!) ?? p; return { ...(cel?.co === 'budynek' && this.zagrodzone(p, m, q.gracz) ? p : m), kat }; };
     // Pod mur wszyscy dochodzą w tej samej chwili: szybsi zwalniają, zamiast stać pod strzałami i czekać na tarany
     const razem = cel?.co === 'forteca' ? roty.filter((q) => odl(srodek(q), p) < POD_MUR) : [], chwila = Math.max(0, ...razem.map((q) => odl(srodek(q), p) / this.predkosc(q)));
     for (const q of razem) { const v = this.predkosc(q), d = odl(srodek(q), p); if (!this.poslij(q, post(q), cel, d < 10 ? v : Math.max(v * 0.4, Math.min(v, d / chwila)))) nieDojda.push(q); q.bok = 0; }
     for (const zostalo = roty.filter((q) => !razem.includes(q)); zostalo.length;) {
       const a = srodek(zostalo[0]), grupa = zostalo.filter((q, i) => { const s = srodek(q); return !i || (odl(s, a) < 24 && teren.prosto(s.x, s.z, a.x, a.z)); });
       for (const q of grupa) zostalo.splice(zostalo.indexOf(q), 1);
-      const tempo = Math.min(...grupa.map((q) => this.predkosc(q))), wspolna = grupa.length > 1 && odl(a, p) > 30 ? this.trasa(a, p, zostalo[0]?.gracz ?? grupa[0].gracz) : [];
+      const tempo = Math.min(...grupa.map((q) => this.predkosc(q))), wspolna = grupa.length > 1 && odl(a, p) > 30 ? this.trasa(a, p, grupa[0].gracz, cel?.co === 'budynek' ? OMIJA : 1) : [];
       if (wspolna.length < 3) { for (const q of grupa) { if (!this.poslij(q, post(q), cel, tempo)) nieDojda.push(q); q.bok = 0; } continue; }
       // Kto ma stać z przodu, ten idzie z przodu; za trójką idzie następna trójka
       const kolej = [...grupa].sort((q, r) => linia(q.kto) - linia(r.kto) || odl(srodek(q), p) - odl(srodek(r), p) || q.id - r.id), pasow = Math.min(3, kolej.length);
@@ -234,7 +248,12 @@ export class Pole {
     }
     this.roty = this.roty.filter((q) => q.ludzie.length);
   }
-  private trasa(a: Punkt, b: Punkt, gracz: number): Punkt[] { const { teren } = this.o; return teren.prosto(a.x, a.z, b.x, b.z) && !teren.zabudowane((a.x + b.x) / 2, (a.z + b.z) / 2) && !this.zagrodzone(a, b, gracz) ? [{ x: a.x, z: a.z }, { x: b.x, z: b.z }] : teren.trasa(a.x, a.z, b.x, b.z, gracz); }
+  private trasa(a: Punkt, b: Punkt, gracz: number, omijaj = 1): Punkt[] { const { teren } = this.o; return teren.prosto(a.x, a.z, b.x, b.z) && !teren.zabudowane((a.x + b.x) / 2, (a.z + b.z) / 2) && !this.zagrodzone(a, b, gracz) ? [{ x: a.x, z: a.z }, { x: b.x, z: b.z }] : teren.trasa(a.x, a.z, b.x, b.z, gracz, omijaj); }
+  /** Czy da się tam dojść bez przebijania się przez cudzy mur. Tylko pyta, niczego nie zmienia. */
+  wolnaDroga(a: Punkt, b: Punkt, gracz: number, forty: Forteca[]): boolean {
+    const t = this.trasa(a, b, gracz, OMIJA);
+    return t.length > 0 && !t.some((p, i) => i > 0 && forty.some((f) => f.gracz !== gracz && f.obwod && this.przecina(f.obwod, t[i - 1].x, t[i - 1].z, p.x, p.z, false)));
+  }
   /** Czy na prostej drodze stoi jakikolwiek mur, także własny: swój też przechodzi się tylko bramą. */
   private zagrodzone(a: Punkt, b: Punkt, gracz: number): boolean { return (this.fort.length ? this.fort : this.o.fortece()).some((f) => f.obwod && this.przecina(f.obwod, a.x, a.z, b.x, b.z, f.gracz === gracz)); }
   private wDroge(q: Rota, trasa: Punkt[]): void {
@@ -315,7 +334,8 @@ export class Pole {
     const walczyl = q.faza === 'walczy', dom = q.straz ? undefined : this.fort.find((f) => f.gracz === q.gracz && odl(f, q.post) <= f.r);
     // Wskazany cel, który już nie istnieje, przestaje obowiązywać
     const celRoty = q.cel?.co === 'rota' ? this.rota(q.cel.id) : undefined, celFort = q.cel?.co === 'forteca' ? this.fort.find((f) => f.id === q.cel!.id) : undefined;
-    if (q.cel && !celRoty && !celFort) { q.cel = null; if (q.faza !== 'stoi') { this.stoj(q); q.faza = 'stoi'; } }
+    if (q.cel?.co === 'budynek') { if (!q.odwrot && !this.o.doPodpalenia(q.cel.id, s)) this.dalej(q, s); }
+    else if (q.cel && !celRoty && !celFort) { q.cel = null; if (q.faza !== 'stoi') { this.stoj(q); q.faza = 'stoi'; } }
     let wrog = false;
     if (!q.odwrot) {
       // Kto widzi, że obok biją się swoi, ten idzie im na pomoc
@@ -337,6 +357,7 @@ export class Pole {
     // Ruchomy cel: co dwie sekundy sprawdzają, dokąd poszedł
     else if (celRoty && (this.tik + q.id) % 8 === 0) this.gon(q, s, this.srodki.get(celRoty.id)!);
     else if (celFort && q.faza === 'stoi' && (this.tik + q.id) % 8 === 0) this.podForteca(q, s, celFort);
+    else if (q.cel?.co === 'budynek' && q.faza === 'stoi') this.podpalaj(q, s);
     else if (!q.cel && !q.odwrot && (q.faza === 'stoi' || q.dawny) && (this.tik + q.id) % 4 === 0) this.alarm(q, s, dom);
   }
   /** Kto czeka w osadzie, ten sam idzie na mur, gdy ktoś ją atakuje, a po wszystkim wraca na swoje miejsce. */
@@ -363,6 +384,7 @@ export class Pole {
     q.wWalce = 0; q.faza = 'stoi'; q.x = s.x; q.z = s.z;
     if (celRoty) { this.gon(q, s, this.srodki.get(celRoty.id)!); return; }
     if (celFort) { this.podForteca(q, s, celFort); return; }
+    if (q.cel?.co === 'budynek') { this.podBudynek(q, s); return; }
     if (odl(s, q.post) > 1.5) { const t = this.trasa(s, q.post, q.gracz); if (t.length) this.wDroge(q, t); else q.post = { ...s, kat: q.kat }; }
   }
   /** Szturm trwa: pod mur, a przez wyłom prosto do głównego budynku. */
@@ -378,6 +400,40 @@ export class Pole {
     const b = t[Math.max(1, i)], a = t[Math.max(1, i) - 1], d = odl(a, b) || 1, k = Math.max(0, d - Math.max(0, R + 1.6 - odl(b, f))) / d, p = { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
     q.post = { ...p, kat: atan2(f.z - p.z, f.x - p.x) };
     this.wDroge(q, [...t.slice(0, Math.max(1, i)), p]);
+  }
+  /** Podpalacze stoją przy celu i podkładają ogień. Gdy ktoś ze swoich już się tym zajmuje, idą do sąsiedniego budynku. */
+  private podpalaj(q: Rota, s: Punkt): void {
+    const id = q.cel!.id, { obrys } = this.o.doPodpalenia(id, s)!;
+    if ((this.tik + q.id) % 8 === 0 && this.roty.some((r) => r !== q && r.id < q.id && r.gracz === q.gracz && r.faza === 'stoi' && r.cel?.co === 'budynek' && r.cel.id === id)) {
+      const n = this.o.nastepny(q, id);
+      if (n) { q.cel = { ...q.cel!, id: n }; this.podBudynek(q, s); return; }
+    }
+    const siega = siegaOgniem(q.kto), blisko = q.ludzie.filter((u) => odObrysu(obrys, u.px, u.pz) <= siega);
+    if (!blisko.length) { if ((this.tik + q.id) % 8 === 0) this.podBudynek(q, s); return; }
+    const razy = q.kto === 'katapulta' ? OGIEN.katapulta : 1;
+    for (const u of blisko) { u.kat = atan2(obrys.z - u.pz, obrys.x - u.px); if (razy > 1 && (this.tik + u.id) % 8 === 0) this.pociski.push({ co: 'pocisk', x: u.px, z: u.pz, wys: 1.4, dx: obrys.x, dz: obrys.z }); }
+    this.o.podklada(q, id, blisko.length * razy * TIK);
+  }
+  /** Do budynku, który mają podpalić: katapulta staje w pół drogi, skąd już dorzuci. */
+  private podBudynek(q: Rota, s: Punkt): void {
+    const cel = this.o.doPodpalenia(q.cel!.id, s);
+    if (!cel) return;
+    const { obrys, przy } = cel, siega = siegaOgniem(q.kto) - 1.4, t = this.trasa(s, przy, q.gracz, OMIJA), i = t.findIndex((p) => odObrysu(obrys, p.x, p.z) <= siega);
+    if (!t.length) { q.cel = null; return; }
+    let droga = t;
+    if (q.kto === 'katapulta' && i > 0) { const a = t[i - 1], b = t[i], n = Math.max(1, Math.ceil(odl(a, b))), k = Array.from({ length: n }, (_, j) => (j + 1) / n).find((v) => odObrysu(obrys, a.x + (b.x - a.x) * v, a.z + (b.z - a.z) * v) <= siega) ?? 1; droga = [...t.slice(0, i), { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }]; }
+    const p = droga[droga.length - 1];
+    q.post = { x: p.x, z: p.z, kat: odl(p, obrys) > 0.5 ? atan2(obrys.z - p.z, obrys.x - p.x) : q.kat };
+    this.wDroge(q, droga);
+  }
+  /** Cel już płonie: następny taki sam w pobliżu, a gdy go nie ma, wracają tam, skąd przyszli, żeby nie stać pod strzałami. */
+  private dalej(q: Rota, s: Punkt): void {
+    const n = this.o.nastepny(q, q.cel!.id), { x, z } = q.cel!;
+    if (n) { q.cel = { ...q.cel!, id: n }; if (q.faza !== 'walczy') this.podBudynek(q, s); return; }
+    q.cel = null;
+    if (x === undefined || z === undefined) return;
+    const post = { x, z, kat: q.kat }, t = this.trasa(s, post, q.gracz, OMIJA);
+    if (t.length) { q.post = post; if (q.faza !== 'walczy') this.wDroge(q, t); }
   }
   private gon(q: Rota, s: Punkt, c: Punkt): void { const t = this.trasa(s, c, q.gracz); if (t.length) { q.post = { x: c.x, z: c.z, kat: atan2(c.z - s.z, c.x - s.x) }; this.wDroge(q, t); } }
   /** Straż nie odchodzi daleko od miejsca, którego pilnuje, a obrońcy nie wybiegają za swój mur. */

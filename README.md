@@ -22,6 +22,7 @@
 - **Towns that follow the land.** The map has eight biomes on five terrain levels. A town can spread over several terraces joined by stairs. Fields yield more below the main building, towers hit harder above it.
 - **Tidy towns without fiddling.** Buildings line up with their neighbours on their own, and one drag of the mouse places a whole row. Fields that share an edge grow into one big field with a common fence and yield more. Glowing ground shows where a building fits and where it works best, and when you found a settlement the whole map lights up.
 - **Walls shaped by the town.** A palisade is not a circle: it wraps around the houses, workshops and towers, follows the terraces, leaves the fields outside and moves outwards when the town grows. It is made of separate sections with gates on the roads. A siege is about the one section you point at: when it falls, the breach is the way in, for as long as nobody repairs it.
+- **Raids and fire.** A small squad with torches can set fields and houses outside the wall alight, grab what it finds and run before the garrison opens the gate. Troops that break into a town burn whatever they pass, so even a failed assault leaves scars. Fire spreads to buildings that stand close together. People drop their work and come running with buckets, and burnt buildings are rebuilt for free, but it takes time. A well keeps fire from spreading, a granary halves what robbers take, and an inn brings news of places nobody has seen yet.
 - **Four directions:** Food, Crafts, War and Trade. Each one changes the main building and what the town can do. There is no limit on settlements, but every next one costs more and slows down growth everywhere.
 - **Eight branches.** At the last level each direction splits in two, and each branch brings something nobody else has: fishing harbours, war aurochs, digging up old weapons, catapults that shoot over walls, tamed beasts, a second wall, exchange and a hired company, or passages through the fog. Most of them work best in particular lands.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.
@@ -35,6 +36,8 @@
 - **Nothing gets lost.** A match saves itself, also when the connection drops, and both players can pick it up later. A finished match can be watched again from any angle.
 - **A tutorial inside a real match.** Twelve short steps with an arrow showing where to click, and then the match simply goes on.
 - **No hidden odds.** Before every fight the game shows an estimate, worked out from the same numbers that will run the battle. How you position your squads can still turn it around.
+
+![A night raid: torches among burning fields below the town](docs/screenshots/raid.jpg)
 
 | | |
 | --- | --- |

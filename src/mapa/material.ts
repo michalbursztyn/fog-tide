@@ -125,7 +125,7 @@ void main(){
   float a = position.y * position.y * 0.0022 * (aInfo.x >= 0.0 || aInfo.y == 1.0 ? 1.0 : 0.5); p.x += a * (sin(uTime * 1.1 + instanceMatrix[3].x * 0.2 + instanceMatrix[3].z * 0.15) + 0.35 * sin(uTime * 2.7 + p.y + p.x));
   #endif`}
   if (aInfo.x >= 0.0) { ${cien ? 'p.xyz += (uSunRight * aCard.x + uSunUp * aCard.y) * sk;' : 'p.xyz += (uRight * aCard.x + uUp * aCard.y) * sk + cross(uRight, uUp) * 0.25;'} }
-  vC = aInfo.y == 1.0 ? aCol * aTint : aCol; vP = p.xyz; vUv = aInfo.x < 0.0 ? aCard.zw : (vec2(mod(aInfo.x, 8.0), floor(aInfo.x / 8.0)) + clamp(aCard.zw, 0.01, 0.99)) / 8.0; vCap = aCap; vI = aInfo; gl_Position = projectionMatrix * viewMatrix * p; }`;
+  vC = aInfo.y == 1.0 || aInfo.y == 5.0 ? aCol * aTint : aCol; vP = p.xyz; vUv = aInfo.x < 0.0 ? aCard.zw : (vec2(mod(aInfo.x, 8.0), floor(aInfo.x / 8.0)) + clamp(aCard.zw, 0.01, 0.99)) / 8.0; vCap = aCap; vI = aInfo; gl_Position = projectionMatrix * viewMatrix * p; }`;
 /** `kolysz`: wiatr rusza liśćmi. `ruch`: ciało z żywymi kończynami. */
 export const rzecz = (kolysz: boolean, ruch = false) => mat(VS_RZECZ(false), `
 varying vec3 vC, vN, vP; varying vec2 vUv; varying vec4 vCap; varying vec2 vI;
@@ -155,6 +155,10 @@ void main(){
   if (vI.x >= 0.0) { vec4 s = texture2D(tAtlas, vUv); if (s.a < 0.5) discard; c *= 0.42 + s.r * 1.02; if (s.g > 0.5) c = uAcc[int(vI.x + 0.5)] * (0.5 + s.r * 0.8); fl = 0.5; prz = 0.12; b = 0.75; }
   else if (vI.y == 1.0) { fl = 0.5; prz = 0.05; b = 0.3; }
   if (!gl_FrontFacing && vI.x < 0.0) n = -n;
+  // Dym: postrzępiony na brzegach; im jaśniejszy, tym rzadszy, a niebieskawy to para. Płomień: żółty w środku, czerwony na brzegach i u góry.
+  if (vI.y == 5.0) { vec3 V = cross(uRight, uUp); float rz = smoothstep(0.015, 0.09, vC.r), f = abs(dot(n, V)); vec2 q = vec2(dot(vP, uRight), dot(vP, uUp) - uTime * 0.7); float s = texture2D(tNoise, q / 26.0).r * 0.62 + texture2D(tNoise, q / 9.0 + 0.37).g * 0.38; if (f * f * 0.62 + (s - 0.5) * 2.6 < (vC.b > vC.r * 1.12 ? 0.42 : mix(0.13, 0.86, rz))) discard;
+    c = mix(vec3(0.010, 0.0085, 0.008), vec3(0.082, 0.078, 0.076), rz) * (0.45 + s * 1.1); if (vC.b > vC.r * 1.12) c = vec3(0.21, 0.23, 0.24) * (0.6 + s * 0.8); gl_FragColor = vec4(oswietl(c, n, vP, 1.0, 0.3), 0.2); return; }
+  if (vI.y == 4.0) { float f = abs(dot(n, cross(uRight, uUp))), g = smoothstep(0.25, 0.95, f) * vC.r; gl_FragColor = vec4(mix(mix(vec3(0.5, 0.035, 0.006), vec3(1.15, 0.2, 0.012), smoothstep(0.0, 0.4, g)), vec3(1.7, 0.72, 0.1), smoothstep(0.45, 0.95, g)), 0.2); return; }
   if (vI.y == 2.0) { gl_FragColor = vec4(c * (1.3 + 1.7 * uSwiec) * (0.85 + 0.15 * sin(uTime * 1.7 + vP.x)), 1.0); return; }
   if (vI.x < 0.0 && vI.y == 0.0) { vec3 q = floor(vP * 5.0); float z = texture2D(tNoise, vec2(q.x + q.y * 3.0, q.z + q.y * 7.0) / 256.0 * 3.0).b, g = texture2D(tNoise, vec2(vP.x + vP.y, vP.z - vP.y) / 12.0).g; c *= z > 0.88 ? 1.13 : z < 0.14 ? 0.88 : 1.0; 
     #ifndef RUCH

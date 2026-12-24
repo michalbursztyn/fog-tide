@@ -223,6 +223,8 @@ export class WidokKrainy {
     const wypad = strzela ? 0 : f.cios * w.r * 0.6, X = x + Math.cos(f.zwrot) * wypad, Z = z + Math.sin(f.zwrot) * wypad, machina = (MACHINY as string[]).includes(q.kto);
     const ruch: Ruch = { faza: f.faza, chod: f.chod, cios: f.cios, poza: machina ? f.droga : q.faza === 'walczy' ? 1 - f.chod : 0 };
     this.rysuj(q.kto, X, y - bieg(q.kto, w.skala, ruch), Z, f.zwrot, w.skala, w.barwa, 1, 0, ruch);
+    // Podpalacze niosą pochodnie
+    if (q.cel?.co === 'budynek' && q.kto !== 'katapulta') { const a = f.zwrot + 0.95, drga = 1 + Math.sin(this.czas * 11 + u.id) * 0.18; this.rysuj('plomien', X + Math.cos(a) * w.r * 0.95, y + (siada(q.kto) || q.kto === 'konny' ? 1.55 : 1.2), Z + Math.sin(a) * w.r * 0.95, u.id + this.czas * 2, 0.42 * drga); }
     // Kurz spod nóg walczących i z kruszonego muru
     if (bije && !strzela && od < 0.6 && u.id % 2 === 0) { const k = od / 0.6, d = w.r + 0.7; this.rysuj('klab', x + Math.cos(f.zwrot) * d + Math.sin(u.id) * k * 0.5, y + 0.15 + k * 1.1, z + Math.sin(f.zwrot) * d + Math.cos(u.id) * k * 0.5, u.id, (0.16 + k * 0.42) * (1 - k * 0.6), '#7a6c58', 0.8); }
   }

@@ -13,7 +13,7 @@ import type { Rodzaj } from './zasady';
 const K = 96, KAT = (2 * Math.PI) / K;
 const KIER = Array.from({ length: K }, (_, i) => ({ c: cos(i * KAT), s: sin(i * KAT) }));
 /** Te budynki mur otacza zawsze. Reszta to miejsca pracy na ziemi, w lesie, pod skałą i nad wodą. */
-export const W_MURZE = new Set<Rodzaj>(['chata', 'mlyn', 'warsztat', 'koszary', 'wieza', 'targ']);
+export const W_MURZE = new Set<Rodzaj>(['chata', 'mlyn', 'warsztat', 'koszary', 'wieza', 'targ', 'spichlerz', 'karczma']);
 /** Dookoła głównego budynku zostaje plac dla załogi, a między murem i domami przejście. */
 const PLAC = 12.5, PRZEJSCIE = 2.2;
 /** Tak daleko od cudzego muru musi stanąć budynek, żeby zmieścił się jeszcze jego własny. */

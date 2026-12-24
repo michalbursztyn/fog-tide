@@ -45,10 +45,11 @@ button:disabled{cursor:default;color:var(--dim)}
 #znaki .wielkie{border-color:var(--mark)}#znaki .wielkie svg{stroke:#f0cf8e}
 #znaki .legowisko{border-color:rgba(224,132,102,.75)}#znaki .legowisko svg{stroke:#f0b9a4}
 #znaki .bitwa{background:#7d2a1c;border-color:#f0b9a4;animation:bije 1s ease-in-out infinite alternate}#znaki .bitwa svg{stroke:#fff}
+#znaki .ogien{background:#8a3a12;border-color:#ffc27a;animation:bije .7s ease-in-out infinite alternate}#znaki .ogien svg{stroke:#ffe2b0}
 #znaki .boss{width:33px;height:33px;background:#3a1712;border-color:var(--zle)}
 #znaki .trzyma{border-color:var(--k)}
 @keyframes bije{to{box-shadow:0 0 0 4px rgba(224,132,102,.35)}}
-@media (prefers-reduced-motion:reduce){#znaki .bitwa{animation:none}}
+@media (prefers-reduced-motion:reduce){#znaki .bitwa,#znaki .ogien{animation:none}}
 #znaki svg{display:block;width:100%;fill:none;stroke:#e9e2d0;stroke-width:1.15;stroke-linejoin:round;stroke-linecap:round}
 .wybor{display:flex;flex-wrap:wrap;gap:4px}
 .wybor button{padding:5px 10px;border-radius:4px;background:rgba(233,226,208,.08);color:var(--dim)}
@@ -80,7 +81,7 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 #grupy b{color:#f1e6cc;font-variant-numeric:tabular-nums}#grupy kbd{margin-left:7px;font:600 11.5px Nun,sans-serif}
 #sztandary{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 #ramka{position:fixed;z-index:1;border:1.5px solid #f1e6cc;background:rgba(241,230,204,.1);pointer-events:none}
-#oddzialy{position:fixed;left:calc(50% + 108px);bottom:104px;transform:translateX(-50%);z-index:2;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center;width:min(760px,calc(100vw - 260px));padding:9px 12px 9px 14px;background:var(--night);border-radius:7px}
+#oddzialy{position:fixed;left:calc(50% + 108px);bottom:calc(104px + var(--rzad,0px));transform:translateX(-50%);z-index:2;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center;width:min(760px,calc(100vw - 260px));padding:9px 12px 9px 14px;background:var(--night);border-radius:7px}
 #oddzialy:empty{display:none}
 #oddzialy .kto b{display:block;color:#f1e6cc}#oddzialy .kto small{color:var(--dim)}#oddzialy .kto small{font-size:13px}
 #oddzialy .roty{display:flex;flex-wrap:wrap;gap:3px;max-height:70px;overflow:auto;scrollbar-width:none}
@@ -114,25 +115,27 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 .pasek i{display:block;height:100%;background:var(--mark)}
 
 #budowa:empty{display:none}
-#budowa{position:fixed;left:calc(50% + 108px);bottom:38px;transform:translateX(-50%);display:flex;gap:3px;padding:4px;background:var(--night);border-radius:7px;max-width:calc(100vw - 260px);overflow-x:auto;scrollbar-width:none}
-#budowa button{position:relative;min-width:92px;padding:8px 26px 7px 11px;border-radius:4px;text-align:left;line-height:1.25;white-space:nowrap}
+#budowa{position:fixed;width:max-content;left:calc(50% + 108px);bottom:38px;transform:translateX(-50%);display:flex;gap:3px;padding:4px;background:var(--night);border-radius:7px;max-width:calc(100vw - 260px);overflow-x:auto;scrollbar-width:none}
+#budowa button{position:relative;flex:none;min-width:92px;padding:8px 26px 7px 11px;border-radius:4px;text-align:left;line-height:1.25;white-space:nowrap}
 #budowa button:hover{background:rgba(233,226,208,.08)}
 #budowa small{display:block;color:var(--dim);font-size:12.5px;font-variant-numeric:tabular-nums}
 #budowa kbd{position:absolute;right:8px;top:7px;font:600 11.5px Nun,sans-serif;color:var(--dim)}
 #budowa .nie{color:var(--dim)}#budowa .nie small{color:var(--zle)}
 #budowa .inny{margin-left:7px}
+/* Gdy budynki nie mieszczą się w jednym rzędzie, stoją w dwóch równych */
+#budowa.dwa{display:grid;gap:1px 3px}#budowa.dwa button{padding-top:5px;padding-bottom:4px}#budowa.dwa kbd{top:5px}#budowa.dwa .inny{margin-left:0}
 #dymek{position:fixed;z-index:6;max-width:290px;padding:8px 12px;background:rgba(13,14,13,.94);border-radius:5px;pointer-events:none;font-size:13.5px}
 #dymek b{display:block}#dymek p{color:var(--dim)}
-#wiesci{position:fixed;left:calc(50% + 108px);bottom:118px;transform:translateX(-50%);display:grid;gap:5px;justify-items:center;pointer-events:none}
+#wiesci{position:fixed;left:calc(50% + 108px);bottom:calc(118px + var(--rzad,0px));transform:translateX(-50%);display:grid;gap:5px;justify-items:center;pointer-events:none}
 #wiesci p{padding:7px 16px;background:var(--night);border-radius:5px;transition:opacity .5s}
 #wiesci .pilne{color:var(--zle)}
 #pomoc{position:fixed;left:232px;right:0;bottom:11px;text-align:center;font-size:12.5px;text-shadow:0 1px 3px #000,0 0 8px #000;pointer-events:none}
-.wojsko #wiesci{bottom:218px}.wojsko #panel{max-height:calc(100vh - 368px)}
+.wojsko #wiesci{bottom:calc(218px + var(--rzad,0px))}.wojsko #panel{max-height:calc(100vh - 368px)}
 .czysto #lewa,.czysto #podpisy,.czysto #znaki,.czysto #sztandary,.czysto #rog,.czysto aside,.czysto nav,.czysto section,.czysto #dalej,.czysto #pomoc,.czysto #wiesci{display:none!important}
 @media (max-width:1180px){
   #zasoby div{padding:7px 11px 8px;min-width:0}#zasoby b{font-size:21px}
   #mapa{width:168px;height:168px}#rog{left:12px;bottom:12px}
-  #budowa{left:192px;right:12px;max-width:none;transform:none}#oddzialy{left:192px;right:12px;width:auto;transform:none;bottom:80px}#budowa button{min-width:84px;padding:7px 24px 7px 9px}#pomoc{display:none}#budowa{bottom:12px}#panel{max-height:calc(100vh - 240px)}
+  #budowa{left:192px;right:12px;width:auto;max-width:none;transform:none}#oddzialy{left:192px;right:12px;width:auto;transform:none;bottom:calc(80px + var(--rzad,0px))}#budowa button{min-width:84px;padding:7px 24px 7px 9px}#pomoc{display:none}#budowa{bottom:12px}#panel{max-height:calc(100vh - 240px)}
 }
 @media (max-width:760px){
   #lewa{left:8px;right:8px;top:8px;justify-items:stretch}#zasoby div{flex:1}#dalej{max-width:none}#wiesci{bottom:144px;width:92vw}

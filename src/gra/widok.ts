@@ -6,8 +6,9 @@ import type { Scena } from '../mapa/scena';
 import { opis, przeswit, type Lokacja } from './lokacje';
 import { opisLudu, rozmiar, type Lud } from './ludy';
 import type { Ruch } from './modeleCialo';
-import { DYM, FACHY, MODELE, modelBudynku, modelDworu, modelPola, schody as modelSchodow, type Fach } from './modele';
+import { DYM, FACHY, modelBudynku, modelDworu, modelPola, schody as modelSchodow, type Fach } from './modele';
 import { TURKUS } from './modeleOdnog';
+import { zbuduj } from './modeleOgnia';
 import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
 import { bieg, dogon, krokow, praca, skrec } from './widokRuchu';
 import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
@@ -19,6 +20,7 @@ import { PROMIEN_DWORU, type Budynek, type Osada, type Stan } from './stan';
 import { DRZEWA, dlugosc, naDrodze, type Schody } from './teren';
 import { samObrot } from './ukladanie';
 import { WidokKrainy } from './widokKrainy';
+import { WidokOgnia } from './widokOgnia';
 import { PO_SCHODACH, Podswietlenie, WOLNE } from './widokStawiania';
 import { OCZEK } from './mgla';
 import { BUDYNKI, OS_OSADY, SKARBOW, type Ktokolwiek, type Rodzaj } from './zasady';
@@ -27,9 +29,9 @@ import { BUDYNKI, OS_OSADY, SKARBOW, type Ktokolwiek, type Rodzaj } from './zasa
 export const BARWY = ['#c2452b', '#4a82ad'];
 /** Główny budynek patrzy w stronę, z której na początku patrzy gracz. */
 export const OBROT_DWORU = OS_OSADY;
-const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik', przystan: 'rolnik' };
+const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik', przystan: 'rolnik', karczma: 'rzemieslnik' };
 const NAJWIECEJ = 420, NAJWIECEJ_KREGOW = 500;
-const CHOD = 2.1;
+const CHOD = 2.1, Z_WIADREM = 4.4;
 const GORA = new THREE.Vector3(0, 1, 0), BOK = new THREE.Vector3(0, 0, 1);
 
 interface Ludek {
@@ -54,6 +56,7 @@ export class Widok {
   private readonly ludzie = new Map<number, Ludek[]>();
   private readonly tlum = new Map<string, { m: THREE.InstancedMesh; ile: number; ruch: THREE.InstancedBufferAttribute | null }>();
   private readonly kraina: WidokKrainy;
+  private readonly pozary: WidokOgnia;
   private wersja = -1;
   private odLudzi = 0;
   private nr = 0;
@@ -71,7 +74,8 @@ export class Widok {
     this.podglad.userData.bezCienia = true;
     scena.scene.add(this.grupa, this.podglad);
     this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY);
-    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'pocisk', 'slad', 'woz', 'klab', ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
+    this.pozary = new WidokOgnia(s, this.rysuj.bind(this));
+    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'pocisk', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
       const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, this.material(g), NAJWIECEJ);
       m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
       this.grupa.add(m); this.tlum.set(f, { m, ile: 0, ruch: g.hasAttribute('aStaw') ? (g.getAttribute('aCap') as THREE.InstancedBufferAttribute) : null });
@@ -135,7 +139,7 @@ export class Widok {
   private zNazwa(nazwa: string, ile = 1, barwa?: string): THREE.BufferGeometry {
     const klucz = `${nazwa}|${ile}|${barwa ?? ''}`;
     let g = this.geo.get(klucz);
-    if (!g) this.geo.set(klucz, (g = this.ubierz(MODELE[nazwa]().geometria(), ile, barwa)));
+    if (!g) this.geo.set(klucz, (g = this.ubierz(zbuduj(nazwa).geometria(), ile, barwa)));
     return g;
   }
   private ubierz(g: THREE.BufferGeometry, ile: number, barwa = '#ffffff'): THREE.BufferGeometry {
@@ -193,7 +197,7 @@ export class Widok {
   }
   /** Wiele takich samych rzeczy naraz, na przykład kawałki muru. */
   private wiele(nazwa: string, gdzie: Kawalek[], barwa: string): THREE.InstancedMesh {
-    const m = new THREE.InstancedMesh(this.ubierz(MODELE[nazwa]().geometria(), gdzie.length, barwa), this.scena.mat.stoi, gdzie.length);
+    const m = new THREE.InstancedMesh(this.ubierz(zbuduj(nazwa).geometria(), gdzie.length, barwa), this.scena.mat.stoi, gdzie.length);
     m.userData.cien = this.scena.mat.cien; m.userData.wlasne = true;
     gdzie.forEach((p, i) => m.setMatrixAt(i, this.ustaw(p.x, p.y, p.z, p.kat, p.sx, p.sy, p.sz, p.wznosi)));
     m.computeBoundingSphere();
@@ -256,15 +260,17 @@ export class Widok {
     const lany = this.lany();
     for (const b of s.budynki) {
       if (!this.znana(s.osada(b.osada).gracz, b)) continue;
-      const o = s.osada(b.osada), op = BUDYNKI[b.rodzaj], lan = lany.get(b.id), model = b.schody ? 'schody' : lan ? modelPola(lan.nr, lan.boki, b.id) : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'));
-      const etap = b.budowa ? 1 + Math.floor((1 - b.budowa / op.praca) * 3) : 4, klucz = `${model}|${etap}`;
+      const o = s.osada(b.osada), op = BUDYNKI[b.rodzaj], lan = lany.get(b.id), caly = b.schody ? 'schody' : lan ? modelPola(lan.nr, lan.boki, b.id) : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'));
+      // Im więcej spłonęło, tym czarniejszy; w miarę odbudowy wraca do dawnego wyglądu
+      const spalony = !b.spalone && !b.ogien ? 0 : b.budowa ? Math.min(3, Math.ceil(b.budowa / op.praca)) : Math.min(3, Math.round(b.spalone * 3)), model = spalony ? `${caly}~${spalony}` : caly;
+      const etap = b.budowa && !b.spalone ? 1 + Math.floor((1 - b.budowa / op.praca) * 3) : 4, klucz = `${model}|${etap}|${b.ogien ? 'o' : b.budowa ? 'b' : ''}`;
       wymien(`b${b.id}`, klucz, b.x, b.z, op.r, () => {
         if (b.schody) return { klucz, rzeczy: [this.schody(b.schody, etap / 4)], y: b.schody.yDol, dym: [] };
         // Pomost wychodzi poza obrys budynku, więc trzciny znikają też nad wodą
         if (b.rodzaj === 'przystan') { const c = Math.cos(b.obrot), k = Math.sin(b.obrot); for (const d of [2.5, 5]) scena.oczysc(b.x + c * d, b.z + k * d, 2); scena.przerzedz(b.x, b.z, 6); }
-        const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, b.budowa ? 0.12 + etap * 0.2 : 1, undefined, b.rodzaj === 'przystan' ? 9 : undefined, undefined, lan ? obrysBudynku(b) : undefined), wynik: Postawiony = { klucz, ...p, dym: b.budowa ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
+        const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, etap < 4 ? 0.12 + etap * 0.2 : spalony === 3 && !lan ? 0.6 : 1, undefined, b.rodzaj === 'przystan' ? 9 : undefined, undefined, lan ? obrysBudynku(b) : undefined), wynik: Postawiony = { klucz, ...p, dym: b.budowa || b.ogien ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
         if (b.budowa && b.rodzaj !== 'pole') { const m = this.jeden(this.zNazwa('rusztowanie')), k = op.r / 2.4; m.setMatrixAt(0, this.ustaw(b.x, p.y, b.z, b.obrot, k, 1, k)); m.computeBoundingSphere(); wynik.rzeczy.push(m); }
-        if (b.rodzaj === 'mlyn' && !b.budowa) { wynik.smigla = this.jeden(this.zNazwa('smigla'), false); wynik.smigla.frustumCulled = false; wynik.rzeczy.push(wynik.smigla); }
+        if (b.rodzaj === 'mlyn' && !b.budowa && spalony < 2) { wynik.smigla = this.jeden(this.zNazwa('smigla'), false); wynik.smigla.frustumCulled = false; wynik.rzeczy.push(wynik.smigla); }
         return wynik;
       });
     }
@@ -384,7 +390,9 @@ export class Widok {
   private swiatla(): void {
     const l: { x: number; z: number; y: number; r: number; kol: [number, number, number] }[] = [];
     for (const o of this.s.osady) if (this.znana(o.gracz, o)) l.push({ x: o.x, z: o.z, y: this.s.teren.swiat.wys(o.x, o.z) + 2, r: 10 + o.poziom * 2, kol: o.odnoga === 'latarnicy' ? [TURKUS[0] * 0.8, TURKUS[1] * 0.8, TURKUS[2] * 0.8] : o.kierunek === 'rzemioslo' ? [1, 0.36, 0.07] : [0.8, 0.38, 0.1] });
-    for (const b of this.s.budynki) if (!b.budowa && this.znana(this.s.osada(b.osada).gracz, b) && ['chata', 'warsztat', 'koszary', 'targ', 'wieza'].includes(b.rodzaj)) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + 1, r: 5.5, kol: [0.42, 0.2, 0.05] });
+    // Pożary obok siebie świecą razem, więc każdy z osobna słabiej
+    const razem = (b: Budynek): number => 1.1 / (0.6 + this.s.budynki.reduce((n, q) => n + (q.ogien && Math.hypot(q.x - b.x, q.z - b.z) < 15 ? 0.55 : 0), 0));
+    for (const b of this.s.budynki) if (!b.budowa && this.znana(this.s.osada(b.osada).gracz, b) && (b.ogien || ['chata', 'warsztat', 'koszary', 'targ', 'wieza', 'karczma'].includes(b.rodzaj))) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + (b.ogien ? 2.2 : 1), r: b.ogien ? (b.rodzaj === 'pole' ? 10 : 13) : b.rodzaj === 'karczma' ? 7 : 5.5, kol: b.ogien ? (([1.05, 0.4, 0.07] as const).map((v) => v * razem(b)) as [number, number, number]) : [0.42, 0.2, 0.05] });
     for (const q of this.s.kraina.lokacje) {
       if (!this.zna(q)) continue;
       const swieci = q.budowa === 0 && q.zaloga ? { smolarnia: 7, popielarnia: 7, wapiennik: 8, kopalnia: 6, straznica: 12, zielarka: 6 }[q.typ as string] ?? 9 : q.typ === 'tulacze' && !q.pusta ? 7 : 0;
@@ -423,8 +431,9 @@ export class Widok {
     for (const o of this.s.osady) {
       const mam = this.ludzie.get(o.id) ?? [], trzeba: { fach: Ludek['fach']; praca: number }[] = [];
       for (const b of this.s.budynkiOsady(o.id)) for (let i = 0; i < b.pracuje; i++) trzeba.push({ fach: FACH[b.rodzaj] ?? 'wolny', praca: b.id });
-      const plac = this.s.budynkiOsady(o.id).filter((b) => b.budowa);
-      for (let i = 0; i < o.wolni; i++) trzeba.push({ fach: 'wolny', praca: plac.length ? plac[i % plac.length].id : 0 });
+      // Najpierw do pożaru, potem na budowę
+      const plac = this.s.budynkiOsady(o.id).filter((b) => b.budowa), gasza = this.s.budynkiOsady(o.id).flatMap((b) => Array<number>(b.ogien ? b.gasi : 0).fill(b.id));
+      for (let i = 0; i < Math.max(o.wolni, gasza.length); i++) trzeba.push({ fach: 'wolny', praca: gasza[i] ?? (plac.length ? plac[i % plac.length].id : 0) });
       const zostaje: Ludek[] = [], brak: typeof trzeba = [], wolne = [...mam];
       for (const t of trzeba) { const i = wolne.findIndex((l) => l.praca === t.praca && l.fach === t.fach); if (i >= 0) zostaje.push(...wolne.splice(i, 1)); else brak.push(t); }
       for (const t of brak) {
@@ -441,11 +450,18 @@ export class Widok {
     const { s } = this, o = s.osada(l.osada), los = hash(l.nr, Math.floor(s.czas * 4) + 7, 11), kat = hash(l.nr, Math.floor(s.czas * 4), 12) * 6.283;
     const b = l.praca ? s.budynek(l.praca) : undefined, obok = (p: Punkt, r: number): Punkt => ({ x: p.x + Math.cos(kat) * r, z: p.z + Math.sin(kat) * r });
     if (!l.wPracy) {
+      if (b?.ogien) { l.wPracy = true; l.czeka = 0; const d = this.prosto(l, b) ? [{ x: l.x, z: l.z }, b] : this.droga(o, b), ile = dlugosc(d) - BUDYNKI[b.rodzaj].r - 0.9 + los * 0.7; if (ile > 0.5) this.idz(l, [naDrodze(d, ile * 0.5), naDrodze(d, ile)]); return; }
       const gdzie = b ?? s.budynkiOsady(o.id)[Math.floor(los * s.budynkiOsady(o.id).length)];
       l.wPracy = true; l.czeka = 1 + los * 3;
       if (!gdzie) { const p = obok(o, PROMIEN_DWORU[2] + 1 + los * 4); if (this.wolno(p)) this.idz(l, [p]); return; }
       const d = this.droga(o, gdzie);
       if (d.length) this.idz(l, d);
+      return;
+    }
+    if (b?.ogien) {
+      // Chlusnął z wiadra, więc biegnie po wodę: do studni, a gdy jej nie ma, pod główny budynek
+      const w = s.ogien.studnia(o.gracz, b) ?? o, d = this.prosto(l, w) ? [{ x: l.x, z: l.z }, w] : [...this.droga(o, l)].reverse(), ile = Math.min(dlugosc(d) - 1.4, 16);
+      l.wPracy = false; l.czeka = 0.3 + los * 0.5; if (ile > 1) this.idz(l, [naDrodze(d, ile * 0.5), naDrodze(d, ile)]);
       return;
     }
     if (b && !b.budowa && los < 0.72) {
@@ -485,26 +501,27 @@ export class Widok {
     const { s } = this, odkryto = this.nowaMgla(odRazu);
     // Zburzona osada znika od razu razem ze swoimi ludźmi
     const zmiana = this.wersja !== s.wersja;
-    if (odkryto || this.wersja !== s.wersja || s.budynki.some((b) => b.budowa) || s.osady.some((o) => o.umacnia) || s.kraina.lokacje.some((l) => l.budowa) || this.murSieZmienil()) { this.wersja = s.wersja; this.odswiez(); }
+    if (odkryto || this.wersja !== s.wersja || s.budynki.some((b) => b.budowa || b.ogien) || s.osady.some((o) => o.umacnia) || s.kraina.lokacje.some((l) => l.budowa) || this.murSieZmienil()) { this.wersja = s.wersja; this.odswiez(); }
     if ((this.odLudzi -= dt) <= 0 || zmiana) { this.odLudzi = 0.5; this.przydziel(); }
     this.tlum.forEach((t) => (t.ile = 0));
     const blisko = this.scena.jest.widok < 230;
     for (const lista of this.ludzie.values()) for (const l of lista) {
-      const idzie = l.droga.length > 0, skala = 1.15;
-      l.chod = dogon(l.chod, idzie ? 1 : 0, dt * 6); if (idzie) l.faza += krokow(l.fach, skala, dt * CHOD);
+      const idzie = l.droga.length > 0, skala = 1.15, bud = l.praca ? s.budynek(l.praca) : undefined, tempo = bud?.ogien ? Z_WIADREM : CHOD;
+      l.chod = dogon(l.chod, idzie ? (bud?.ogien ? 1.35 : 1) : 0, dt * 6); if (idzie) l.faza += krokow(l.fach, skala, dt * tempo);
       if (idzie) {
-        l.przeszedl += dt * CHOD;
+        l.przeszedl += dt * tempo;
         const p = naDrodze(l.droga, l.przeszedl);
         l.x = p.x; l.z = p.z; if (l.razem > 0.2) l.kat = p.kat;
-        if (l.przeszedl >= l.razem) l.droga = [];
+        if (l.przeszedl >= l.razem) { l.droga = []; if (bud?.ogien && l.wPracy) { l.czeka = 1.4; l.kat = Math.atan2(bud.z - l.z, bud.x - l.x); } }
       } else if ((l.czeka -= dt) <= 0) this.dalej(l);
       if (!blisko || !this.widzi(l)) continue;
       l.zwrot = skrec(l.zwrot, l.kat, dt * 7);
-      const b = l.praca ? this.stoi.get(`b${l.praca}`) : undefined, bud = l.praca ? s.budynek(l.praca) : undefined;
+      const b = l.praca ? this.stoi.get(`b${l.praca}`) : undefined;
       let y = s.teren.podNogami(l.x, l.z);
       if (b && bud && bud.rodzaj === 'pole' && Math.hypot(bud.x - l.x, bud.z - l.z) < 3.2) y = Math.max(y, b.y + 0.1);
       // Przy swoim miejscu pracy macha narzędziem, dopóki nie pójdzie dalej
       const robi = bud && l.wPracy && !idzie && Math.hypot(bud.x - l.x, bud.z - l.z) < (BUDYNKI[bud.rodzaj].zasieg ?? 0) + 5, ruch: Ruch = { faza: l.faza, chod: l.chod, cios: robi ? praca(this.czasDymu * 0.62 + l.nr * 0.37) : 0 };
+      if (bud?.ogien && robi) this.pozary.woda(l.x, l.z, bud, l.nr);
       this.rysuj(l.fach, l.x, y - bieg(l.fach, skala, ruch), l.z, l.zwrot, skala, BARWY[s.osada(l.osada).gracz], 1, 0, ruch);
     }
     for (const w of s.wyprawy) {
@@ -526,6 +543,7 @@ export class Widok {
     this.pokazKregi();
     this.scena.opary(this.kraina.opary);
     this.czasDymu += dt;
+    this.pozary.klatka(dt, this.scena.jest.widok, (p) => this.widzi(p), (b) => this.stoi.get(`b${b.id}`)?.y);
     for (const p of this.stoi.values()) {
       if (blisko) p.dym.forEach((d, i) => { for (let k = 0; k < 5; k++) { const t = (this.czasDymu * 0.16 + k / 5 + i * 0.13) % 1; this.rysuj('klab', d.x + t * t * 2.6 + Math.sin(t * 7 + k) * 0.15, d.y + t * 4.2, d.z + t * 0.9, k * 2 + t, 0.16 + Math.sin(Math.min(1, t * 1.15) * Math.PI) * 0.42, '#6f6b66', 0.5 + t * 0.5); } });
     }

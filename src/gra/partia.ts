@@ -72,7 +72,7 @@ export function odcisk(s: Stan): number {
   return h >>> 0;
 }
 
-const LICZBY = ['osada', 'budynek', 'lokacja', 'cel', 'oddzial', 'naRote', 'naOsade', 'ilu'], TYPY = ['buduj', 'ulepsz', 'kop', 'handluj', 'poddaj', 'przyjmij', 'osadnicy', 'szkol', 'umocnij', 'wstrzymaj', 'rozbierz', 'zbadaj', 'poluj', 'zajmij', 'wycofaj', 'zawroc', 'posel', 'popros', 'zlup', 'marsz', 'stoj', 'dodomu', 'podziel', 'polacz', 'zbiorka'];
+const LICZBY = ['osada', 'budynek', 'lokacja', 'cel', 'oddzial', 'naRote', 'naOsade', 'naBudynek', 'ilu'], TYPY = ['buduj', 'ulepsz', 'kop', 'handluj', 'poddaj', 'przyjmij', 'osadnicy', 'szkol', 'umocnij', 'wstrzymaj', 'rozbierz', 'zbadaj', 'poluj', 'zajmij', 'wycofaj', 'zawroc', 'posel', 'popros', 'zlup', 'marsz', 'stoj', 'dodomu', 'podziel', 'polacz', 'zbiorka'];
 /** Z większą liczbą oddziałów w jednym rozkazie nikt nie gra, a z sieci może przyjść wszystko. */
 const ROT = 200;
 /** Czy to, co przyszło z sieci, wygląda jak rozkaz. Czy wolno go wykonać, rozstrzygają potem zasady. */

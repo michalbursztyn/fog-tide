@@ -108,6 +108,7 @@ export function atak(s: Stan, g: number, cel: Osada, roty: Rota[]): string {
   if (b?.kto === g) { const p = jakIdzie(s, b); h += `<h3>Trwa bitwa</h3>${p ? `<p class="prognoza ${p.wygrana ? 'plus' : 'minus'}"><b>${p.wygrana ? 'Masz przewagę.' : 'Obrońcy mają przewagę. Możesz się jeszcze wycofać.'}</b></p>` : ''}`; }
   h += '<h3>Atak</h3>';
   h += widac ? atakZaznaczonymi(s, g, roty, cel.id, ile(stoi)) : roty.length ? akcja('atakuj', 'Zaatakuj zaznaczonymi', `${duza(sklad(s.wojna.sklad(roty)))}.`, null) : '<p>Zaznacz oddziały i kliknij osadę prawym przyciskiem.</p>';
+  h += '<p>Nie musisz od razu szturmować. Prawy przycisk na polu albo domu poza murem wysyła oddział z ogniem: spali to, zabierze łup i wróci.</p>';
   return `${h}<p>Zburzona osada oddaje część zapasów, materiał z budynków i jeńców. Powie Ci też, gdzie są pozostałe.</p>${sojusznicy(s, g, cel)}`;
 }
 
