@@ -3,6 +3,7 @@ import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import { G, Kolejka, N, lin, pole, type Punkt, type Swiat } from '../mapa/swiat';
 import type { Rozsyp } from '../mapa/rozsyp';
 import { noise } from '../mapa/szum';
+import { odObrysu, type Obrys } from './obrys';
 
 /** Te rodzaje roślin liczą się drwalowi jako drzewo. */
 export const DRZEWA = new Set([
@@ -93,6 +94,22 @@ export class Teren {
     if (max - min > spadek) return 'Za stromo';
     const znak = this.swiat.znaki.find((p) => hypot(p.x - x, p.z - z) < Math.min(p.r, 9) + r);
     return znak ? 'Tego miejsca lepiej nie ruszać' : null;
+  }
+
+  /** To samo dla prostokąta, na którym stanie budynek: sprawdza tylko ziemię, która naprawdę znajdzie się pod nim. */
+  przeszkodaPod(q: Obrys, spadek: number, brodzi = 0): string | null {
+    const c = cos(q.kat), k = sin(q.kat), brzeg = Math.max(q.a, q.b) + 2;
+    if (q.x < brzeg || q.z < brzeg || q.x > N - brzeg || q.z > N - brzeg) return 'Za blisko krańca mapy';
+    let min = 1e9, max = -1e9;
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+      // Same rogi mogą wisieć: wyrównuje je podmurówka
+      const u = ((q.a - 0.35) * i) / 3, w = ((q.b - 0.35) * j) / 3, x = q.x + u * c - w * k, z = q.z + u * k + w * c;
+      if (this.woda(x, z) > (brodzi || -0.05)) return 'Za mokro';
+      const y = this.swiat.wys(x, z);
+      min = Math.min(min, y); max = Math.max(max, y);
+    }
+    if (max - min > spadek) return 'Za stromo';
+    return this.swiat.znaki.some((p) => odObrysu(q, p.x, p.z) < Math.min(p.r, 9)) ? 'Tego miejsca lepiej nie ruszać' : null;
   }
 
   /** Najbliższe pole, po którym da się iść. */
@@ -219,8 +236,9 @@ export class Teren {
   // ───────── Wojsko w polu ─────────
   /** Gdzie stoją budynki: żołnierze je obchodzą, ale nikt przez nie nie utknie, bo tylko podnoszą koszt drogi. */
   private readonly dom = new Uint8Array(N * N);
-  zabuduj(kola: { x: number; z: number; r: number }[]): void {
+  zabuduj(kola: { x: number; z: number; r: number }[], obrysy: Obrys[]): void {
     this.dom.fill(0);
+    for (const q of obrysy) { const r = Math.ceil(hypot(q.a, q.b)); for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const i = pole(q.x + a, q.z + b); if (!odObrysu(q, (i % N) + 0.5, ((i / N) | 0) + 0.5)) this.dom[i] = 1; } }
     for (const k of kola) for (let b = -Math.ceil(k.r); b <= k.r; b++) for (let a = -Math.ceil(k.r); a <= k.r; a++) if (hypot(a, b) <= k.r) this.dom[pole(k.x + a, k.z + b)] = 1;
   }
   zabudowane(x: number, z: number): boolean { return this.dom[pole(x, z)] === 1; }
@@ -308,6 +326,11 @@ const wygladz = (surowa: Punkt[]): Punkt[] => surowa
 function stopien(s: Schody, x: number, z: number): number {
   const t = ((x - s.dol.x) * cos(s.kat) + (z - s.dol.z) * sin(s.kat)) / s.dlugosc;
   return s.yDol + (s.yGora - s.yDol) * Math.min(1, Math.max(0, t));
+}
+/** Czy budynek stanąłby na schodach albo tuż przy nich, tak że nie dałoby się na nie wejść. */
+export function schodyObok(s: Schody, q: Obrys): boolean {
+  for (let t = 0; t <= s.dlugosc; t += 0.5) if (odObrysu(q, s.dol.x + cos(s.kat) * t, s.dol.z + sin(s.kat) * t) < 1.2) return true;
+  return false;
 }
 /** Odległość punktu od odcinka schodów. */
 export function odSchodow(s: Schody, x: number, z: number): number {

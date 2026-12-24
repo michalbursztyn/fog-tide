@@ -3,6 +3,7 @@
 import { cos, hypot, sin } from '../mapa/liczby';
 import { BOR, KOSCI, LEGI, N, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, type Punkt } from '../mapa/swiat';
 import { LUD, type RozkazLudu, type Sprawa } from './ludy';
+import { odObrysu, type Obrys } from './obrys';
 import type { Rota } from './pole';
 import type { Osada, Stan } from './stan';
 import { dlugosc, naDrodze, type Teren } from './teren';
@@ -207,6 +208,8 @@ export class Kraina {
   }
   /** Czy miejsce jest zajęte przez lokację. */
   zajete(x: number, z: number, r: number): boolean { return this.lokacje.some((l) => odl(l, { x, z }) < opis(l).r + r && !(l.pusta || (opis(l).rodzaj === 'stado' && !l.sztuk))); }
+  /** To samo dla prostokąta, na którym ma stanąć budynek. */
+  zajetePod(q: Obrys): boolean { return this.lokacje.some((l) => odObrysu(q, l.x, l.z) < opis(l).r && !(l.pusta || (opis(l).rodzaj === 'stado' && !l.sztuk))); }
   /** Ludzie gracza, którzy idą do tego miejsca albo już w nim są. */
   idzie(g: number, miejsce: number): Oddzial | undefined { return this.oddzialy.find((q) => q.gracz === g && q.miejsce === miejsce && q.faza !== 'powrot'); }
   /** Czy to miejsce da się obsadzić. */

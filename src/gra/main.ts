@@ -23,17 +23,20 @@ import { atak, ilu, jakIdzie, obrona, szkolenie, umocnienia, widoczni, zagrozeni
 import { czytaj, pisz, zapisana } from './pamiec';
 import { Partia, Powtorka, WERSJA, odcisk, type Zapis } from './partia';
 import { Samouczek, bezRak, type Widziane } from './samouczek';
-import { PROMIEN_DWORU, Stan, obrotBudynku, type Budynek, type Osada, type Rozkaz, type Zdarzenie } from './stan';
+import { obrys, rzedy, styk, type Miejsce } from './obrys';
+import { PROMIEN_DWORU, Stan, type Budynek, type Osada, type Rozkaz, type Zdarzenie } from './stan';
 import type { Probka } from './syntezator';
 import { srodek, type Rota } from './pole';
 import { Teren, dlugosc } from './teren';
+import { dosun, samObrot, wObrocie } from './ukladanie';
 import { ile } from './walka';
 import { BARWY, Widok } from './widok';
 import { Choragiewki, Minimapa } from './widokMapy';
+import { MiejscaOsad } from './widokStawiania';
 import type { ZdarzenieWojny } from './wojna';
 import { Wspolna, ZLA_WERSJA, powitanie, type Wiesc } from './wspolna';
 import {
-  BUDYNKI, DRZEW_NA_DRWALA, JEDNOSTKI, KIERUNKI, KIERUNKOW, KOMPANIA, KURS, MOCE, ODNOG, ODNOGI, WYKOP, odnogi, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, RODZAJE,
+  BOKOW_LANU, BUDYNKI, DRZEW_NA_DRWALA, JEDNOSTKI, KIERUNKI, KIERUNKOW, KOMPANIA, KURS, MOCE, ODNOG, ODNOGI, WYKOP, odnogi, POZIOMY_OSADY, PREMIA_LANU, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, RODZAJE,
   SKARBOW, SKARBY, SZLAKOW, TIK, TROFEA, WIELKIE, WIEZA_BIJE, WIEZA_WYZEJ, WIEZ, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZOSTAJE, type Jednostka, type Kierunek, type Odnoga, type Rodzaj,
 } from './zasady';
 
@@ -67,7 +70,8 @@ const dowodzi = new Dowodzenie({ get stan() { return stan; }, get widok() { retu
 let trudnosc = czytaj<number>('rywal') ?? 1;
 const ZERO = { zburzone: 0, stracone: 0, bossy: 0, polegli: 0, pokonani: 0 };
 let wynik = { ...ZERO }, kronika = new Kronika();
-let obrot = 0, mysz = { x: 0, y: 0, nad: false };
+/** Obrót wybrany klawiszem; bez niego budynek sam równa do sąsiadów. Trzymany Ctrl wyłącza dosuwanie. */
+let wlasnyKat: number | null = null, bezDosuwania = false, mysz = { x: 0, y: 0, nad: false };
 
 const nastepna = () => UKLADY_GRY[(UKLADY_GRY.indexOf(uklad) + 1) % UKLADY_GRY.length];
 const noweId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (v) => v.toString(36)).join('');
@@ -305,8 +309,8 @@ const pokaz = (l: Lokacja) => ` <button data-l="${l.id}">Pokaż</button>`;
 /** Jedna rada naraz: najpierw to, co grozi, potem następny krok rozwoju. */
 function rada(): string {
   if (tryb?.typ === 'zbiorka') return 'Kliknij miejsce, w którym mają się zbierać nowi żołnierze.';
-  if (tryb?.typ === 'osadnicy') return 'Kliknij miejsce na nową osadę. Obręcze pokazują dobre miejsca, ale możesz wybrać też inne.';
-  if (tryb?.typ === 'buduj') return tryb.rodzaj === 'schody' ? 'Kliknij krawędź między poziomami. Schody otwierają przejście na taras, na którym da się budować.' : 'Zielone kropki: tu stanie od razu. Pomarańczowe: najpierw trzeba wejść tam schodami.';
+  if (tryb?.typ === 'osadnicy') return 'Osadę założysz wszędzie, gdzie ziemia świeci na zielono; widać to też na małej mapie. Obręcze podpowiadają dobre miejsca.';
+  if (tryb?.typ === 'buduj') return tryb.rodzaj === 'schody' ? 'Kliknij krawędź między poziomami. Schody otwierają przejście na taras, na którym da się budować.' : `Na zielonej ziemi stanie od razu, a im jaśniejsza, tym lepsza. Na pomarańczowej najpierw trzeba schodów.${RZEDAMI(tryb.rodzaj) ? ' Przeciągnij, a stanie cały rząd.' : ''}`;
   const g = stan.gracze[JA], os = stan.osadyGracza(JA), o = os[0], b = stan.budynki.filter((q) => stan.osada(q.osada).gracz === JA), ma = (r: Rodzaj) => b.filter((q) => q.rodzaj === r).length;
   if (g.bilans.zywnosc < 0 && g.zywnosc < 45) return g.zywnosc <= 0 ? 'Głód: ludzie odchodzą. Postaw pola albo wstrzymaj inną pracę, żeby ktoś mógł je obsadzić.' : 'Żywności ubywa. Postaw kolejne pole i zostaw na nie 3 wolnych ludzi.';
   const rece = bezRak(stan, JA);
@@ -468,7 +472,7 @@ function panelBudynku(b: Budynek): string {
   let h = `<button class="x" data-a="zamknij" aria-label="Zamknij">×</button><h2>${op.nazwa}</h2><p>${o.nazwa}${moj ? '' : ', osada rywala'}. ${op.opis}</p>`;
   if (b.budowa) h += `${pasekPracy(1 - b.budowa / op.praca)}<p>${o.wolni ? `Budują wolni mieszkańcy: ${o.wolni}.` : 'Nikt nie jest wolny, więc budowa idzie bardzo powoli.'}</p>`;
   else if (op.ludzie) {
-    const q = stan.ocena(o, b.rodzaj, b.x, b.z, b.id), ile = Stan.zMinuty(b.rodzaj);
+    const q = stan.ocena(o, b.rodzaj, b.x, b.z, b.obrot, b.id), ile = Stan.zMinuty(b.rodzaj);
     h += `<dl><dt>Pracuje</dt><dd>${b.pracuje} z ${stan.rak(o.gracz, b.rodzaj)}</dd>${ile ? `<dt>Daje na minutę</dt><dd>${(ile * b.wydajnosc).toFixed(1).replace('.', ',')}</dd>` : ''}${powody(o, b.rodzaj, b, q)}</dl>`;
     if (!b.wstrzymany && b.pracuje < stan.rak(o.gracz, b.rodzaj)) h += '<p class="minus">Brakuje ludzi do pracy.</p>';
   }
@@ -479,7 +483,7 @@ function panelBudynku(b: Budynek): string {
 /** Z czego bierze się wydajność: ziemia, drzewa, wysokość, młyn i warsztat. */
 function powody(o: Osada, r: Rodzaj, p: Punkt, q: ReturnType<Stan['ocena']>): string {
   const z = ZIEMIA[swiat.biomAt(p.x, p.z)], w: [string, string][] = [];
-  if (r === 'pole') { const popiol = stan.kraina.ma(o.gracz, 'popiol') && z.pole < ZIEMIA_Z_POPIOLEM; w.push([popiol ? 'Ziemia z popiołem' : 'Ziemia', proc(popiol ? ZIEMIA_Z_POPIOLEM : z.pole)]); if (q.nizej) w.push(['Niżej niż główny budynek', `+${proc(PREMIA_POLA_NIZEJ)}`]); if (q.premia) w.push([q.premia > PREMIA_WARSZTATU ? 'Młyn na wzniesieniu' : 'Młyn w zasięgu', `+${proc(q.premia)}`]); }
+  if (r === 'pole') { const popiol = stan.kraina.ma(o.gracz, 'popiol') && z.pole < ZIEMIA_Z_POPIOLEM; w.push([popiol ? 'Ziemia z popiołem' : 'Ziemia', proc(popiol ? ZIEMIA_Z_POPIOLEM : z.pole)]); if (q.nizej) w.push(['Niżej niż główny budynek', `+${proc(PREMIA_POLA_NIZEJ)}`]); if (q.premia) w.push([q.premia > PREMIA_WARSZTATU ? 'Młyn na wzniesieniu' : 'Młyn w zasięgu', `+${proc(q.premia)}`]); if (q.lan) w.push([`Łan: styka się ${q.lan === 1 ? 'jednym bokiem' : `${q.lan} bokami`}`, `+${proc(Math.min(BOKOW_LANU, q.lan) * PREMIA_LANU)}`]); }
   if (r === 'drwal') w.push(['Drzewa w zasięgu', `${Math.floor(q.drzew)} z ${DRZEW_NA_DRWALA}`]);
   if (r === 'kamieniolom') { w.push(['Skała', proc(z.skala)]); if (q.dzieli) w.push(['Dzieli skałę z innym kamieniołomem', proc(1 / (1 + q.dzieli))]); }
   if ((r === 'drwal' || r === 'kamieniolom') && q.premia) w.push(['Warsztat w zasięgu', `+${proc(q.premia)}`]);
@@ -564,8 +568,13 @@ function wybierzOsade(id: number, idz: boolean): void {
   odswiezPanele(true);
 }
 let wersjaPodgladu = '', radaDo = 0;
+const POMOC = $('#pomoc').innerHTML;
+/** Dolna linijka mówi, co robi mysz: inaczej zwykle, inaczej podczas stawiania. */
+function pomoc(): void {
+  wpisz($('#pomoc'), tryb?.typ !== 'buduj' ? POMOC : `${RZEDAMI(tryb.rodzaj) ? 'Kliknięcie stawia jeden budynek · przeciągnięcie stawia cały rząd' : 'Kliknięcie stawia budynek'}${tryb.rodzaj === 'schody' || tryb.rodzaj === 'przystan' ? '' : ' · R obraca, a z Shiftem po trochu · z Ctrl stoi dokładnie pod kursorem'} · Shift zostawia wybrany budynek · Esc anuluje`);
+}
 function odswiezPanele(wszystko = false): void {
-  zasoby(); pasek(); panel(); listaOsad(); oddzialy();
+  pomoc(); zasoby(); pasek(); panel(); listaOsad(); oddzialy();
   // Rada liczy prognozy bitew, więc wystarczy raz na sekundę
   if (wszystko || performance.now() > radaDo) { radaDo = performance.now() + 1000; if (!samouczek) wpisz($('#dalej'), stan.wygral === null && !powtorka && stan.osadyGracza(JA).length ? rada() : ''); }
   if (samouczek) uczen();
@@ -603,17 +612,37 @@ function kropki(): void {
   if (tryb?.typ !== 'buduj') {
     // Zaznaczona lokacja pokazuje drogę, którą pójdą ludzie
     const l = wybrane?.typ === 'lokacja' ? stan.kraina.lokacja(wybrane.id) : undefined, co = l && widok.trzyma(l) !== JA && stan.osadyGracza(JA).length ? cele(l) : [];
-    if (!l || !co.length) { widok.pokazMiejsca(null, null); return; }
+    if (tryb?.typ === 'osadnicy') { if (sprawdzaneDla !== tryb) { sprawdzaneDla = tryb; miejscaOsad.odNowa(stan, JA, tryb.osada); } miejscaOsad.rysuj(widok.swiatlo); } else widok.swiatlo.czysc();
+    if (!l || !co.length) { widok.schowajDroge(); return; }
     widok.pokazDroge(stan.drogaZ(skad(stan, JA, l, co[co.length - 1], wyslij, dowodzi.roty()), l.x, l.z));
     return;
   }
   const o = osadaDla(scena.cel);
-  widok.pokazMiejsca(o, tryb.rodzaj, POZIOMY_OSADY[o.poziom].teren);
+  widok.pokazMiejsca(o, tryb.rodzaj, POZIOMY_OSADY[o.poziom].teren, wlasnyKat);
+}
+const miejscaOsad = new MiejscaOsad();
+let sprawdzaneDla: Tryb | null = null;
+/** Te budynki da się postawić od razu całym rzędem. */
+const RZEDAMI = (r: Rodzaj): boolean => r !== 'schody' && r !== 'przystan' && r !== 'wieza';
+/** Gdzie i jak obrócony stanąłby budynek wskazany kursorem: sam równa do sąsiadów i dosuwa się do nich. */
+function przymiarka(r: Rodzaj, p: Punkt): Miejsce {
+  const o = osadaDla(p), kat = (r === 'przystan' ? null : wlasnyKat) ?? samObrot(stan, o, r, p);
+  return (!bezDosuwania && dosun(stan, o, r, p, kat)) || { x: p.x, z: p.z, kat };
+}
+/** Wszystko, co stanie po puszczeniu przycisku: jeden budynek albo cały rząd od miejsca, w którym zaczęło się przeciąganie. */
+function doPostawienia(r: Rodzaj, p: Punkt): { o: Osada; lista: (Miejsce & { ok: 'tak' | 'nie' | 'drogo'; zle: string | null })[] } {
+  const od = ciag?.co === 'rzad' && ciag.ruszyl ? ciag.miejsce : null, o = osadaDla(od ?? p), k = stan.kosztBudynku(o, r);
+  let mam = stan.gracze[JA].material;
+  return { o, lista: (od ? rzedy(r, od, p) : [przymiarka(r, p)]).map((m) => {
+    const zle = stan.czemuNieTu(o, r, m.x, m.z, m.kat);
+    if (!zle) mam -= k;
+    return { ...m, zle, ok: zle ? 'nie' : mam < 0 ? 'drogo' : 'tak' };
+  }) };
 }
 /** Rysuje zaznaczenie, stawiany budynek albo cel osadników i podpis przy kursorze. */
 function podglad(): void {
   const p = mysz.nad && tryb ? scena.punkt(mysz.x, mysz.y) : null;
-  const klucz = JSON.stringify([tryb, stan.osady.find((o) => o.id === wybrane?.id)?.zbiorka, wybrane, nadKierunkiem, nadOdnoga, stan.wersja, obrot, p && [Math.round(p.x * 4), Math.round(p.z * 4)], Math.floor(stan.gracze[JA].material / 5)]);
+  const klucz = JSON.stringify([tryb, stan.osady.find((o) => o.id === wybrane?.id)?.zbiorka, wybrane, nadKierunkiem, nadOdnoga, stan.wersja, wlasnyKat, bezDosuwania, ciag?.co === 'rzad' && ciag.ruszyl, p && [Math.round(p.x * 4), Math.round(p.z * 4)], Math.floor(stan.gracze[JA].material / 5)]);
   if (klucz === wersjaPodgladu) { if (!$('#dymek').hidden && (tryb || podKursorem)) dymekPrzyMyszy(); return; }
   wersjaPodgladu = klucz;
   widok.czyscPodglad();
@@ -624,7 +653,7 @@ function podglad(): void {
       const o = stan.osady.find((q) => q.id === wybrane!.id);
       if (o) { widok.zaznacz(o.x, o.z, PROMIEN_DWORU[o.poziom] + 1.2, o.gracz === JA ? POZIOMY_OSADY[o.poziom].teren : 0); if (o.zbiorka && o.gracz === JA) widok.cel(o.zbiorka.x, o.zbiorka.z, 2.4, 'mozliwy'); if (nadKierunkiem || nadOdnoga) { widok.podgladDworu(o, nadOdnoga ?? modelDworu(nadKierunkiem, 1), nadOdnoga ? 2 : 1); dworPodmieniony = o.id; } }
     } else if (wybrane?.typ === 'lokacja') { const l = stan.kraina.lokacja(wybrane.id)!; if (zyje(l)) widok.zaznacz(l.x, l.z, opis(l).r + 0.8, l.typ === 'straznica' ? stan.kraina.zasieg(l) : 0); else { wybrane = null; odswiezPanele(true); }
-    } else if (wybrane) { const b = stan.budynek(wybrane.id); if (b) widok.zaznacz(b.x, b.z, BUDYNKI[b.rodzaj].r + 0.6, b.rodzaj === 'kamieniolom' ? 0 : BUDYNKI[b.rodzaj].zasieg); else wybrane = null; }
+    } else if (wybrane) { const b = stan.budynek(wybrane.id); if (b) widok.zaznaczBudynek(b, b.rodzaj === 'kamieniolom' ? 0 : BUDYNKI[b.rodzaj].zasieg); else wybrane = null; }
     return;
   }
   if (tryb.typ === 'zbiorka') { if (p) { const zle = stan.czemuNie(JA, { typ: 'zbiorka', osada: tryb.osada, x: p.x, z: p.z }); widok.cel(p.x, p.z, 2.4, zle ? 'nie' : 'tak'); dymek(zle ? `<span class="minus">${zle}</span>` : '<b>Miejsce zbiórki</b><p>Kliknij, a nowi żołnierze będą przychodzić tutaj.</p>'); } else $('#dymek').hidden = true; return; }
@@ -639,10 +668,28 @@ function podglad(): void {
     return;
   }
   if (!p) { $('#dymek').hidden = true; return; }
-  const o = osadaDla(p), r = tryb.rodzaj, kat = obrot + obrotBudynku(stan, o, r, p), zle = stan.czemuNie(JA, { typ: 'buduj', osada: o.id, rodzaj: r, x: p.x, z: p.z, obrot: kat });
-  widok.podgladBudynku(o, r, p.x, p.z, kat, !zle);
-  const miejsce = stan.czemuNieTu(o, r, p.x, p.z), q = stan.ocena(o, r, p.x, p.z), ile = Stan.zMinuty(r);
-  dymek(miejsce ? `<span class="minus">${miejsce}</span>` : `<b>${BUDYNKI[r].nazwa}${ile ? `: ${(ile * q.ile).toFixed(1).replace('.', ',')} na minutę` : ''}</b><dl>${powody(o, r, p, q).replace(/<dt>/g, '<p>').replace(/<\/dt><dd>/g, ': ').replace(/<\/dd>/g, '</p>')}</dl>${zle ? `<span class="minus">${zle}</span>` : ''}`);
+  const r = tryb.rodzaj, { o, lista } = doPostawienia(r, p), [m] = lista;
+  widok.podgladBudynkow(o, r, lista);
+  if (lista.length > 1) { dymek(opisRzedu(o, r, lista)); return; }
+  const zle = stan.czemuNie(JA, { typ: 'buduj', osada: o.id, rodzaj: r, x: m.x, z: m.z, obrot: m.kat }), miejsce = m.zle, q = zLanem(o, r, m), ile = Stan.zMinuty(r);
+  dymek(miejsce ? `<span class="minus">${miejsce}</span>` : `<b>${BUDYNKI[r].nazwa}${ile ? `: ${(ile * q.ile).toFixed(1).replace('.', ',')} na minutę` : ''}</b><dl>${powody(o, r, m, q).replace(/<dt>/g, '<p>').replace(/<\/dt><dd>/g, ': ').replace(/<\/dd>/g, '</p>')}</dl>${zle ? `<span class="minus">${zle}</span>` : ''}`);
+}
+/** Ocena miejsca tak, jakby wszystkie sąsiednie pola, także te z tego samego rzędu, były już gotowe. */
+function zLanem(o: Osada, r: Rodzaj, m: Miejsce, rzad: Miejsce[] = []): ReturnType<Stan['ocena']> {
+  const q = stan.ocena(o, r, m.x, m.z, m.kat);
+  if (r !== 'pole') return q;
+  const p = obrys(r, m.x, m.z, m.kat), premia = (n: number) => Math.min(BOKOW_LANU, n) * PREMIA_LANU, reszta = 1 + q.premia + (q.nizej ? PREMIA_POLA_NIZEJ : 0);
+  let boki = stan.miedze(JA, p, -1, true);
+  for (const w of rzad) { const s = w === m ? -1 : styk(p, obrys(r, w.x, w.z, w.kat)); if (s >= 0) boki |= 1 << s; }
+  const lan = [0, 1, 2, 3].filter((s) => boki & (1 << s)).length;
+  return { ...q, lan, ile: (q.ile / (reszta + premia(q.lan))) * (reszta + premia(lan)) };
+}
+/** Podpis pod całym rzędem: ile stanie, za ile i ile razem da, gdy wszystko będzie gotowe. */
+function opisRzedu(o: Osada, r: Rodzaj, lista: ReturnType<typeof doPostawienia>['lista']): string {
+  const op = BUDYNKI[r], stanie = lista.filter((m) => m.ok === 'tak'), drogo = lista.filter((m) => m.ok === 'drogo').length, nie = lista.filter((m) => m.ok === 'nie'), ile = Stan.zMinuty(r), k = stan.kosztBudynku(o, r);
+  const razem = r !== 'pole' ? 0 : stanie.reduce((n, m) => n + zLanem(o, r, m, stanie).ile * ile, 0);
+  const powody = [...new Set(nie.map((m) => m.zle!))].map(mala).join(', ');
+  return `<b>${op.nazwa}: ${stanie.length}</b><p>Koszt: ${k * stanie.length} mat.${op.ludzie ? ` Do pracy: ${osob(stan.rak(JA, r) * stanie.length)}.` : ''}</p>${razem ? `<p class="plus">Razem ${liczba(Math.round(razem))} żywności na minutę, gdy staną wszystkie</p>` : ''}${drogo ? `<span class="minus">Na ${drogo === 1 ? 'jeden budynek' : `${drogo} dalsze`} brakuje materiałów</span>` : ''}${nie.length ? `<span class="minus">Nie stanie ${nie.length}: ${powody}</span>` : ''}`;
 }
 function dymek(html: string): void { const d = $('#dymek'); d.hidden = false; wpisz(d, html); dymekPrzyMyszy(); }
 function dymekPrzyMyszy(): void {
@@ -653,7 +700,7 @@ function dymekPrzyMyszy(): void {
 
 // ───────── Rozkazy z ekranu ─────────
 function ustawTryb(t: Tryb | null): void {
-  tryb = t; obrot = 0;
+  tryb = t; wlasnyKat = null;
   canvas.classList.toggle('stawia', !!t);
   if (t) wybrane = null;
   odswiezPanele(true);
@@ -687,9 +734,26 @@ function klik(x: number, y: number, wiele: boolean): void {
     if (zle) wiesc(zle, true); else ustawTryb(null);
     return;
   }
-  const o = osadaDla(p), zle = rozkaz({ typ: 'buduj', osada: o.id, rodzaj: tryb.rodzaj, x: p.x, z: p.z, obrot: obrot + obrotBudynku(stan, o, tryb.rodzaj, p) });
+  postaw(tryb.rodzaj, przymiarka(tryb.rodzaj, p), wiele);
+}
+function postaw(r: Rodzaj, m: Miejsce, wiele: boolean): void {
+  const zle = rozkaz({ typ: 'buduj', osada: osadaDla(m).id, rodzaj: r, x: m.x, z: m.z, obrot: m.kat });
   if (zle) { wiesc(zle, true); return; }
   if (wiele) odswiezPanele(true); else ustawTryb(null);
+}
+/** Puszczony przycisk po przeciąganiu: staje wszystko, co się mieści i na co wystarcza. */
+function postawRzad(r: Rodzaj, p: Punkt, wiele: boolean): void {
+  const { o, lista } = doPostawienia(r, p), stanie = lista.filter((m) => m.ok === 'tak');
+  if (lista.length === 1) { postaw(r, lista[0], wiele); return; }
+  if (!stanie.length) { wiesc(lista.find((m) => m.zle)?.zle ?? 'Brakuje materiałów', true); return; }
+  for (const m of stanie) { const zle = rozkaz({ typ: 'buduj', osada: o.id, rodzaj: r, x: m.x, z: m.z, obrot: m.kat }); if (zle) { wiesc(zle, true); break; } }
+  if (wiele) odswiezPanele(true); else ustawTryb(null);
+}
+/** Obraca przymierzany budynek o ćwierć obrotu albo po trochu, licząc od tego, jak stoi teraz. */
+function obroc(r: Rodzaj, potrochu: boolean): void {
+  const p = mysz.nad && !ciag ? scena.punkt(mysz.x, mysz.y) : null;
+  if (!p) return;
+  wlasnyKat = wObrocie(przymiarka(r, p).kat + (potrochu ? Math.PI / 12 : Math.PI / 2)); kropki();
 }
 function wybierzBudynek(r: Rodzaj): void {
   if (!stan.osadyGracza(JA).length) return;
@@ -777,24 +841,27 @@ function przesun(dx: number, dy: number): void {
   const c = scena.cel, s = Math.sin(scena.jest.obrot), k = Math.cos(scena.jest.obrot), d = dy / Math.sin(scena.jest.nachyl);
   c.x = wMapie(c.x + dx * k + d * s); c.z = wMapie(c.z - dx * s + d * k);
 }
-type Ciag = { x: number; y: number; x0: number; y0: number; b: number; ruszyl: boolean; /** Co robi przeciąganie. */ co: 'ramka' | 'linia' | 'mapa' | 'obrot'; od: Punkt | null };
+type Ciag = { x: number; y: number; x0: number; y0: number; b: number; ruszyl: boolean; /** Co robi przeciąganie. */ co: 'ramka' | 'linia' | 'mapa' | 'obrot' | 'rzad'; od: Punkt | null; /** Pierwszy budynek rzędu. */ miejsce?: Miejsce };
 let ciag: Ciag | null = null;
 canvas.oncontextmenu = (e) => e.preventDefault();
 // Środkowy przycisk przesuwa mapę, więc przeglądarka nie może włączyć własnego przewijania
 canvas.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
 canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId);
-  const linia = e.button === 2 && !tryb && !powtorka && dowodzi.roty().length > 0;
+  const linia = e.button === 2 && !tryb && !powtorka && dowodzi.roty().length > 0, p = e.button === 0 && tryb?.typ === 'buduj' && RZEDAMI(tryb.rodzaj) ? scena.punkt(e.clientX, e.clientY) : null;
+  bezDosuwania = e.ctrlKey;
+  if (p && tryb?.typ === 'buduj') { ciag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: 0, ruszyl: false, co: 'rzad', od: p, miejsce: przymiarka(tryb.rodzaj, p) }; return; }
   ciag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: e.button, ruszyl: false, co: e.button === 2 ? (linia ? 'linia' : 'obrot') : e.button === 0 && !tryb && !powtorka ? 'ramka' : 'mapa', od: linia ? scena.punkt(e.clientX, e.clientY) : null };
 };
 canvas.onpointermove = (e) => {
-  mysz = { x: e.clientX, y: e.clientY, nad: true };
+  mysz = { x: e.clientX, y: e.clientY, nad: true }; bezDosuwania = e.ctrlKey;
   if (!ciag) return;
   // Drobne drgnięcie ręki to jeszcze nie przeciąganie
-  if (!ciag.ruszyl && Math.hypot(e.clientX - ciag.x0, e.clientY - ciag.y0) < (ciag.co === 'linia' ? 12 : 6)) return;
+  if (!ciag.ruszyl && Math.hypot(e.clientX - ciag.x0, e.clientY - ciag.y0) < (ciag.co === 'linia' || ciag.co === 'rzad' ? 12 : 6)) return;
   ciag.ruszyl = true; canvas.classList.toggle('ciag', ciag.co === 'mapa' || ciag.co === 'obrot');
   const dx = e.clientX - ciag.x, dy = e.clientY - ciag.y; ciag.x = e.clientX; ciag.y = e.clientY;
   if (ciag.co === 'obrot') { scena.cel.obrot -= dx * 0.005; scena.cel.nachyl = Math.min(1.25, Math.max(0.42, scena.cel.nachyl + dy * 0.003)); } else if (ciag.co === 'mapa') przesun(-dx * scena.skalaEkranu, -dy * scena.skalaEkranu);
+  else if (ciag.co === 'rzad') return;
   else if (ciag.co === 'linia') { const p = scena.punkt(e.clientX, e.clientY); if (p && ciag.od) dowodzi.ciagnie(ciag.od, p); } else ramka(ciag);
 };
 /** Prostokąt zaznaczania. */
@@ -806,6 +873,7 @@ canvas.onpointerup = (e) => {
   const c = ciag; ciag = null; canvas.classList.remove('ciag'); ramka(null);
   if (!c) return;
   if (c.ruszyl) {
+    if (c.co === 'rzad' && tryb?.typ === 'buduj') { const p = scena.punkt(e.clientX, e.clientY); if (p) { ciag = c; postawRzad(tryb.rodzaj, p, e.shiftKey); ciag = null; } }
     if (c.co === 'ramka') { dowodzi.prostokat(c.x0, c.y0, c.x, c.y, e.shiftKey); if (dowodzi.zaznaczone.size) { wybrane = null; dzwiek.graj('klik', 0.5); } odswiezPanele(true); }
     if (c.co === 'linia') { dowodzi.pusc(true); odswiezPanele(true); }
     return;
@@ -867,19 +935,21 @@ function klawiszWojska(e: KeyboardEvent): boolean {
 addEventListener('keydown', (e) => {
   if (e.repeat || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
   if (menu.otwarte && e.code !== 'Escape') return;
+  // Razem z Ctrl też obraca: przeglądarka odświeżyłaby stronę komuś, kto właśnie stawia bez dosuwania
+  if (e.code === 'KeyR' && tryb?.typ === 'buduj') { e.preventDefault(); obroc(tryb.rodzaj, e.shiftKey); return; }
   if (klawiszWojska(e) || e.ctrlKey || e.metaKey || e.altKey) return;
   klawisze.add(e.code);
   const n = e.code === 'KeyP' ? KOLEJ.length : /^[0-9]$/.test(e.key) ? Number(e.key) || 10 : 0;
   if (n && n <= KOLEJ.length) wybierzBudynek(KOLEJ[n - 1]);
   else if (e.code === 'Escape') { if (menu.otwarte) { if (!wstep && menu.karta !== 'zapros' && menu.karta !== 'dolacz') menu.zamknij(); } else if (tryb) ustawTryb(null); else if (wybrane) { wybrane = null; odswiezPanele(); } else dowodzi.zaznacz([]); }
-  else if (e.code === 'KeyR') obrot += Math.PI / 4;
   else if (e.code === 'KeyT') poziomy();
   else if (e.code === 'KeyH') document.body.classList.toggle('czysto');
   else if (e.code === 'KeyM') przelacz('dzwieki');
   else if (e.code === 'Space') { e.preventDefault(); tempo(predkosc ? 0 : przedPauza); }
 });
 addEventListener('keyup', (e) => klawisze.delete(e.code));
-addEventListener('blur', () => klawisze.clear());
+for (const z of ['keydown', 'keyup'] as const) addEventListener(z, (e) => { if (e.key === 'Control') bezDosuwania = z === 'keydown'; });
+addEventListener('blur', () => { klawisze.clear(); bezDosuwania = false; });
 $('#tempo').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-t]'); if (b) { tempo(Number(b.dataset.t)); b.blur(); } });
 $('#pory').innerHTML = PORY.map((p, i) => `<button data-p="${i}">${p.nazwa}</button>`).join('');
 function pora(i: number): void { scena.ustawPore(i); document.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.classList.toggle('on', Number(b.dataset.p) === i)); }
@@ -1083,6 +1153,7 @@ function petla(t: number): void {
   dowodzi.klatka();
   widok.klatka(plynie ? dt * (wspolna ? wspolna.wspolneTempo : predkosc) : 0, reszta, nowaMapa); nowaMapa = false;
   if (wersjaKropek !== stan.wersja) { wersjaKropek = stan.wersja; kropki(); }
+  if (tryb?.typ === 'osadnicy' && stan.osady.some((o) => tryb?.typ === 'osadnicy' && o.id === tryb.osada)) { if (miejscaOsad.krok(stan, JA, tryb.osada)) miejscaOsad.rysuj(widok.swiatlo); mapka.nakladka = miejscaOsad.obrazek; } else mapka.nakladka = null;
   podglad(); podpisy(); znaki(); wskaznik(); nasluchuj(dt);
   const mapa = !wstep && !document.body.classList.contains('czysto');
   choragiewki.rysuj(stan, widok, JA, dowodzi.zaznaczone, dowodzi.wskazany, reszta, mapa);

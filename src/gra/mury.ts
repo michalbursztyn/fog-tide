@@ -1,7 +1,7 @@
 // Gdzie stoi mur osady: okrąg z kawałków, który omija wodę, urwiska i cudze budynki, a nad drogami ma bramy.
 import { dlugosc, naDrodze } from './teren';
 import { granica, type Osada, type Stan } from './stan';
-import { BUDYNKI } from './zasady';
+import { obrysBudynku, odObrysu } from './obrys';
 import { opis } from './lokacje';
 
 interface Kawalek { x: number; y: number; z: number; kat: number }
@@ -32,7 +32,7 @@ export function mur(s: Stan, o: Osada) {
     // Skalna ściana sama broni osady
     if (Math.max(...h) - y > STROMO) continue;
     const p = { x, z };
-    if (bramy.some((b) => odl(b, p) < 2.6) || umocnieni.some((q) => odl(q, p) < granica(q.poziom) - 0.5) || sasiedzi.some((q) => odl(q, p) < 9) || obce.some((b) => odl(b, p) < BUDYNKI[b.rodzaj].r + 1.2)) continue;
+    if (bramy.some((b) => odl(b, p) < 2.6) || umocnieni.some((q) => odl(q, p) < granica(q.poziom) - 0.5) || sasiedzi.some((q) => odl(q, p) < 9) || obce.some((b) => odObrysu(obrysBudynku(b), x, z) < 1)) continue;
     if (s.kraina.lokacje.some((l) => odl(l, p) < opis(l).r + 0.8 && opis(l).rodzaj !== 'stado')) continue;
     kawalki.push({ x, y, z, kat: a, nr: i });
   }

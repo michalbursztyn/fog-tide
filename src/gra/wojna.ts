@@ -4,6 +4,7 @@ import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
+import { obrysBudynku, odObrysu } from './obrys';
 import { Pole, srodek, zycie, type Forteca, type Otoczenie, type Premie, type Rota, type Zolnierz } from './pole';
 import { DZIEDZINIEC, PROMIEN_DWORU, granica, type Osada, type Stan } from './stan';
 import { W_ROCIE, strzelec } from './szyk';
@@ -214,7 +215,7 @@ export class Wojna implements Otoczenie {
     for (let d = DZIEDZINIEC + 2; d < POZIOMY_OSADY[o.poziom].teren; d += 3.2) for (let i = 0; i < 20; i++) {
       const a = przod + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * 6.2832) / 20, x = o.x + cos(a) * d, z = o.z + sin(a) * d, koszt = d + Math.ceil(i / 2) * 0.9;
       if (koszt >= naj || !wolno(x, z) || !wolno(x + 1.6, z) || !wolno(x - 1.6, z) || !wolno(x, z + 1.6) || !wolno(x, z - 1.6)) continue;
-      if (inni.some((q) => odl(q.post, { x, z }) < 5.4) || s.budynki.some((b) => odl(b, { x, z }) < BUDYNKI[b.rodzaj].r + 2) || !s.dojda(o, x, z)) continue;
+      if (inni.some((q) => odl(q.post, { x, z }) < 5.4) || s.budynki.some((b) => odObrysu(obrysBudynku(b), x, z) < 1.8) || !s.dojda(o, x, z)) continue;
       naj = koszt; best = { x, z };
     }
     const p = best ?? { x: o.x, z: o.z + DZIEDZINIEC + 1 };

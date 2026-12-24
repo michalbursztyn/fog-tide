@@ -18,8 +18,10 @@ export interface OpisBudynku {
   ludzie: number;
   /** Ile pracy wymaga budowa; jeden wolny mieszkaniec robi 1 na sekundę. */
   praca: number;
-  /** Promień zajmowanego miejsca. */
+  /** Z grubsza promień budynku: do zaznaczania i sprzątania trawy. */
   r: number;
+  /** Połowa długości i połowa szerokości zajmowanego miejsca; dokładnie tyle nie może zająć nic innego. */
+  bok: readonly [number, number];
   /** Zasięg działania, jeśli budynek go ma. */
   zasieg?: number;
   /** Tylko dla osady o tym kierunku. */
@@ -30,17 +32,17 @@ export interface OpisBudynku {
 }
 
 export const BUDYNKI: Record<Rodzaj, OpisBudynku> = {
-  chata: { nazwa: 'Chata', koszt: 20, ludzie: 0, praca: 22, r: 2.5, opis: 'Miejsce dla kolejnych mieszkańców.' },
-  pole: { nazwa: 'Pole', koszt: 18, ludzie: 3, praca: 16, r: 4, opis: 'Daje żywność, zależnie od ziemi. Niżej niż główny budynek: o 20% więcej, bo spływa tam woda.' },
-  drwal: { nazwa: 'Drwal', koszt: 18, ludzie: 2, praca: 20, r: 2.6, zasieg: 14, opis: 'Daje materiały. Potrzebuje drzew w zasięgu.' },
-  kamieniolom: { nazwa: 'Kamieniołom', koszt: 35, ludzie: 4, praca: 36, r: 3.3, zasieg: 13, opis: 'Daje dużo materiałów. Musi stać pod skalną ścianą.' },
-  mlyn: { nazwa: 'Młyn', koszt: 60, ludzie: 2, praca: 45, r: 2.8, zasieg: 14, kierunek: 'zywnosc', opis: 'Pola w zasięgu dają o 50% więcej. Młyn stojący wyżej niż główny budynek łapie wiatr: o 75%.' },
-  warsztat: { nazwa: 'Warsztat', koszt: 60, ludzie: 2, praca: 45, r: 2.9, zasieg: 14, kierunek: 'rzemioslo', opis: 'Drwale i kamieniołomy w zasięgu dają o 75% więcej. Buduje tarany.' },
-  koszary: { nazwa: 'Koszary', koszt: 55, ludzie: 0, praca: 45, r: 3.2, kierunek: 'wojna', opis: 'Miejsce dla 6 żołnierzy.' },
-  wieza: { nazwa: 'Wieża', koszt: 70, ludzie: 1, praca: 50, r: 1.9, opis: 'Strzela do wszystkich, którzy atakują tę osadę. Wyżej niż główny budynek: o połowę mocniej. Pozwala szkolić łuczników.' },
-  schody: { nazwa: 'Schody', koszt: 25, ludzie: 0, praca: 24, r: 1.5, opis: 'Łączą dwa tarasy przy skalnej ścianie. Otwierają nowe miejsce i skracają drogi.' },
-  targ: { nazwa: 'Targ', koszt: 60, ludzie: 2, praca: 45, r: 3.4, kierunek: 'szlaki', opis: 'Wozy do innych Twoich osad i obsadzonych lokacji przywożą żywność i materiały.' },
-  przystan: { nazwa: 'Przystań', koszt: 45, ludzie: 2, praca: 36, r: 2.6, zasieg: 11, odnoga: 'rybacy', opis: 'Daje dużo żywności na każdej ziemi. Musi stać nad wodą, a przystanie stojące blisko siebie dzielą się rybami.' },
+  chata: { nazwa: 'Chata', koszt: 20, ludzie: 0, praca: 22, r: 2.5, bok: [2.3, 2.3], opis: 'Miejsce dla kolejnych mieszkańców.' },
+  pole: { nazwa: 'Pole', koszt: 18, ludzie: 3, praca: 16, r: 4, bok: [3.4, 2.6], opis: 'Daje żywność, zależnie od ziemi. Niżej niż główny budynek: o 20% więcej, bo spływa tam woda. Pola stykające się bokami tworzą łan: każdy taki bok daje 5% więcej, najwyżej 15%.' },
+  drwal: { nazwa: 'Drwal', koszt: 18, ludzie: 2, praca: 20, r: 2.6, bok: [2.5, 2.5], zasieg: 14, opis: 'Daje materiały. Potrzebuje drzew w zasięgu.' },
+  kamieniolom: { nazwa: 'Kamieniołom', koszt: 35, ludzie: 4, praca: 36, r: 3.3, bok: [3.2, 2.6], zasieg: 13, opis: 'Daje dużo materiałów. Musi stać pod skalną ścianą.' },
+  mlyn: { nazwa: 'Młyn', koszt: 60, ludzie: 2, praca: 45, r: 2.8, bok: [2.7, 2.3], zasieg: 14, kierunek: 'zywnosc', opis: 'Pola w zasięgu dają o 50% więcej. Młyn stojący wyżej niż główny budynek łapie wiatr: o 75%.' },
+  warsztat: { nazwa: 'Warsztat', koszt: 60, ludzie: 2, praca: 45, r: 2.9, bok: [2.6, 2.6], zasieg: 14, kierunek: 'rzemioslo', opis: 'Drwale i kamieniołomy w zasięgu dają o 75% więcej. Buduje tarany.' },
+  koszary: { nazwa: 'Koszary', koszt: 55, ludzie: 0, praca: 45, r: 3.2, bok: [3, 3], kierunek: 'wojna', opis: 'Miejsce dla 6 żołnierzy.' },
+  wieza: { nazwa: 'Wieża', koszt: 70, ludzie: 1, praca: 50, r: 1.9, bok: [1.9, 1.9], opis: 'Strzela do wszystkich, którzy atakują tę osadę. Wyżej niż główny budynek: o połowę mocniej. Pozwala szkolić łuczników.' },
+  schody: { nazwa: 'Schody', koszt: 25, ludzie: 0, praca: 24, r: 1.5, bok: [1.5, 1], opis: 'Łączą dwa tarasy przy skalnej ścianie. Otwierają nowe miejsce i skracają drogi.' },
+  targ: { nazwa: 'Targ', koszt: 60, ludzie: 2, praca: 45, r: 3.4, bok: [3.1, 3], kierunek: 'szlaki', opis: 'Wozy do innych Twoich osad i obsadzonych lokacji przywożą żywność i materiały.' },
+  przystan: { nazwa: 'Przystań', koszt: 45, ludzie: 2, praca: 36, r: 2.6, bok: [2.7, 2.5], zasieg: 11, odnoga: 'rybacy', opis: 'Daje dużo żywności na każdej ziemi. Musi stać nad wodą, a przystanie stojące blisko siebie dzielą się rybami.' },
 };
 export const RODZAJE = Object.keys(BUDYNKI) as Rodzaj[];
 
@@ -62,6 +64,11 @@ export const PREMIA_WARSZTATU = 0.75;
 /** Wysokość ma znaczenie w obie strony: niżej lepiej rośnie, wyżej lepiej wieje. */
 export const PREMIA_MLYNA_WYZEJ = 0.75;
 export const PREMIA_POLA_NIZEJ = 0.2;
+/** Pola, które stykają się bokami, tworzą łan: każdy taki bok to mniej zawracania pługiem. Liczą się najwyżej trzy. */
+export const PREMIA_LANU = 0.05;
+export const BOKOW_LANU = 3;
+/** W tę stronę stoi przodem główny budynek każdej osady, więc według niej ustawiają się pierwsze rzędy. */
+export const OS_OSADY = 1.9;
 /** Najdłuższa droga z głównego budynku do pracy. Taras, na który trzeba iść dalej naokoło, wymaga schodów. */
 export const DO_PRACY = 62;
 /** Budynek stanie na nierównym, jeśli różnica wysokości nie przekracza tego; resztę wyrównuje podmurówka. */

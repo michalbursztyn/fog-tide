@@ -13,7 +13,7 @@ for (const u of ukl) {
     const wyniki = rozegraj(s, [plan(p.split('/')[0]), plan(p.split('/')[1] ?? p)], minuty, (z) => {
       if (z.typ === 'ulepszona') { const o = s.osada(z.osada); kiedy[o.gracz].push(`${o.nazwa} ${o.poziom + 1} (${o.kierunek}) ${cz()}`); }
       if (z.typ === 'zalozona' && s.czas > 1) { const o = s.osada(z.osada); kiedy[o.gracz].push(`NOWA ${o.nazwa} b${o.biom} ${cz()}`); }
-      if (z.typ === 'teren' && z.co !== 'wyruszyli' && z.co !== 'wrocili') kiedy[z.gracz].push(`${z.co} ${s.kraina.lokacja(z.lokacja)!.typ} ${cz()}`);
+      if (z.typ === 'teren' && z.co !== 'wyruszyli' && z.co !== 'wrocili') kiedy[z.gracz].push(`${z.co} ${s.kraina.lokacja(z.lokacja)?.typ} ${cz()}`);
       if (z.typ === 'glod') glodne++;
     }, () => {
       if (opis !== 'przebieg' || s.czas % 60) return;

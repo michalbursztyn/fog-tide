@@ -6,23 +6,26 @@ import type { Scena } from '../mapa/scena';
 import { opis, przeswit, type Lokacja } from './lokacje';
 import { opisLudu, rozmiar, type Lud } from './ludy';
 import type { Ruch } from './modeleCialo';
-import { DYM, FACHY, MODELE, modelBudynku, modelDworu, schody as modelSchodow, type Fach } from './modele';
+import { DYM, FACHY, MODELE, modelBudynku, modelDworu, modelPola, schody as modelSchodow, type Fach } from './modele';
 import { TURKUS } from './modeleOdnog';
 import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
 import { bieg, dogon, krokow, praca, skrec } from './widokRuchu';
 import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
 import { TROFEUM, WALCZACY } from './modeleWalki';
 import { mur } from './mury';
-import { PROMIEN_DWORU, type Osada, type Stan } from './stan';
+import { obrys, obrysBudynku, styk, type Miejsce, type Obrys } from './obrys';
+import { PROMIEN_DWORU, type Budynek, type Osada, type Stan } from './stan';
 import { DRZEWA, dlugosc, naDrodze, type Schody } from './teren';
+import { samObrot } from './ukladanie';
 import { WidokKrainy } from './widokKrainy';
+import { PO_SCHODACH, Podswietlenie, WOLNE } from './widokStawiania';
 import { OCZEK } from './mgla';
-import { BUDYNKI, SKARBOW, type Ktokolwiek, type Rodzaj } from './zasady';
+import { BUDYNKI, OS_OSADY, SKARBOW, type Ktokolwiek, type Rodzaj } from './zasady';
 
 /** Barwy graczy na chorągwiach i ubraniach wojowników. */
 export const BARWY = ['#c2452b', '#4a82ad'];
 /** Główny budynek patrzy w stronę, z której na początku patrzy gracz. */
-export const OBROT_DWORU = 1.9;
+export const OBROT_DWORU = OS_OSADY;
 const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik', przystan: 'rolnik' };
 const NAJWIECEJ = 420, NAJWIECEJ_KREGOW = 500;
 const CHOD = 2.1;
@@ -59,6 +62,7 @@ export class Widok {
   private wersjaMurow = -1;
   private readonly podglad = new THREE.Group();
   private readonly punkty: THREE.InstancedMesh;
+  readonly swiatlo = new Podswietlenie(() => this.s);
   /** Okręgi pod zaznaczonymi i strzałki w miejscach, w których staną. */
   private readonly kregi: THREE.InstancedMesh; private readonly strzalki: THREE.InstancedMesh;
   private wersjaMgly = -1; private znanych = -1;
@@ -78,7 +82,7 @@ export class Widok {
     this.punkty = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, opacity: 0.8 }), 900);
     this.punkty.count = 0; this.punkty.frustumCulled = false; this.punkty.userData.bezCienia = true; this.punkty.renderOrder = 4;
     this.punkty.setColorAt(0, new THREE.Color());
-    this.grupa.add(this.punkty);
+    this.grupa.add(this.punkty, this.swiatlo.siatka);
     const plaskie = (geo: THREE.BufferGeometry, op: number) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }), NAJWIECEJ_KREGOW); m.count = 0; m.frustumCulled = false; m.userData.bezCienia = true; m.renderOrder = 4; m.setColorAt(0, new THREE.Color()); this.grupa.add(m); return m; };
     this.kregi = plaskie(new THREE.RingGeometry(0.8, 1, 18).rotateX(-Math.PI / 2), 0.95);
     const v = new THREE.BufferGeometry(); v.setAttribute('position', new THREE.Float32BufferAttribute([0.46, 0, 0, -0.32, 0, 0.3, -0.12, 0, 0, 0.46, 0, 0, -0.12, 0, 0, -0.32, 0, -0.3], 3));
@@ -92,7 +96,7 @@ export class Widok {
   usun(): void {
     this.scena.scene.remove(this.grupa, this.podglad);
     this.grupa.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
-    this.geo.forEach((g) => g.dispose());
+    this.geo.forEach((g) => g.dispose()); this.swiatlo.zwolnij();
   }
 
   // ───────── Mgła wojny ─────────
@@ -157,9 +161,10 @@ export class Widok {
    * Najniższy i najwyższy grunt pod budynkiem, ale tylko ten, na którym on stoi. Ściana tarasu to nie jest nierówność:
    * fundament nie schodzi po niej na niższy poziom, tylko trzyma się tego, na którym jest większość budynku.
    */
-  private grunt(x: number, z: number, r: number, najwyzej: number): [number, number] {
+  private grunt(x: number, z: number, r: number, najwyzej: number, q?: Obrys): [number, number] {
     const { wys } = this.s.teren.swiat, probki: number[] = [];
-    for (let b = -r; b <= r; b += r / 3) for (let a = -r; a <= r; a += r / 3) if (Math.hypot(a, b) <= r * 1.05) probki.push(wys(x + a, z + b));
+    if (q) { const c = Math.cos(q.kat), k = Math.sin(q.kat); for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const u = (q.a * i) / 3, w = (q.b * j) / 3; probki.push(wys(x + u * c - w * k, z + u * k + w * c)); } }
+    else for (let b = -r; b <= r; b += r / 3) for (let a = -r; a <= r; a += r / 3) if (Math.hypot(a, b) <= r * 1.05) probki.push(wys(x + a, z + b));
     // Pod samą ścianą przymierza się na jej szczycie, bo na dole skała by go zakryła
     const srodek = wys(x, z), y0 = probki.filter((y) => y > srodek + najwyzej).length > probki.length * 0.3 ? Math.max(...probki) : srodek;
     probki.push(srodek);
@@ -170,11 +175,11 @@ export class Widok {
    * Model ustawiony na ziemi. Na nierównym mały budynek trochę wcina się w stok, a resztę wyrównuje niska podmurówka;
    * gdy spadek jest większy, stoi na palach, z których każdy sięga dokładnie do ziemi pod sobą.
    */
-  private postaw(nazwa: string, x: number, z: number, r: number, obrot: number, gracz: number, sy = 1, barwa = BARWY[gracz], mur = 0.4, najwyzej = NAJWIEKSZY_SPADEK): { rzeczy: THREE.InstancedMesh[]; y: number } {
-    const [dol, gora] = this.grunt(x, z, r * 0.85, najwyzej), rowno = gora - dol <= mur, y = rowno ? (gora + dol) / 2 : gora - 0.05 - (r < 4 ? Math.min(0.6, (gora - dol) * 0.3) : 0);
+  private postaw(nazwa: string, x: number, z: number, r: number, obrot: number, gracz: number, sy = 1, barwa = BARWY[gracz], mur = 0.4, najwyzej = NAJWIEKSZY_SPADEK, pod?: Obrys): { rzeczy: THREE.InstancedMesh[]; y: number } {
+    const [dol, gora] = this.grunt(x, z, r * 0.85, najwyzej, pod), rowno = gora - dol <= mur, y = rowno ? (gora + dol) / 2 : gora - 0.05 - (r < 4 ? Math.min(0.6, (gora - dol) * 0.3) : 0);
     const m = this.jeden(this.zNazwa(nazwa, 1, barwa));
     m.setMatrixAt(0, this.ustaw(x, y, z, obrot, 1, sy, 1));
-    const rzeczy = [m], bok = r * 1.75, dl = r * 1.6;
+    const rzeczy = [m], bok = pod ? pod.a * 2 : r * 1.75, dl = pod ? pod.b * 2 : r * 1.6;
     if (!rowno && y - dol > NA_PALE && r < 4) {
       const c = Math.cos(obrot), k = Math.sin(obrot), pale: Kawalek[] = [];
       for (const u of [-0.44, 0, 0.44]) for (const w of [-0.44, 0, 0.44]) { const X = x + u * bok * c - w * dl * k, Z = z + u * bok * k + w * dl * c, ziemia = Math.max(dol, Math.min(y - 0.2, this.s.teren.swiat.wys(X, Z))) - 0.35; pale.push({ x: X, y: ziemia, z: Z, kat: obrot, sy: y - ziemia }); }
@@ -199,6 +204,28 @@ export class Widok {
     m.setMatrixAt(0, this.ustaw(s.dol.x, s.yDol - 0.05, s.dol.z, s.kat, 1, r, 1));
     m.computeBoundingSphere();
     return m;
+  }
+
+  /** Do którego łanu należy każde pole i którymi bokami styka się z następnymi. Liczy się od nowa tylko po zmianie. */
+  private lanyBylo = { klucz: '', mapa: new Map<number, { nr: number; boki: number }>() };
+  lany(): Map<number, { nr: number; boki: number }> {
+    const { s } = this, klucz = `${s.wersja}|${this.znanych}|${this.oczy}|${s.budynki.length}`;
+    if (this.lanyBylo.klucz === klucz) return this.lanyBylo.mapa;
+    const pola = s.budynki.filter((b) => b.rodzaj === 'pole' && this.znana(s.osada(b.osada).gracz, b)).map((b) => ({ b, q: obrysBudynku(b), g: s.osada(b.osada).gracz })), mapa = new Map(pola.map(({ b }) => [b.id, { nr: b.id, boki: 0 }]));
+    const obok = new Map<number, number[]>(pola.map(({ b }) => [b.id, []]));
+    for (const p of pola) for (const q of pola) {
+      if (p === q || p.g !== q.g || Math.abs(p.q.x - q.q.x) + Math.abs(p.q.z - q.q.z) > 12) continue;
+      const k = styk(p.q, q.q);
+      if (k >= 0) { mapa.get(p.b.id)!.boki |= 1 << k; obok.get(p.b.id)!.push(q.b.id); }
+    }
+    // Cały łan dostaje numer najstarszego pola, więc dołożone przejmuje jego uprawę
+    const byly = new Set<number>();
+    for (const { b } of [...pola].sort((x, y) => x.b.id - y.b.id)) {
+      const stos = byly.has(b.id) ? [] : [b.id];
+      while (stos.length) { const id = stos.pop()!; if (byly.has(id)) continue; byly.add(id); mapa.get(id)!.nr = b.id; stos.push(...obok.get(id)!); }
+    }
+    this.lanyBylo = { klucz, mapa };
+    return mapa;
   }
 
   // ───────── Zmiany w osadach ─────────
@@ -226,15 +253,16 @@ export class Widok {
         return { klucz: `${model}${o.ulepsza ? '+' : ''}`, ...p, dym: this.kominy(model, o.x, p.y, o.z, OBROT_DWORU) };
       });
     }
+    const lany = this.lany();
     for (const b of s.budynki) {
       if (!this.znana(s.osada(b.osada).gracz, b)) continue;
-      const o = s.osada(b.osada), op = BUDYNKI[b.rodzaj], model = b.schody ? 'schody' : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'));
+      const o = s.osada(b.osada), op = BUDYNKI[b.rodzaj], lan = lany.get(b.id), model = b.schody ? 'schody' : lan ? modelPola(lan.nr, lan.boki, b.id) : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'));
       const etap = b.budowa ? 1 + Math.floor((1 - b.budowa / op.praca) * 3) : 4, klucz = `${model}|${etap}`;
       wymien(`b${b.id}`, klucz, b.x, b.z, op.r, () => {
         if (b.schody) return { klucz, rzeczy: [this.schody(b.schody, etap / 4)], y: b.schody.yDol, dym: [] };
         // Pomost wychodzi poza obrys budynku, więc trzciny znikają też nad wodą
         if (b.rodzaj === 'przystan') { const c = Math.cos(b.obrot), k = Math.sin(b.obrot); for (const d of [2.5, 5]) scena.oczysc(b.x + c * d, b.z + k * d, 2); scena.przerzedz(b.x, b.z, 6); }
-        const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, b.budowa ? 0.12 + etap * 0.2 : 1, undefined, b.rodzaj === 'przystan' ? 9 : undefined), wynik: Postawiony = { klucz, ...p, dym: b.budowa ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
+        const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, b.budowa ? 0.12 + etap * 0.2 : 1, undefined, b.rodzaj === 'przystan' ? 9 : undefined, undefined, lan ? obrysBudynku(b) : undefined), wynik: Postawiony = { klucz, ...p, dym: b.budowa ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
         if (b.budowa && b.rodzaj !== 'pole') { const m = this.jeden(this.zNazwa('rusztowanie')), k = op.r / 2.4; m.setMatrixAt(0, this.ustaw(b.x, p.y, b.z, b.obrot, k, 1, k)); m.computeBoundingSphere(); wynik.rzeczy.push(m); }
         if (b.rodzaj === 'mlyn' && !b.budowa) { wynik.smigla = this.jeden(this.zNazwa('smigla'), false); wynik.smigla.frustumCulled = false; wynik.rzeczy.push(wynik.smigla); }
         return wynik;
@@ -532,14 +560,50 @@ export class Widok {
     for (let i = 0; i <= n; i++) for (const d of [r - gr, r]) { const a = (i / n) * 6.2832, X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d; v.push(X, (r < 9 ? Math.max(y0 - 1, Math.min(y0 + 2, wys(X, Z))) : wys(X, Z)) + 0.3, Z); }
     for (let i = 0; i < n; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix);
+    this.naZiemi(g, kolor);
+  }
+  /** Prostokąt na ziemi dokładnie tam, gdzie kończy się miejsce budynku. */
+  private ramka(q: Obrys, kolor: string, gr = 0.24, poza = 0.1): void {
+    const { wys } = this.s.teren.swiat, c = Math.cos(q.kat), k = Math.sin(q.kat), y0 = wys(q.x, q.z), a = q.a + poza, b = q.b + poza, v: number[] = [], ix: number[] = [];
+    const punkt = (u: number, w: number) => { const x = q.x + u * c - w * k, z = q.z + u * k + w * c; v.push(x, Math.max(y0 - 1, Math.min(y0 + 2, wys(x, z))) + 0.34, z); };
+    const rogi = [[1, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
+    for (let i = 0; i < 4; i++) for (let t = 0; t <= 8; t++) { const e = rogi[i][0] + ((rogi[i + 1][0] - rogi[i][0]) * t) / 8, f = rogi[i][1] + ((rogi[i + 1][1] - rogi[i][1]) * t) / 8; punkt(e * (a - gr), f * (b - gr)); punkt(e * a, f * b); }
+    for (let i = 0; i < 35; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix);
+    this.naZiemi(g, kolor);
+  }
+  private naZiemi(g: THREE.BufferGeometry, kolor: string): void {
     const m = new THREE.Mesh(g, OBRECZ.get(kolor) ?? OBRECZ.set(kolor, new THREE.MeshBasicMaterial({ color: kolor, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.85 })).get(kolor)!);
     m.frustumCulled = false; m.renderOrder = 5; m.userData.wlasne = true; m.userData.bezCienia = true;
     this.podglad.add(m);
   }
+  /** Zaznaczony budynek; przy polu widać cały łan, do którego należy. */
+  zaznaczBudynek(b: Budynek, zasieg = 0): void {
+    if (b.schody) { this.zaznacz(b.x, b.z, BUDYNKI.schody.r + 0.6); return; }
+    const lany = this.lany(), lan = lany.get(b.id), gr = this.scena.jest.widok > 110 ? 0.6 : 0.24;
+    if (lan) for (const q of this.s.budynki) if (q !== b && lany.get(q.id)?.nr === lan.nr) this.ramka(obrysBudynku(q), '#c9a45a', gr * 0.6, 0);
+    this.ramka(obrysBudynku(b), '#e8dcc0', gr, 0.2); if (zasieg) this.obrecz(b.x, b.z, zasieg, '#c9a45a', 0.18);
+  }
   zaznacz(x: number, z: number, r: number, zasieg = 0): void { this.obrecz(x, z, r, '#e8dcc0', this.scena.jest.widok > 110 ? 0.9 : 0.28); if (zasieg) this.obrecz(x, z, zasieg, '#c9a45a', 0.18); }
-  podgladBudynku(o: Osada, rodzaj: Rodzaj, x: number, z: number, obrot: number, wolno: boolean): void {
+  /** Przymiarka jednego budynku albo całego rzędu. `ok` mówi, czy stanie: tak, nie, czy dopiero gdy będzie z czego. */
+  podgladBudynkow(o: Osada, rodzaj: Rodzaj, miejsca: (Miejsce & { ok: 'tak' | 'nie' | 'drogo' })[]): void {
+    const pola = rodzaj === 'pole' ? miejsca.filter((m) => m.ok !== 'nie').map((m) => obrys('pole', m.x, m.z, m.kat)) : [], lany = pola.length ? this.lany() : null;
+    for (const [i, m] of miejsca.entries()) {
+      const wolno = m.ok !== 'nie', q = obrys(rodzaj, m.x, m.z, m.kat);
+      let model: string | undefined;
+      if (lany && wolno) {
+        // Pole przymierza się od razu z miedzą i uprawą łanu, do którego dołączy
+        let boki = this.s.miedze(o.gracz, q, -1, true), nr = -1;
+        for (const p of pola) { const k = Math.abs(p.x - q.x) + Math.abs(p.z - q.z) > 12 ? -1 : styk(q, p); if (k >= 0) boki |= 1 << k; }
+        for (const b of this.s.budynki) if (nr < 0 && b.rodzaj === 'pole' && miejsca.some((w) => w.ok !== 'nie' && Math.abs(b.x - w.x) + Math.abs(b.z - w.z) < 12 && styk(obrys('pole', w.x, w.z, w.kat), obrysBudynku(b)) >= 0)) nr = lany.get(b.id)?.nr ?? -1;
+        model = modelPola(Math.max(0, nr), boki, i);
+      }
+      this.podgladBudynku(o, rodzaj, m.x, m.z, m.kat, wolno, model, m.ok === 'drogo' ? '#d9a24c' : undefined, !i);
+    }
+  }
+  private podgladBudynku(o: Osada, rodzaj: Rodzaj, x: number, z: number, obrot: number, wolno: boolean, model?: string, barwa?: string, pierwszy = true): void {
     // Tam, gdzie i tak nie stanie, przymierza się bez wysokich fundamentów
-    const op = BUDYNKI[rodzaj], kolor = wolno ? '#9fc46a' : '#c4523a';
+    const op = BUDYNKI[rodzaj], kolor = barwa ?? (wolno ? '#9fc46a' : '#c4523a'), q = obrys(rodzaj, x, z, obrot);
     if (rodzaj === 'schody') {
       const s = this.s.teren.schody(x, z);
       if (typeof s === 'string') { this.obrecz(x, z, 1.5, kolor); return; }
@@ -547,10 +611,10 @@ export class Widok {
       this.obrecz(s.dol.x, s.dol.z, 1.1, kolor); this.obrecz(s.gora.x, s.gora.z, 1.1, kolor);
       return;
     }
-    const p = this.postaw(modelBudynku(rodzaj, o.poziom, 0, this.s.kraina.ma(o.gracz, 'wapno')), x, z, op.r, obrot, o.gracz, 1, undefined, rodzaj === 'przystan' ? 9 : undefined, wolno ? undefined : 0.7);
+    const p = this.postaw(model ?? modelBudynku(rodzaj, o.poziom, 0, this.s.kraina.ma(o.gracz, 'wapno')), x, z, op.r, obrot, o.gracz, 1, undefined, rodzaj === 'przystan' ? 9 : undefined, wolno ? undefined : 0.7, rodzaj === 'pole' ? q : undefined);
     for (const m of p.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
-    this.podglad.add(...p.rzeczy); this.obrecz(x, z, op.r, kolor);
-    if (op.zasieg && rodzaj !== 'kamieniolom') this.obrecz(x, z, op.zasieg, '#c9a45a', 0.18);
+    this.podglad.add(...p.rzeczy); this.ramka(q, kolor);
+    if (op.zasieg && pierwszy && rodzaj !== 'kamieniolom') this.obrecz(x, z, op.zasieg, '#c9a45a', 0.18);
   }
   /** Pokazuje na próbę inny główny budynek w miejscu obecnego. */
   podgladDworu(o: Osada, model: string | null, poziom = 1): void {
@@ -573,22 +637,21 @@ export class Widok {
     if (this.punkty.instanceColor) this.punkty.instanceColor.needsUpdate = true;
   }
 
-  /** Kropki na ziemi: zielone, gdzie budynek stanie, pomarańczowe, gdzie najpierw trzeba schodów. */
-  pokazMiejsca(o: Osada | null, rodzaj: Rodzaj | null, promien = 0): void {
-    let n = 0;
-    if (o && rodzaj) {
-      const krok = 2.2, c = new THREE.Color();
-      for (let a = -promien; a <= promien; a += krok) for (let b = -promien; b <= promien; b += krok) {
-        const x = o.x + a, z = o.z + b;
-        if (n >= 900 || Math.hypot(a, b) > promien) continue;
-        const zle = this.s.czemuNieTu(o, rodzaj, x, z), schody = zle?.startsWith('Nie ma tu bliskiej');
-        if (zle && !schody) continue;
-        this.punkty.setMatrixAt(n, this.ustaw(x, this.s.teren.swiat.wys(x, z) + 0.25, z, 0));
-        this.punkty.setColorAt(n++, c.set(schody ? '#c98a3a' : '#a9c97a'));
-      }
+  schowajDroge(): void { this.punkty.count = 0; }
+  /** Podświetlona ziemia: na zielonej budynek stanie od razu, na pomarańczowej najpierw trzeba schodów. Im jaśniej, tym lepsze miejsce. */
+  pokazMiejsca(o: Osada, rodzaj: Rodzaj, promien: number, kat: number | null): void {
+    this.punkty.count = 0;
+    const krok = 1.5, n = Math.ceil((promien * 2) / krok), x0 = o.x - (n * krok) / 2, z0 = o.z - (n * krok) / 2, ile = new Map<number, number>(), { s } = this;
+    let naj = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const p = { x: x0 + (i + 0.5) * krok, z: z0 + (j + 0.5) * krok };
+      if (Math.hypot(p.x - o.x, p.z - o.z) > promien) continue;
+      const k = kat ?? samObrot(s, o, rodzaj, p), zle = s.czemuNieTu(o, rodzaj, p.x, p.z, k);
+      if (zle) { if (zle.startsWith('Nie ma tu bliskiej')) ile.set(j * n + i, -1); continue; }
+      const w = rodzaj === 'pole' || rodzaj === 'drwal' || rodzaj === 'kamieniolom' || rodzaj === 'przystan' ? s.ocena(o, rodzaj, p.x, p.z, k).ile : rodzaj === 'wieza' || rodzaj === 'mlyn' ? (s.wyzej(o, p.x, p.z) > 0 ? 1 : 0.55) : 1;
+      ile.set(j * n + i, w); naj = Math.max(naj, w);
     }
-    this.punkty.count = n; this.punkty.instanceMatrix.needsUpdate = true;
-    if (this.punkty.instanceColor) this.punkty.instanceColor.needsUpdate = true;
+    this.swiatlo.rysuj(x0, z0, krok, n, (i, j) => { const w = ile.get(j * n + i); return w === undefined ? null : w < 0 ? { barwa: PO_SCHODACH, moc: 0.3 } : { barwa: WOLNE, moc: (w / (naj || 1)) ** 2 }; });
   }
 }
 const KOLORY = new Map<string, THREE.Color>();

@@ -5,7 +5,9 @@ import { hash } from '../mapa/szum';
 import { Dowodca } from './dowodca';
 import { Dyplomata } from './dyplomata';
 import { opis, type Lokacja } from './lokacje';
-import { DZIEDZINIEC, obrotBudynku, type Osada, type Stan } from './stan';
+import { przylega, type Miejsce } from './obrys';
+import { DZIEDZINIEC, type Osada, type Stan } from './stan';
+import { samObrot } from './ukladanie';
 import { ile } from './walka';
 import { BUDYNKI, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, ZIEMIA, ZOSTAJE, odnogi, type Kierunek, type Odnoga, type Rodzaj } from './zasady';
 
@@ -182,7 +184,7 @@ export class Bot {
       const pilne = praca || (rodzaj === 'pole' && glod && g.zywnosc < 60) || (!o.poziom && (rodzaj === 'chata' || zMaterialow < 1)), mam = pilne ? g.material : wolno;
       const p = this.szukaj(s, o, rodzaj);
       if (p && mam < s.kosztBudynku(o, rodzaj)) return;
-      if (p && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj, x: p.x, z: p.z, obrot: obrotBudynku(s, o, rodzaj, p) })) return;
+      if (p && !s.rozkaz(this.gracz, { typ: 'buduj', osada: o.id, rodzaj, x: p.x, z: p.z, obrot: p.kat })) return;
     }
   }
 
@@ -192,12 +194,12 @@ export class Bot {
     if (this.szukal.get(o.id) === nr || wolno < s.kosztBudynku(o, 'schody')) return false;
     this.szukal.set(o.id, nr);
     const R = POZIOMY_OSADY[o.poziom].teren, proby = Array.from({ length: 60 }, (_, i) => { const a = i * 2.39996, d = 8 + (R - 8) * Math.sqrt((i + 0.5) / 60); return { x: o.x + cos(a) * d, z: o.z + sin(a) * d }; });
-    const wolne = proby.filter((p) => !s.czemuNieTu(o, 'pole', p.x, p.z)).length;
+    const wolne = proby.filter((p) => !s.czemuNieTu(o, 'pole', p.x, p.z, 0)).length;
     if (wolne >= 7 || s.budynkiOsady(o.id).filter((b) => b.schody).length > o.poziom + 1) return false;
-    const odciete = proby.filter((p) => s.czemuNieTu(o, 'pole', p.x, p.z)?.startsWith('Nie ma tu'));
+    const odciete = proby.filter((p) => s.czemuNieTu(o, 'pole', p.x, p.z, 0)?.startsWith('Nie ma tu'));
     let best: Punkt | null = null, naj = 2;
     for (const p of proby) {
-      if (s.czemuNieTu(o, 'schody', p.x, p.z)) continue;
+      if (s.czemuNieTu(o, 'schody', p.x, p.z, 0)) continue;
       const t = s.teren.schody(p.x, p.z);
       if (typeof t === 'string') continue;
       const nowy = s.dojda(o, t.dol.x, t.dol.z) ? t.gora : t.dol;
@@ -209,26 +211,30 @@ export class Bot {
   }
 
   /** Pamięta wynik szukania: znalezione miejsce, dopóki jest wolne, a brak miejsca przez kilkanaście sekund. */
-  private readonly znalezione = new Map<string, { p: Punkt | null; do: number }>();
-  private szukaj(s: Stan, o: Osada, rodzaj: Rodzaj): Punkt | null {
+  private readonly znalezione = new Map<string, { p: Miejsce | null; do: number }>();
+  private szukaj(s: Stan, o: Osada, rodzaj: Rodzaj): Miejsce | null {
     const klucz = `${o.id}${rodzaj}${o.poziom}`, bylo = this.znalezione.get(klucz);
-    if (bylo && s.czas < bylo.do && (!bylo.p || !s.czemuNieTu(o, rodzaj, bylo.p.x, bylo.p.z))) return bylo.p;
+    if (bylo && s.czas < bylo.do && (!bylo.p || !s.czemuNieTu(o, rodzaj, bylo.p.x, bylo.p.z, bylo.p.kat))) return bylo.p;
     const p = this.miejsce(s, o, rodzaj);
     this.znalezione.set(klucz, { p, do: s.czas + (p ? 6 : 14) });
     return p;
   }
-  /** Najlepsze miejsce w zasięgu osady: najpierw wydajność, potem bliskość środka. */
-  private miejsce(s: Stan, o: Osada, rodzaj: Rodzaj): Punkt | null {
-    const R = POZIOMY_OSADY[o.poziom].teren, op = BUDYNKI[rodzaj], od = DZIEDZINIEC + op.r;
-    let best: Punkt | null = null, naj = rodzaj === 'przystan' ? 0.7 : rodzaj === 'drwal' || rodzaj === 'kamieniolom' ? 0.3 : -99;
+  /** Najlepsze miejsce w zasięgu osady: najpierw wydajność, potem bliskość środka. Pola i chaty dokłada do tych, które już stoją. */
+  private miejsce(s: Stan, o: Osada, rodzaj: Rodzaj): Miejsce | null {
+    const R = POZIOMY_OSADY[o.poziom].teren, op = BUDYNKI[rodzaj], od = DZIEDZINIEC + Math.min(...op.bok);
+    let best: Miejsce | null = null, naj = rodzaj === 'przystan' ? 0.7 : rodzaj === 'drwal' || rodzaj === 'kamieniolom' ? 0.3 : -99;
+    const proby: Miejsce[] = rodzaj !== 'pole' && rodzaj !== 'chata' ? [] : s.budynkiOsady(o.id).filter((b) => b.rodzaj === rodzaj).flatMap((b) => przylega(rodzaj, b, b.obrot));
     for (let i = 0; i < 90; i++) {
-      const a = i * 2.39996 + o.id, d = od + 0.5 + (R - od - 0.6) * Math.sqrt((i + hash(i, o.id, 5)) / 90), x = o.x + cos(a) * d, z = o.z + sin(a) * d;
-      if (s.czemuNieTu(o, rodzaj, x, z)) continue;
-      const blisko = d / R;
-      const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'wieza' ? (s.wyzej(o, x, z) > 0 ? 1 : 0) - Math.abs(blisko - 0.75) : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z).ile - Math.abs(blisko - 0.65) * 0.3
+      const a = i * 2.39996 + o.id, d = od + 0.5 + (R - od - 0.6) * Math.sqrt((i + hash(i, o.id, 5)) / 90), p = { x: o.x + cos(a) * d, z: o.z + sin(a) * d };
+      proby.push({ ...p, kat: samObrot(s, o, rodzaj, p) });
+    }
+    for (const { x, z, kat } of proby) {
+      if (s.czemuNieTu(o, rodzaj, x, z, kat)) continue;
+      const d = hypot(x - o.x, z - o.z), blisko = d / R;
+      const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'wieza' ? (s.wyzej(o, x, z) > 0 ? 1 : 0) - Math.abs(blisko - 0.75) : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z, kat).ile - Math.abs(blisko - 0.65) * 0.3
         : op.kierunek ? s.budynkiOsady(o.id).filter((b) => (rodzaj === 'mlyn' ? b.rodzaj === 'pole' : b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom') && hypot(b.x - x, b.z - z) < (op.zasieg ?? 0)).length + (rodzaj === 'mlyn' && s.wyzej(o, x, z) > 0 ? 1.5 : 0) - blisko * 0.3
-          : s.ocena(o, rodzaj, x, z).ile - blisko * 0.05;
-      if (w > naj) { naj = w; best = { x, z }; }
+          : s.ocena(o, rodzaj, x, z, kat).ile - blisko * 0.05;
+      if (w > naj) { naj = w; best = { x, z, kat }; }
     }
     return best;
   }

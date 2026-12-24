@@ -20,6 +20,7 @@
 
 - **One rule for winning:** the last player with a settlement wins. Matches between bots last about 45 minutes.
 - **Towns that follow the land.** The map has eight biomes on five terrain levels. A town can spread over several terraces joined by stairs. Fields yield more below the main building, towers hit harder above it.
+- **Tidy towns without fiddling.** Buildings line up with their neighbours on their own, and one drag of the mouse places a whole row. Fields that share an edge grow into one big field with a common fence and yield more. Glowing ground shows where a building fits and where it works best, and when you found a settlement the whole map lights up.
 - **Four directions:** Food, Crafts, War and Trade. Each one changes the main building and what the town can do. There is no limit on settlements, but every next one costs more and slows down growth everywhere.
 - **Eight branches.** At the last level each direction splits in two, and each branch brings something nobody else has: fishing harbours, war aurochs, digging up old weapons, catapults that shoot over walls, tamed beasts, a second wall, exchange and a hired company, or passages through the fog. Most of them work best in particular lands.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.

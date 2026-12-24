@@ -24,6 +24,8 @@ export class Minimapa {
   private readonly teren = document.createElement('canvas'); private readonly mgla = document.createElement('canvas');
   private wersja = -1; private oczy: number | null = -9 as number | null;
   private skala = 1; private kat = 0;
+  /** Obrazek kładziony na mapę, na przykład miejsca, w których można założyć osadę. */
+  nakladka: HTMLCanvasElement | null = null;
   constructor(readonly plotno: HTMLCanvasElement, private readonly scena: Scena) { this.mgla.width = this.mgla.height = OCZEK; }
 
   /** Rysuje teren nowej mapy: krainy, tarasy ze światłem od północnego zachodu i wodę. */
@@ -61,6 +63,7 @@ export class Minimapa {
     k.save(); k.transform(co * sk, si * sk, -si * sk, co * sk, bok / 2, bok / 2); k.translate(-N / 2, -N / 2);
     k.imageSmoothingEnabled = true; k.drawImage(this.teren, 0, 0, N, N);
     if (widok.oczy !== null) { this.zaslon(s, widok.oczy); k.drawImage(this.mgla, 0, 0, N, N); }
+    if (this.nakladka) k.drawImage(this.nakladka, 0, 0, N, N);
     k.lineWidth = 1.2 / sk; k.strokeStyle = 'rgba(233,226,208,.4)'; k.strokeRect(0, 0, N, N); k.restore();
     const kropka = (p: Punkt, r: number, kol: string, obwodka = 'rgba(12,13,12,.85)') => { const [x, y] = na(p); k.beginPath(); k.arc(x, y, r, 0, 6.2832); k.fillStyle = kol; k.fill(); k.lineWidth = 1; k.strokeStyle = obwodka; k.stroke(); };
     for (const l of s.kraina.lokacje) if (widok.zna(l) && (!l.pusta || opis(l).rodzaj === 'lud') && (opis(l).rodzaj !== 'stado' || l.sztuk)) this.lokacja(kropka, l, s);

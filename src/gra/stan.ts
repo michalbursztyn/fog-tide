@@ -6,12 +6,13 @@ import { NAZWY, pole, type Punkt } from '../mapa/swiat';
 import { Kraina, oswoi, przeswit, opis, poleceniePoza, rozstaw, type Lokacja, type RozkazTerenu, type ZdarzenieTerenu } from './lokacje';
 import { Ludy, type ZdarzenieLudu } from './ludy';
 import { Mgla } from './mgla';
-import { dlugosc, odSchodow, type Dojscia, type Schody, type Teren } from './teren';
+import { obrys, obrysBudynku, odObrysu, odstep, przerwa, styk, type Obrys } from './obrys';
+import { dlugosc, odSchodow, schodyObok, type Dojscia, type Schody, type Teren } from './teren';
 import { ile } from './walka';
 import { Wojna, rozkazWojska, type RozkazWojska, type ZdarzenieWojny } from './wojna';
 import {
   BUDYNKI, DO_PRACY, DO_SKALY, DO_WODY, DROZSI_NAJEMNICY, DRUGI_MUR, DRZEW_NA_DRWALA, DWOR, GLEBOKO, KAPITULACJA, KOMPANIA, KURS, ODNOGI, PASTWISKA, PUSZCZA, STARE_ZIEMIE, TANIEJ_U_SIEBIE, WYKOP, Z_PRZYSTANI, odnogi, INNY_BIOM, JE, KIERUNKI, LIPA_TEMPO, LUDZI_Z_WOLAMI, MURY, MUR_RZEMIOSLA, MIEJSC_Z_WAPNEM, NA_START, NAJMNIEJ_LUDZI, NA_NOWEGO, ODCHODZI, ODSTEP,
-  ODSTEP_OBCY, OSADA_PLAC, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_WARSZTATU, PRZYROST, RUINY, SPADEK, SPADEK_ZE_SMOLA, STRAZ, SZKOLENIE, SZLAKOW, SZYBCIEJ_ZE_SMOLA, TEMPO_ZYWNOSCI, TIK, WIEZ, WODA_ZE_SMOLA, WOLNIEJ_NA_OSADE,
+  ODSTEP_OBCY, OSADA_PLAC, POZIOMY_OSADY, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, PREMIA_LANU, BOKOW_LANU, PREMIA_WARSZTATU, PRZYROST, RUINY, SPADEK, SPADEK_ZE_SMOLA, STRAZ, SZKOLENIE, SZLAKOW, SZYBCIEJ_ZE_SMOLA, TEMPO_ZYWNOSCI, TIK, WIEZ, WODA_ZE_SMOLA, WOLNIEJ_NA_OSADE,
   WIECEJ_WOJSKA, W_KOSZARACH, Z_CHRUSTU, Z_DRWALA, Z_KAMIENIOLOMU, Z_POLA, ZE_SZLAKU, ZE_SZLAKU_LOKACJI, ZE_SZLAKU_LUDU, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZDOBYCZ, ZNIZKA_RZEMIOSLA, ZNIZKA_SZLAKOW, ZNIZKA_WOJNY, ZOSTAJE, ZWROT, kosztOsadnikow,
   type Boss, type Jednostka, type Ktokolwiek, type Kierunek, type Lup, type Odnoga, type Rodzaj,
 } from './zasady';
@@ -106,8 +107,6 @@ export const granica = (poziom: number) => POZIOMY_OSADY[poziom].teren + 4.5;
 /** Tyle miejsca zostaje dookoła głównego budynku: tam leżą skarby i chodzą ludzie. */
 export const DZIEDZINIEC = PROMIEN_DWORU[2] + 1.2;
 const odl = (a: Punkt, b: Punkt) => hypot(a.x - b.x, a.z - b.z);
-/** Budynki stoją przodem do głównego, a przystań wychodzi pomostem na wodę. */
-export const obrotBudynku = (s: Stan, o: Osada, r: Rodzaj, p: Punkt): number => (r === 'przystan' ? s.katWody(p.x, p.z) : null) ?? atan2(o.z - p.z, o.x - p.x);
 
 export class Stan {
   czas = 0;
@@ -174,9 +173,8 @@ export class Stan {
   private przebuduj(): void {
     this.teren.zabuduj([
       ...this.osady.map((o) => ({ x: o.x, z: o.z, r: PROMIEN_DWORU[o.poziom] - 0.4 })),
-      ...this.budynki.filter((b) => b.rodzaj !== 'pole' && b.rodzaj !== 'schody').map((b) => ({ x: b.x, z: b.z, r: BUDYNKI[b.rodzaj].r * 0.75 })),
       ...(this.ludy?.lista ?? []).filter((l) => !l.miejsce.pusta).map(({ miejsce: m }) => ({ x: m.x, z: m.z, r: 2.6 })),
-    ]);
+    ], this.budynki.filter((b) => b.rodzaj !== 'pole' && b.rodzaj !== 'schody').map((b) => { const q = obrysBudynku(b); return { ...q, a: q.a - 0.4, b: q.b - 0.4 }; }));
   }
   /** Osady, które gracz ma i które są w drodze. */
   ileOsad(g: number): number { return this.osadyGracza(g).length + this.wyprawy.filter((w) => w.gracz === g).length; }
@@ -289,14 +287,25 @@ export class Stan {
     return d.koszt[i] <= DO_PRACY;
   }
 
+  /** Którymi bokami to pole styka się z innymi polami tego samego gracza, po jednym bicie na bok jak w `styk`. Bez `wszystkie` liczą się tylko te, na których już coś rośnie. */
+  miedze(g: number, q: Obrys, pomin = -1, wszystkie = false): number {
+    let boki = 0;
+    for (const b of this.budynki) {
+      if (b.rodzaj !== 'pole' || b.id === pomin || (b.budowa && !wszystkie) || Math.abs(b.x - q.x) + Math.abs(b.z - q.z) > 12 || this.osada(b.osada).gracz !== g) continue;
+      const k = styk(q, obrysBudynku(b));
+      if (k >= 0) boki |= 1 << k;
+    }
+    return boki;
+  }
   /** Jak dobrze budynek działałby w tym miejscu, od 0 wzwyż. `pomin` to on sam, gdy już stoi. */
-  ocena(o: Osada, rodzaj: Rodzaj, x: number, z: number, pomin = -1): { ile: number; drzew: number; /** Premia młyna albo warsztatu. */ premia: number; nizej: boolean; /** Ile innych kamieniołomów bierze tę samą skałę. */ dzieli: number } {
+  ocena(o: Osada, rodzaj: Rodzaj, x: number, z: number, kat: number, pomin = -1): { ile: number; drzew: number; /** Premia młyna albo warsztatu. */ premia: number; nizej: boolean; /** Ile innych kamieniołomów bierze tę samą skałę. */ dzieli: number; /** Iloma bokami pole styka się z innymi. */ lan: number } {
     const p = { x, z }, ziemia = ZIEMIA[this.teren.swiat.biomAt(x, z)], rodzi = this.kraina.ma(o.gracz, 'popiol') ? Math.max(ziemia.pole, ZIEMIA_Z_POPIOLEM) : ziemia.pole;
     const wZasiegu = (r: Rodzaj) => this.budynki.filter((b) => b.rodzaj === r && !b.budowa && b.pracuje === BUDYNKI[r].ludzie && odl(b, p) <= BUDYNKI[r].zasieg!);
     if (rodzaj === 'pole') {
       const mlyny = wZasiegu('mlyn'), nizej = this.wyzej(o, x, z) < 0;
       const premia = !mlyny.length ? 0 : mlyny.some((b) => this.wyzej(this.osada(b.osada), b.x, b.z) > 0) ? PREMIA_MLYNA_WYZEJ : PREMIA_WARSZTATU;
-      return { ile: rodzi * (1 + premia + (nizej ? PREMIA_POLA_NIZEJ : 0)), drzew: 0, premia, nizej, dzieli: 0 };
+      const boki = this.miedze(o.gracz, obrys('pole', x, z, kat), pomin), lan = (boki & 1) + ((boki >> 1) & 1) + ((boki >> 2) & 1) + (boki >> 3);
+      return { ile: rodzi * (1 + premia + (nizej ? PREMIA_POLA_NIZEJ : 0) + Math.min(BOKOW_LANU, lan) * PREMIA_LANU), drzew: 0, premia, nizej, dzieli: 0, lan };
     }
     const warsztat = () => (wZasiegu('warsztat').length ? PREMIA_WARSZTATU : 0);
     if (rodzaj === 'drwal') {
@@ -307,18 +316,18 @@ export class Stan {
         if (!this.wyciete[i]) drzew += 1 / (1 + inni.filter((b) => odl(b, this.teren.drzewa[i]) <= BUDYNKI.drwal.zasieg!).length);
       }
       const premia = warsztat();
-      return { ile: Math.min(1, drzew / DRZEW_NA_DRWALA) * (1 + premia), drzew, premia, nizej: false, dzieli: 0 };
+      return { ile: Math.min(1, drzew / DRZEW_NA_DRWALA) * (1 + premia), drzew, premia, nizej: false, dzieli: 0, lan: 0 };
     }
     if (rodzaj === 'kamieniolom') {
       const obok = this.budynki.filter((b) => b.rodzaj === 'kamieniolom' && b.id !== pomin && odl(b, p) <= BUDYNKI.kamieniolom.zasieg!).length;
       const premia = warsztat();
-      return { ile: (ziemia.skala / (1 + obok)) * (1 + premia), drzew: 0, premia, nizej: false, dzieli: obok };
+      return { ile: (ziemia.skala / (1 + obok)) * (1 + premia), drzew: 0, premia, nizej: false, dzieli: obok, lan: 0 };
     }
     if (rodzaj === 'przystan') {
       const obok = this.budynki.filter((b) => b.rodzaj === 'przystan' && b.id !== pomin && odl(b, p) <= BUDYNKI.przystan.zasieg!).length;
-      return { ile: 1 / (1 + obok), drzew: 0, premia: 0, nizej: false, dzieli: obok };
+      return { ile: 1 / (1 + obok), drzew: 0, premia: 0, nizej: false, dzieli: obok, lan: 0 };
     }
-    return { ile: 1, drzew: 0, premia: 0, nizej: false, dzieli: 0 };
+    return { ile: 1, drzew: 0, premia: 0, nizej: false, dzieli: 0, lan: 0 };
   }
   /** W którą stronę jest stąd do wody, nad którą da się łowić; null, gdy brzeg jest za daleko. */
   katWody(x: number, z: number): number | null {
@@ -367,7 +376,7 @@ export class Stan {
       if (op.odnoga && o.odnoga !== op.odnoga) return `Wymaga grodu z odnogą ${ODNOGI[op.odnoga].nazwa}`;
       if (gracz.material < k) return `Brakuje materiałów: ${Math.ceil(k - gracz.material)}`;
       if (r.rodzaj === 'wieza' && this.budynkiOsady(o.id).filter((b) => b.rodzaj === 'wieza').length >= WIEZ[o.poziom]) return WIEZ[o.poziom] ? `Więcej wież się tu nie zmieści: ${WIEZ[o.poziom]}` : 'Wieże można stawiać od poziomu Osada';
-      return this.czemuNieTu(o, r.rodzaj, r.x, r.z);
+      return this.czemuNieTu(o, r.rodzaj, r.x, r.z, r.obrot);
     }
     if (r.typ === 'ulepsz') {
       const p = POZIOMY_OSADY[o.poziom + 1], k = this.kosztUlepszenia(o);
@@ -422,24 +431,24 @@ export class Stan {
     return this.brakuje(g, KOMPANIA);
   }
   /** Sam powód związany z miejscem, bez pytania o materiały. */
-  czemuNieTu(o: Osada, rodzaj: Rodzaj, x: number, z: number): string | null {
-    const op = BUDYNKI[rodzaj], p = { x, z };
+  czemuNieTu(o: Osada, rodzaj: Rodzaj, x: number, z: number, kat: number): string | null {
+    const p = { x, z }, q = obrys(rodzaj, x, z, kat);
     if (odl(o, p) > POZIOMY_OSADY[o.poziom].teren) return 'Za daleko od osady';
-    if (this.osady.some((q) => odl(q, p) < DZIEDZINIEC + op.r)) return 'Za blisko głównego budynku';
-    if (this.budynki.some((b) => odl(b, p) < BUDYNKI[b.rodzaj].r + op.r)) return 'Miejsce zajęte';
-    if (this.budynki.some((b) => b.schody && odSchodow(b.schody, x, z) < op.r + 1.3)) return 'Tędy biegną schody';
+    if (this.osady.some((w) => odObrysu(q, w.x, w.z) < DZIEDZINIEC)) return 'Za blisko głównego budynku';
+    if (this.budynki.some((b) => !b.schody && Math.abs(b.x - x) + Math.abs(b.z - z) < 13 && odstep(q, obrysBudynku(b)) < przerwa(rodzaj, b.rodzaj) - 0.03)) return 'Miejsce zajęte';
+    if (this.budynki.some((b) => b.schody && schodyObok(b.schody, q))) return 'Tędy biegną schody';
     if (rodzaj === 'schody') {
       const s = this.teren.schody(x, z);
       if (typeof s === 'string') return s;
       if (!this.dojda(o, s.dol.x, s.dol.z) && !this.dojda(o, s.gora.x, s.gora.z)) return 'Żaden koniec schodów nie ma dojścia z osady';
-      if (this.budynki.some((b) => b.rodzaj !== 'schody' && odSchodow(s, b.x, b.z) < BUDYNKI[b.rodzaj].r + 1.3)) return 'Miejsce zajęte';
+      if (this.budynki.some((b) => !b.schody && schodyObok(s, obrysBudynku(b)))) return 'Miejsce zajęte';
       return this.osady.some((q) => odSchodow(s, q.x, q.z) < PROMIEN_DWORU[2] + 1) ? 'Tu stoi główny budynek' : null;
     }
-    const smola = this.kraina.ma(o.gracz, 'smola'), zle = this.teren.przeszkoda(x, z, op.r, smola ? SPADEK_ZE_SMOLA : SPADEK, smola ? WODA_ZE_SMOLA : 0);
+    const smola = this.kraina.ma(o.gracz, 'smola'), zle = this.teren.przeszkodaPod(q, smola ? SPADEK_ZE_SMOLA : SPADEK, smola ? WODA_ZE_SMOLA : 0);
     if (zle) return zle;
-    if (this.kraina.zajete(x, z, op.r)) return 'Miejsce zajęte';
+    if (this.kraina.zajetePod(q)) return 'Miejsce zajęte';
     if (!this.dojda(o, x, z)) return 'Nie ma tu bliskiej drogi: postaw schody';
-    if (rodzaj === 'drwal' && this.ocena(o, 'drwal', x, z).drzew < 2) return 'Brak wolnych drzew w zasięgu';
+    if (rodzaj === 'drwal' && this.ocena(o, 'drwal', x, z, kat).drzew < 2) return 'Brak wolnych drzew w zasięgu';
     if (rodzaj === 'przystan' && this.katWody(x, z) === null) return 'Za daleko od wody';
     if (rodzaj === 'kamieniolom') {
       const doSciany = this.doSciany(x, z);
@@ -543,7 +552,7 @@ export class Stan {
   /** Oddział, który czekał akurat tam, gdzie ktoś zaczął budować, przechodzi obok. */
   private ustap(b: Budynek): void {
     if (b.rodzaj === 'pole') return;
-    for (const q of this.wojna.pole.roty) if (!q.straz && q.faza === 'stoi' && odl(q.post, b) < BUDYNKI[b.rodzaj].r + 1.6) { const o = this.osada(b.osada); if (o.gracz === q.gracz) this.wojna.pole.poslij(q, this.wojna.plac(o, q)); }
+    for (const q of this.wojna.pole.roty) if (!q.straz && q.faza === 'stoi' && odObrysu(obrysBudynku(b), q.post.x, q.post.z) < 1.6) { const o = this.osada(b.osada); if (o.gracz === q.gracz) this.wojna.pole.poslij(q, this.wojna.plac(o, q)); }
   }
   private zaloz(gracz: number, x: number, z: number, ludzie: number): void {
     const id = this.nast++, uzyte = new Set(this.osady.map((o) => o.nazwa)), biom = this.teren.swiat.biomAt(x, z);
@@ -612,7 +621,7 @@ export class Stan {
       const g = this.gracze[this.osada(b.osada).gracz], rak = this.rak(g.id, b.rodzaj);
       if (b.budowa) { b.wydajnosc = 0; continue; }
       if (!Stan.zMinuty(b.rodzaj)) { b.wydajnosc = rak ? b.pracuje / rak : 1; continue; }
-      if (b.jakosc < 0 || (tik + b.id) % 4 === 0) b.jakosc = this.ocena(this.osada(b.osada), b.rodzaj, b.x, b.z, b.id).ile;
+      if (b.jakosc < 0 || (tik + b.id) % 4 === 0) b.jakosc = this.ocena(this.osada(b.osada), b.rodzaj, b.x, b.z, b.obrot, b.id).ile;
       b.wydajnosc = b.jakosc * (b.pracuje / rak);
       g.bilans[b.rodzaj === 'pole' || b.rodzaj === 'przystan' ? 'zywnosc' : 'material'] += Stan.zMinuty(b.rodzaj) * b.wydajnosc;
     }
