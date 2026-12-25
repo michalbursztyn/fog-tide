@@ -29,6 +29,10 @@ export interface Lokacja extends Punkt {
   sztuk: number; odrodzi: number;
   /** Bestie na początek partii, zanim staną na mapie jako oddział, i to, co leży w ich legowisku. */
   poczatek: Wojsko; lup: Lup;
+  /** Wielkość legowiska: numer w `LEGOWISKA`. */
+  wielkosc: number;
+  /** Odbudowane źródło oddało już skarb, który można zawiesić w osadzie. */
+  dala?: boolean;
   /** Kto zapłacił już za odbudowę miejsca, które stawiają sami żołnierze. */
   oplacil?: number;
   /** Wielkie miejsce: czy pierwsze zajęcie obudzi jeszcze bossa. Boss: ile sekund zbiera siły, zanim ruszy, i na kogo. */
@@ -93,7 +97,7 @@ const LEGOWISKA_GRACZA: [number, number][] = [[0, 82], [1, 145], [2, 178]];
 const OSWOJONE: Partial<Record<TypLokacji, Oswojona>> = { wilki: 'wilkOswojony', utopce: 'utopiecOswojony', ghule: 'ghulOswojony' };
 /** Bestia, którą pogromcy oswajają w tej krainie: ta sama, która mieszka tu w legowiskach. */
 export const oswoi = (biom: number): Oswojona => OSWOJONE[(LEZE[biom] ?? LEZE[POLANA])[0]]!;
-const GATUNEK: Partial<Record<TypLokacji, Bestia>> = { wilki: 'wilk', utopce: 'utopiec', ghule: 'ghul', leszy: 'leszy', gryf: 'gryf' };
+export const GATUNEK: Partial<Record<TypLokacji, Bestia>> = { wilki: 'wilk', utopce: 'utopiec', ghule: 'ghul', leszy: 'leszy', gryf: 'gryf' };
 export interface Miejsce extends Punkt { typ: TypLokacji; /** Wielkość legowiska. */ wielkosc?: number }
 
 /**
@@ -173,7 +177,7 @@ export class Kraina {
     return {
       typ, x, z, id: this.nowyId(), biom: teren.swiat.biomAt(x, z), poziom: teren.poziom(x, z), pusta: false, budowa: null, zaloga: null,
       sztuk: LOKACJE[typ].rodzaj === 'stado' ? STADO : 0, odrodzi: ODRADZA,
-      poczatek: g ? { [g]: jama.ile } : {}, lup: g ? { ...jama.lup } : { ...LOKACJE[typ].lup }, budzi: LOKACJE[typ].rodzaj === 'wielkie', zbiera: 0, naKogo: MGLA,
+      poczatek: g ? { [g]: jama.ile } : {}, lup: g ? { ...jama.lup } : { ...LOKACJE[typ].lup }, budzi: LOKACJE[typ].rodzaj === 'wielkie', zbiera: 0, naKogo: MGLA, wielkosc,
     };
   }
   /** Boss wychodzi z mgły: na razie stoi i zbiera siły, więc można do niego pójść. */
@@ -341,7 +345,7 @@ export class Kraina {
       if (this.doObsady(l) || l.zaloga) this.czyje(l);
       if (l.zaloga && l.budowa) {
         l.budowa = Math.max(0, l.budowa - (l.zaloga.ludzie + this.naStrazy(l.zaloga.gracz, l)) * this.tempoOdbudowy(l.zaloga.gracz, this.s.osada(l.zaloga.osada)) * TIK);
-        if (!l.budowa) { this.przelicz(); this.zglos('odbudowali', l.zaloga.gracz, l); }
+        if (!l.budowa) { this.przelicz(); this.zglos('odbudowali', l.zaloga.gracz, l); this.s.trofea.zeZrodla(l, l.zaloga.gracz); }
       }
       if (l.budowa === null && l.sztuk >= 2 && l.sztuk < STADO && (l.odrodzi -= TIK) <= 0) { l.odrodzi = ODRADZA; l.sztuk++; }
     }

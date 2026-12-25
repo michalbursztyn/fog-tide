@@ -77,6 +77,12 @@ export class Minimapa {
       if (!q.ludzie.length || (q.gracz < 0 && q.straz) || !(q.gracz === ja || (!ukryty(q) && widok.widzi(q.ludzie[0])))) continue;
       kropka(q.ludzie[0], zaznaczone.has(q.id) ? 3 : 2.3, zaznaczone.has(q.id) ? '#fff3d0' : barwaRoty(q.gracz), q.gracz === ja ? 'rgba(12,13,12,.9)' : '#2a0d08');
     }
+    // Trofea: złote romby, w rękach rywala czerwone
+    for (const t of s.trofea.lista) {
+      if (!s.trofea.zna(ja, t)) continue;
+      const [x, y] = na(t), r = 4.2;
+      k.beginPath(); k.moveTo(x, y - r); k.lineTo(x + r, y); k.lineTo(x, y + r); k.lineTo(x - r, y); k.closePath(); k.fillStyle = t.rota && t.gracz !== ja ? '#ee6a45' : '#f0c85e'; k.fill(); k.lineWidth = 1.2; k.strokeStyle = '#1a1409'; k.stroke();
+    }
     // Miejsce bitwy pulsuje, żeby nie trzeba było go szukać
     for (const b of s.wojna.bitwy) if (b.kto === ja || b.na === ja || widok.widzi(b)) { const [x, y] = na(b), t = (czas * 1.1) % 1; k.beginPath(); k.arc(x, y, 4 + t * 9, 0, 6.2832); k.strokeStyle = `rgba(240,130,96,${1 - t})`; k.lineWidth = 2; k.stroke(); }
     // To, co widać teraz na ekranie
@@ -106,7 +112,7 @@ export class Choragiewki {
     const daleko = this.scena.jest.widok > 78, t = Math.min(1, reszta / TIK), l: Znacznik[] = [];
     for (const q of s.wojna.pole.roty) {
       if (!q.ludzie.length) continue;
-      const moj = q.gracz === ja, zaz = zaznaczone.has(q.id), bije = q.faza === 'walczy', dzikie = q.gracz < 0 && q.straz && !bije;
+      const moj = q.gracz === ja, zaz = zaznaczone.has(q.id), bije = q.faza === 'walczy', dzikie = ((q.gracz < 0 && q.straz) || q.kto === 'pies') && !bije;
       if (dzikie ? q.id !== wskazany : !(daleko || zaz || bije || q.id === wskazany || !moj)) continue;
       let x = 0, z = 0;
       for (const u of q.ludzie) { x += u.px + (u.x - u.px) * t; z += u.pz + (u.z - u.pz) * t; }

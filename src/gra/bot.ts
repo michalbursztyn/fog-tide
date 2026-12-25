@@ -10,7 +10,7 @@ import { wSrodku } from './palisada';
 import { DZIEDZINIEC, type Budynek, type Osada, type Stan } from './stan';
 import { samObrot } from './ukladanie';
 import { ile } from './walka';
-import { BUDYNKI, DLUGI_DOM, DRZEW_NA_DRWALA, GLEBSZY_WYKOP, KAMIENIARZE, MURY, PIEKARNIA, PRZEWOZNICY, TROJPOLOWKA, STUDNIA_SIEGA, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, WIEZA_SIEGA, ZIEMIA, ZOSTAJE, odnogi, type Kierunek, type Odnoga, type Rodzaj, type Ulepszenie } from './zasady';
+import { BUDYNKI, DOZYNKI, GABLOTY, NAGRODY, PSIARNIA, DLUGI_DOM, DRZEW_NA_DRWALA, GLEBSZY_WYKOP, KAMIENIARZE, MURY, PIEKARNIA, PRZEWOZNICY, TROJPOLOWKA, STUDNIA_SIEGA, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, WIEZA_SIEGA, ZIEMIA, ZOSTAJE, odnogi, type Kierunek, type Odnoga, type Oferta, type Rodzaj, type Ulepszenie } from './zasady';
 
 export interface Plan {
   /** Kierunek kolejnych osad. Dalsze bot dobiera sam, a w stylu innym niż `rozwoj` powtarza ostatni. */
@@ -54,7 +54,7 @@ export class Bot {
     this.ostatnio = s.czas;
     if (this.pokoj(s)) return;
     const osady = s.osadyGracza(this.gracz), g = s.gracze[this.gracz];
-    for (const o of osady) this.uzyjOdnogi(s, o);
+    for (const o of osady) { this.uzyjOdnogi(s, o); this.naJarmarku(s, o); }
     // Na przemian: skarb, potem następna osada, żeby jedno nie głodziło drugiego
     const wyprawy = this.plan.teren !== false && s.czas > 20, skarbow = s.kraina.lokacje.filter((l) => l.zaloga?.gracz === this.gracz).length, najpierw = wyprawy && skarbow < osady.length;
     let odloz = najpierw ? this.wTeren(s, osady, g.material) : 0;
@@ -119,6 +119,17 @@ export class Bot {
     else if (g.material > KOMPANIA.material + 120 && g.zywnosc > KOMPANIA.zywnosc + 90) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'kompania' });
   }
 
+  /** Z ofert na jarmarku bierze to, czego mu najbardziej brakuje. */
+  private naJarmarku(s: Stan, o: Osada): void {
+    const oferty = s.trofea.oferty(o), g = s.gracze[this.gracz];
+    if (!oferty.length) return;
+    const warto: Record<Oferta, number> = {
+      zboze: g.zywnosc < 250 && g.material > 90 ? 3 - g.zywnosc / 120 + g.material / 400 : 0, budulec: g.material < 350 && g.zywnosc > 110 ? 3 - g.material / 150 + g.zywnosc / 400 : 0,
+      wedrowcy: g.zywnosc > 90 ? 2.6 : 0, najemnicy: g.zywnosc > 80 && g.material > 60 ? 2.4 : 0, osadnicze: 0.8,
+    };
+    const k = [...oferty].filter((q) => warto[q] > 0 && !s.czemuNie(this.gracz, { typ: 'oferta', osada: o.id, ktora: q })).sort((a, b) => warto[b] - warto[a])[0];
+    if (k) s.rozkaz(this.gracz, { typ: 'oferta', osada: o.id, ktora: k });
+  }
   /** Wyprawy do lokacji. Zwraca materiały, które trzeba odłożyć na następną odbudowę. */
   private wTeren(s: Stan, osady: Osada[], wolno: number): number {
     const { kraina } = s, g = this.gracz, stan = s.gracze[g];
@@ -233,6 +244,8 @@ export class Bot {
     if (pelno) kolej.push('chata');
     if (o.odnoga === 'rybacy' && rece >= 2 && g.zywnosc < 500) kolej.push('przystan');
     if (glod && rece >= 2) kolej.push('pole');
+    // Do dożynek brakuje kilku pól w tym samym łanie
+    if (o.kierunek === 'zywnosc' && !o.trofea.czyn && rece >= 3 && g.zywnosc < 1500 && s.trofea.lan(o) >= DOZYNKI.lan - 3 && !polaWDrodze) kolej.push('pole');
     // Kto stoi bezczynnie, ten tylko je, więc duża grupa bez pracy zawsze dostaje nowe miejsce do kopania
     const bezczynni = rece >= 8 && o.poziom > 0 && g.material < 800 && !this.dosc(s);
     if (bezczynni || (rece >= 2 && g.material < 300 && zMaterialow < (o.poziom ? Math.ceil(o.ludzie / 9) : 1))) kolej.push('kamieniolom', 'drwal');
@@ -242,6 +255,11 @@ export class Bot {
     const wiez = moje.filter((b) => b.rodzaj === 'wieza').length;
     if (o.mur && !wiez && rece >= 1 && !glod) kolej.push('wieza');
     if (chata && !pelno) kolej.push('chata');
+    // Trofeum już wisi, więc brakuje tylko budynku. Czeka on jednak na kopalnie i chaty, bo z nich jest cała reszta
+    if (o.kierunek && !glod) for (const co of GABLOTY) {
+      const r = NAGRODY[o.kierunek][co].budynek, inna = s.trofea.juzJest(o, r);
+      if (r && o.trofea[co] && rece >= BUDYNKI[r].ludzie && !moje.some((b) => b.rodzaj === r) && (!inna || (r === 'cegielnia' && g.material > 800))) kolej.push(r);
+    }
     // Zapasów nie da się zabrać na wojnę, więc bogata Wojna zamienia je w miejsce dla wojska
     if (o.kierunek === 'wojna' && o.poziom && !glod && s.miejscWojownikow(o) <= s.wojskaOsady(o) + 1 && moje.filter((b) => b.rodzaj === 'koszary').length < o.poziom + (g.material > 500 ? 1 : 0) + Math.min(4, Math.floor(g.material / 1000))) kolej.push('koszary');
     // Bez muru wieża czeka na swoją kolej, a następne stają, gdy jest z czego
@@ -303,6 +321,7 @@ export class Bot {
   }
   /** Najlepsze miejsce w zasięgu osady: najpierw wydajność, potem bliskość środka. Pola i chaty dokłada do tych, które już stoją. */
   private miejsce(s: Stan, o: Osada, rodzaj: Rodzaj): Miejsce | null {
+    if (rodzaj === 'most') { const p = s.trofea.przeprawa(o); return p && { ...p, kat: 0 }; }
     const R = POZIOMY_OSADY[o.poziom].teren, op = BUDYNKI[rodzaj], od = DZIEDZINIEC + Math.min(...op.bok);
     // Wieża ma sięgać do bram, których nie pilnuje jeszcze żadna inna
     const wieze = s.budynkiOsady(o.id).filter((b) => b.rodzaj === 'wieza'), bramy = rodzaj === 'wieza' && o.obwod ? o.obwod.odcinki.filter((q) => q.brama && q.dostep && !wieze.some((b) => hypot(b.x - q.x, b.z - q.z) < WIEZA_SIEGA - 6)) : [];
@@ -319,6 +338,8 @@ export class Bot {
       const d = hypot(x - o.x, z - o.z), blisko = d / R;
       const w = rodzaj === 'chata' ? -Math.abs(d - 13) / R : rodzaj === 'wieza' ? (s.wyzej(o, x, z) > 0 ? 1 : 0) - (o.obwod ? (wSrodku(o.obwod, x, z) ? 0 : 0.4) : Math.abs(blisko - 0.75)) + bramy.reduce((n, b) => n + (hypot(b.x - x, b.z - z) < WIEZA_SIEGA - 6 ? 0.4 : 0), 0) - wieze.reduce((n, b) => n + Math.max(0, 0.3 - hypot(b.x - x, b.z - z) / 60), 0) : rodzaj === 'pole' ? s.ocena(o, 'pole', x, z, kat).ile - Math.abs(blisko - 0.65) * 0.3
         : rodzaj === 'studnia' ? suche.reduce((n, b) => n + (hypot(b.x - x, b.z - z) < STUDNIA_SIEGA ? (b.rodzaj === 'pole' ? 2 : 1) : 0), 0) - blisko * 0.3
+        : rodzaj === 'psiarnia' ? s.budynkiOsady(o.id).filter((b) => b.rodzaj === 'pole' && hypot(b.x - x, b.z - z) < PSIARNIA.siega * 0.7).length - blisko * 0.3
+        : op.trofeum ? -blisko
         : op.kierunek ? s.budynkiOsady(o.id).filter((b) => (rodzaj === 'mlyn' ? b.rodzaj === 'pole' : b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom') && hypot(b.x - x, b.z - z) < (op.zasieg ?? 0)).length + (rodzaj === 'mlyn' && s.wyzej(o, x, z) > 0 ? 1.5 : 0) - blisko * 0.3
           : s.ocena(o, rodzaj, x, z, kat).ile - blisko * 0.05;
       if (w > naj) { naj = w; best = { x, z, kat }; }

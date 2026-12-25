@@ -7,7 +7,7 @@ import type { Rysuj } from './widokKrainy';
 import type { Rodzaj } from './zasady';
 
 /** Jak wysoko nad ziemią jest dach: tam płonie najmocniej. */
-const DACH: Partial<Record<Rodzaj, number>> = { chata: 3, mlyn: 5.4, spichlerz: 4.6, karczma: 4.4, warsztat: 3, koszary: 3, drwal: 2.4, przystan: 2.4, targ: 2.2 };
+const DACH: Partial<Record<Rodzaj, number>> = { chata: 3, mlyn: 5.4, spichlerz: 4.6, karczma: 4.4, warsztat: 3, koszary: 3, drwal: 2.4, przystan: 2.4, targ: 2.2, browar: 4, cegielnia: 4.6, platnerz: 3.8, kuchnia: 2.7, plac: 1.4, jarmark: 2.4, gosciniec: 3.8, psiarnia: 2.8 };
 
 export class WidokOgnia {
   private czas = 0;

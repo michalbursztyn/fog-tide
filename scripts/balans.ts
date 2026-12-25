@@ -24,6 +24,8 @@ function partia(mapa: number, plany: [string, string], minuty: number): Partia {
     if (z.typ === 'wojna' && ['zburzona', 'padl', 'spladrowal'].includes(z.co)) licz(ile, z.co);
     if (z.typ === 'ogien') licz(ile, z.co === 'plonie' ? (z.przeskok ? 'ogień przeskoczył' : z.kto === MGLA ? 'podpalił boss' : z.szturm ? 'podpalone w szturmie' : z.lup && s.budynek(z.budynek)?.rodzaj === 'pole' ? 'podpalone pole' : 'podpalony budynek') : z.co === 'zgaszony' ? 'ugaszone' : 'spłonęło');
     if (z.typ === 'plotka') licz(ile, 'plotka');
+    if (z.typ === 'trofeum' && (z.co === 'zawieszone' || z.co === 'czyn')) licz(ile, `${z.trofeum?.co ?? 'czyn'} ${s.osada(z.osada!).kierunek}`);
+    if (z.typ === 'trofeum' && z.co === 'odbite') licz(ile, 'trofeum odebrane rywalowi');
     if (z.typ === 'przerobiony') { const u = s.budynek(z.budynek)?.ulepszenie; if (u) licz(ulepszenia, ULEPSZENIA[u].nazwa); }
     if (z.typ === 'bezLasu') licz(ile, 'las się skończył');
     if (z.typ === 'gotowe') { const b = s.budynek(z.budynek); if (b && ['studnia', 'spichlerz', 'karczma'].includes(b.rodzaj)) licz(ile, b.rodzaj); }

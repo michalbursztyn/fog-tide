@@ -4,7 +4,7 @@ import { hash } from '../mapa/szum';
 import { Bot, RYWALE, type Plan } from './bot';
 import { Stan, type Rozkaz } from './stan';
 import type { Teren } from './teren';
-import { BUDYNKI, JEDNOSTKI, KIERUNKI, ODNOGI, ULEPSZENIA } from './zasady';
+import { BUDYNKI, JEDNOSTKI, KIERUNKI, ODNOGI, OFERTY, ULEPSZENIA } from './zasady';
 
 /** Rozkaz w dzienniku: przed którym tikiem, czyj i jaki. */
 export type Wpis = [tik: number, gracz: number, rozkaz: Rozkaz];
@@ -66,26 +66,27 @@ export class Powtorka {
 
 /** Skrót wszystkiego, co składa się na stan gry. Dwie strony porównują go co jakiś czas, żeby wiedzieć, że grają w to samo. */
 export function odcisk(s: Stan): number {
-  const t = JSON.stringify([s.czas, s.wygral, s.poddaje, s.gracze, s.osady, s.budynki, s.posadzone, s.wyprawy, s.szlaki, s.zgliszcza, s.kraina.lokacje, s.kraina.oddzialy, s.wojna.pole.roty, s.wojna.bitwy, s.ludy.lista, s.mgla.poznane.map((q) => q.size), s.gracze.map((g) => s.mgla.czesc(g.id))]);
+  const t = JSON.stringify([s.czas, s.wygral, s.poddaje, s.gracze, s.osady, s.budynki, s.posadzone, s.wyprawy, s.szlaki, s.zgliszcza, s.kraina.lokacje, s.kraina.oddzialy, s.wojna.pole.roty, s.wojna.bitwy, s.trofea.lista, s.ludy.lista, s.mgla.poznane.map((q) => q.size), s.gracze.map((g) => s.mgla.czesc(g.id))]);
   let h = 2166136261;
   for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
   return h >>> 0;
 }
 
-const LICZBY = ['osada', 'budynek', 'lokacja', 'cel', 'oddzial', 'naRote', 'naOsade', 'naBudynek', 'ilu'], TYPY = ['buduj', 'ulepsz', 'kop', 'handluj', 'poddaj', 'przyjmij', 'osadnicy', 'szkol', 'umocnij', 'wstrzymaj', 'rozbierz', 'przerob', 'przerwij', 'zbadaj', 'poluj', 'zajmij', 'wycofaj', 'zawroc', 'posel', 'popros', 'zlup', 'marsz', 'stoj', 'dodomu', 'podziel', 'polacz', 'zbiorka'];
+const LICZBY = ['osada', 'budynek', 'lokacja', 'cel', 'oddzial', 'naRote', 'naOsade', 'naBudynek', 'ilu', 'trofeum'], TYPY = ['przynies', 'oferta', 'buduj', 'ulepsz', 'kop', 'handluj', 'poddaj', 'przyjmij', 'osadnicy', 'szkol', 'umocnij', 'wstrzymaj', 'rozbierz', 'przerob', 'przerwij', 'zbadaj', 'poluj', 'zajmij', 'wycofaj', 'zawroc', 'posel', 'popros', 'zlup', 'marsz', 'stoj', 'dodomu', 'podziel', 'polacz', 'zbiorka'];
 /** Z większą liczbą oddziałów w jednym rozkazie nikt nie gra, a z sieci może przyjść wszystko. */
 const ROT = 200;
 /** Czy to, co przyszło z sieci, wygląda jak rozkaz. Czy wolno go wykonać, rozstrzygają potem zasady. */
 export function toRozkaz(v: unknown): v is Rozkaz {
   if (!v || typeof v !== 'object') return false;
   const r = v as Record<string, unknown>, ma = (k: string, spis: object) => r[k] === undefined || (typeof r[k] === 'string' && Object.hasOwn(spis, r[k]));
-  if (!TYPY.includes(r.typ as string) || !ma('rodzaj', BUDYNKI) || !ma('jednostka', JEDNOSTKI) || !ma('kierunek', KIERUNKI) || !ma('odnoga', ODNOGI) || !ma('na', ULEPSZENIA)) return false;
+  if (!TYPY.includes(r.typ as string) || !ma('rodzaj', BUDYNKI) || !ma('jednostka', JEDNOSTKI) || !ma('kierunek', KIERUNKI) || !ma('odnoga', ODNOGI) || !ma('na', ULEPSZENIA) || !ma('ktora', OFERTY)) return false;
+  if (r.typ === 'oferta' && r.ktora === undefined) return false;
   if (r.typ === 'przerob' && r.na === undefined) return false;
   if (LICZBY.some((k) => r[k] !== undefined && !Number.isInteger(r[k])) || ['x', 'z', 'obrot', 'kat', 'szer'].some((k) => r[k] !== undefined && !Number.isFinite(r[k]))) return false;
   if (r.typ === 'buduj' && (r.rodzaj === undefined || !['x', 'z', 'obrot'].every((k) => Number.isFinite(r[k])))) return false;
   if (r.typ === 'osadnicy' && !['x', 'z'].every((k) => Number.isFinite(r[k]))) return false;
   if (r.typ === 'szkol' && r.jednostka === undefined) return false;
   if (r.typ === 'marsz' && !['x', 'z', 'kat', 'szer'].every((k) => Number.isFinite(r[k]))) return false;
-  if (['zajmij', 'marsz', 'stoj', 'dodomu', 'podziel', 'polacz'].includes(r.typ as string)) return Array.isArray(r.roty) && r.roty.length <= ROT && r.roty.every(Number.isInteger);
+  if (['przynies', 'zajmij', 'marsz', 'stoj', 'dodomu', 'podziel', 'polacz'].includes(r.typ as string)) return Array.isArray(r.roty) && r.roty.length <= ROT && r.roty.every(Number.isInteger);
   return true;
 }

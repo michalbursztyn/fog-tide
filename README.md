@@ -27,6 +27,7 @@
 - **Eight branches.** At the last level each direction splits in two, and each branch brings something nobody else has: fishing harbours, war aurochs, digging up old weapons, catapults that shoot over walls, tamed beasts, a second wall, exchange and a hired company, or passages through the fog. Most of them work best in particular lands.
 - **Every building can be upgraded in one of two ways.** A cottage becomes a longhouse, or a guard house whose people shoot from the windows. A woodcutter turns into a sawmill that fells the wood down to the last tree, or a forester's lodge that plants a new one and hides your troops in it. A tower gets a ballista for siege engines and bosses, or a lantern that spots even those in hiding. The choice is permanent, and you can see it on the building from afar.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.
+- **Trophies on the main building.** Every settlement has three empty places: for a treasure, for the head of a beast and for a deed. Each one unlocks something for good, and each direction gets something else: a brewery and a harvest feast, archers on the walls, a field kitchen and a war banner, a fair or a bridge of your own. A squad has to carry the treasure or the head home across the map, and the rival can take it on the way.
 - **Your army is in your hands.** Drag a rectangle over your soldiers and right-click where they should go. They march in squads, split in half with one key, remember groups, and line up along a line you draw: shields in front, archers behind, riders on the wings. A charge into the flank, spears standing still and a hill above the enemy decide battles in the open field as much as numbers do.
 - **Fog of war.** You see only what your towns and soldiers see. The rest of the map lies under clouds until someone walks there, and enemy soldiers show up only where somebody of yours is looking. The computer rival has the same rules: it scouts, searches for your towns and can be surprised.
 - **Fighting with a purpose.** Beasts guard their lairs and leave loot. Archers need a tower, armoured soldiers need iron, riders need horses, and hunters need a beaten lair.
@@ -39,6 +40,8 @@
 - **No hidden odds.** Before every fight the game shows an estimate, worked out from the same numbers that will run the battle. How you position your squads can still turn it around.
 
 ![Nine buildings, each beside its two upgrades](docs/screenshots/upgrades.jpg)
+
+![A trading town that has earned its trophies: a fair inside the wall and its own bridge above a waterfall](docs/screenshots/trophies.jpg)
 
 ![A night raid: torches among burning fields below the town](docs/screenshots/raid.jpg)
 

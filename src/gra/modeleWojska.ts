@@ -106,8 +106,8 @@ const katapulta = (): Cialo => { const b = new Cialo(8); machina(b.cienPod(-0.9,
 
 // ───────── Bestie ─────────
 /** Niski, z opuszczonym łbem i uniesionym karkiem. */
-function wilk(): Cialo {
-  const b = new Cialo(11), s = K.wilk, futro = (t: number, a: number): V => razy(s, (a > 3 && a < 7 ? 1.25 : 0.95) + (hash(a, Math.floor(t * 9), 11) - 0.5) * 0.25);
+function wilk(s: V = K.wilk, dziki = true): Cialo {
+  const b = new Cialo(11), futro = (t: number, a: number): V => razy(s, (a > 3 && a < 7 ? 1.25 : 0.95) + (hash(a, Math.floor(t * 9), 11) - 0.5) * 0.25);
   b.cienPod(0, 0, 0.7);
   for (const przod of [false, true]) for (const e of [-1, 1]) {
     const x = przod ? 0.4 : -0.46, z = e * 0.13;
@@ -118,9 +118,10 @@ function wilk(): Cialo {
   b.staw({ x: 0.5, y: 0.9, cios: -0.4, luz: 0.05 }, () => {
     b.przekroje('x', [[0.62, 0.9, 0, 0.14, 0.14], [0.8, 0.92, 0, 0.165, 0.16], [0.95, 0.87, 0, 0.105, 0.105], [1.2, 0.84, 0, 0.065, 0.055]], (t) => razy(s, t > 0.55 ? 0.8 : 1.1)).kula([1.28, 0.86, 0], [0.04, 0.035, 0.04], KOL.dziura, 0, 5).czlon([[0.92, 0.77, 0], [1.16, 0.74, 0]], [0.055, 0.03], razy(s, 1.4), 0, 5);
     for (const z of [-0.1, 0.1]) b.czlon([[0.74, 1.02, z], [0.69, 1.26, z * 1.3]], [0.065, 0.01], razy(s, 0.65), 0, 4);
-    oczy(b, 0.96, 0.92, 0.095, 0.06, OKO);
+    oczy(b, 0.96, 0.92, 0.095, 0.06, dziki ? OKO : KOL.dziura);
   });
-  return ogon(b, [[-0.6, 0.84, 0], [-0.88, 0.74, 0], [-1.08, 0.58, 0], [-1.26, 0.44, 0]], [0.07, 0.115, 0.1, 0.02], razy(s, 0.85));
+  if (!dziki) b.przekroje('x', [[0.6, 0.93, 0, 0.165, 0.165], [0.69, 0.94, 0, 0.165, 0.165]], GRACZ, { tryb: 1, otwarte: true }).kula([0.72, 0.78, 0], [0.04, 0.05, 0.04], K.zloto, 0, 6);
+  return ogon(b, !dziki ? [[-0.6, 0.86, 0], [-0.8, 1.05, 0], [-0.84, 1.28, 0], [-0.72, 1.4, 0]] : [[-0.6, 0.84, 0], [-0.88, 0.74, 0], [-1.08, 0.58, 0], [-1.26, 0.44, 0]], [0.07, 0.115, 0.1, 0.02], razy(s, 0.85));
 }
 /** Zgarbiony topielec: błoniaste łapy do ziemi i grzebień na grzbiecie. */
 function utopiec(): Cialo {
@@ -274,8 +275,10 @@ function zmij(): Cialo {
 export const FIGURKI_WOJSKA = {
   wojownik, lucznik, zbrojny, konny, lowca, taran, turBojowy, katapulta,
   wilkOswojony: () => oswojona(wilk(), [0.6, 0.9, 0], 0.4, [-0.12, 0.75, 0], 0.55, 0.38, 0.21), utopiecOswojony: () => { const b = utopiec(); return b.przekroje('y', [[-0.26, 0.6, 0, 0.32, 0.31], [-0.22, 0.95, 0, 0.36, 0.37]], GRACZ, { tryb: 1, otwarte: true }); }, ghulOswojony: () => oswojona(ghul(), [0.5, 0.94, 0], 0.4, [-0.1, 0.88, 0], 0.5, 0.52, 0.27),
-  wilk, utopiec, ghul, leszy, gryf, zmora, kosciej, zmij,
+  /** Pies z psiarni: płowy, z zakręconym ogonem i obrożą w barwie właściciela. */
+  pies: () => wilk(hex('#8a6a45'), false),
+  wilk: () => wilk(), utopiec, ghul, leszy, gryf, zmora, kosciej, zmij,
 };
 /** Od biodra do ziemi: od tego zależy, ile kroków przypada na przebytą drogę. */
-export const NOGI: Record<string, number> = { konny: biodro({ ...KON, kol: GRACZ }), turBojowy: 0.87, wilk: 0.66, wilkOswojony: 0.66, utopiec: 0.66, utopiecOswojony: 0.66, ghul: 0.7, ghulOswojony: 0.7, leszy: 1.8, gryf: 1.25, kosciej: 1.75, zmij: 1.35, mlotnik: 0.5, zmora: 2 };
+export const NOGI: Record<string, number> = { konny: biodro({ ...KON, kol: GRACZ }), turBojowy: 0.87, wilk: 0.66, pies: 0.66, wilkOswojony: 0.66, utopiec: 0.66, utopiecOswojony: 0.66, ghul: 0.7, ghulOswojony: 0.7, leszy: 1.8, gryf: 1.25, kosciej: 1.75, zmij: 1.35, mlotnik: 0.5, zmora: 2 };
 export { NOGA };

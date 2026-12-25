@@ -4,6 +4,7 @@ import { G, Kolejka, N, lin, pole, type Punkt, type Swiat } from '../mapa/swiat'
 import type { Rozsyp } from '../mapa/rozsyp';
 import { noise } from '../mapa/szum';
 import { odObrysu, type Obrys } from './obrys';
+import { MOST } from './zasady';
 
 /** Te rodzaje roślin liczą się drwalowi jako drzewo. */
 export const DRZEWA = new Set([
@@ -16,8 +17,8 @@ const PROG = 0.7;
 const PROGOW = 16;
 const KOSZY = N / KOSZYK;
 
-/** Schody na skalnej ścianie: od dolnego do górnego końca. */
-export interface Schody { dol: Punkt; gora: Punkt; yDol: number; yGora: number; dlugosc: number; kat: number }
+/** Schody na skalnej ścianie: od dolnego do górnego końca. Most to takie same schody, tylko szersze i od brzegu do brzegu. */
+export interface Schody { dol: Punkt; gora: Punkt; yDol: number; yGora: number; dlugosc: number; kat: number; most?: boolean }
 
 /** Koszt dojścia z jednego miejsca do każdego pola i poprzednie pole na drodze. */
 export interface Dojscia { koszt: Float64Array; skad: Int32Array; start: number }
@@ -38,6 +39,10 @@ export class Teren {
   /** Gdzie da się przejść: teren mapy i postawione schody. */
   readonly chodliwe: Uint8Array;
   private readonly naSchodach = new Map<number, Schody>();
+  /** Trud pól pod mostami, zanim ktoś je przerzucił przez rzekę. */
+  private readonly podMostem = new Map<number, number>();
+  /** Bruk gościńców każdego gracza: jego wojsko chętnie nadkłada nim drogi. */
+  private readonly bruk: (Uint8Array | null)[] = [];
 
   constructor(readonly swiat: Swiat, sztuki: Rozsyp['sztuki']) {
     this.chodliwe = swiat.chodliwe.slice();
@@ -182,16 +187,46 @@ export class Teren {
     if (this.najblizsze(dol.x, dol.z, 1) < 0 || this.najblizsze(gora.x, gora.z, 1) < 0) return 'Za stromo';
     return { dol, gora, yDol, yGora, dlugosc: tg - td, kat: atan2(nz, nx) };
   }
+  /** Most przez rzekę najbliżej wskazanego miejsca, od brzegu do brzegu, albo powód, dla którego nie da się go tu postawić. */
+  most(x: number, z: number): Schody | string {
+    const { nurt, wys } = this.swiat, n = nurt.length;
+    let k = -1, d = 11;
+    for (let i = 0; i < n; i++) { const l = hypot(nurt[i].x - x, nurt[i].z - z); if (l < d) { d = l; k = i; } }
+    if (k < 0) return 'Most stawia się na rzece';
+    const s = nurt[k], a = nurt[Math.max(0, k - 4)], b = nurt[Math.min(n - 1, k + 4)], l = hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, lustro = lin(this.swiat.wodaH, s.x * 2, s.z * 2, G, 0);
+    if (lustro < -50) return 'Most stawia się na rzece';
+    // Brzeg jest tam, gdzie da się już wyjść z wody i pójść dalej
+    const brzeg = (w: number): (Punkt & { t: number }) | null => {
+      for (let t = 2; t <= MOST.najdluzszy; t += 0.5) {
+        const p = { x: s.x + nx * t * w, z: s.z + nz * t * w }, q = { x: p.x + nx * 1.5 * w, z: p.z + nz * 1.5 * w };
+        if (Math.min(q.x, q.z) < 4 || Math.max(q.x, q.z) > N - 4) return null;
+        if (this.woda(p.x, p.z) < 0.03 && this.swiat.chodliwe[pole(p.x, p.z)] && this.swiat.chodliwe[pole(q.x, q.z)]) return { ...p, t };
+      }
+      return null;
+    };
+    const p = brzeg(1), q = brzeg(-1);
+    if (!p || !q) return 'Brzeg jest tu za stromy';
+    if (p.t + q.t > MOST.najdluzszy) return 'Rzeka jest tu za szeroka';
+    const y = (r: Punkt) => Math.max(wys(r.x, r.z), lustro + 0.5), [dol, gora] = y(p) <= y(q) ? [p, q] : [q, p], yDol = y(dol), yGora = y(gora);
+    if (yGora - yDol > 2.6 || yDol - wys(dol.x, dol.z) > 1.5) return 'Brzegi są tu na różnej wysokości';
+    return { dol: { x: dol.x, z: dol.z }, gora: { x: gora.x, z: gora.z }, yDol, yGora, dlugosc: hypot(gora.x - dol.x, gora.z - dol.z), kat: atan2(gora.z - dol.z, gora.x - dol.x), most: true };
+  }
+  /** Czy idzie się tu przez wodę: po moście suchą nogą. */
+  wBrod(x: number, z: number): boolean { return this.woda(x, z) > 0.15 && !this.naSchodach.has(pole(x, z)); }
+  wybrukuj(g: number, m: Uint8Array | null): void { this.bruk[g] = m; }
+  naBruku(g: number, x: number, z: number): boolean { const m = this.bruk[g]; return !!m && m[pole(x, z)] === 1; }
   /** Ustawia przejścia na nowo: teren mapy i wszystkie gotowe schody. */
   otworz(schody: Schody[]): void {
     this.chodliwe.set(this.swiat.chodliwe);
     for (const i of this.naSchodach.keys()) this.stopy[i] = this.wysokosc[i];
-    this.naSchodach.clear(); this.krainyStare = true;
+    for (const [i, t] of this.podMostem) this.trud[i] = t;
+    this.naSchodach.clear(); this.podMostem.clear(); this.krainyStare = true;
     for (const s of schody) {
       const nx = cos(s.kat), nz = sin(s.kat);
       for (let t = -0.8; t <= s.dlugosc + 0.8; t += 0.3) {
-        for (const b of [-0.6, 0, 0.6]) {
+        for (const b of s.most ? [-1.2, -0.6, 0, 0.6, 1.2] : [-0.6, 0, 0.6]) {
           const i = pole(s.dol.x + nx * t - nz * b, s.dol.z + nz * t + nx * b);
+          if (s.most && !this.podMostem.has(i)) { this.podMostem.set(i, this.trud[i]); this.trud[i] = 0.8; }
           this.chodliwe[i] = 1; this.naSchodach.set(i, s); this.stopy[i] = stopien(s, (i % N) + 0.5, ((i / N) | 0) + 0.5);
         }
       }
@@ -272,7 +307,7 @@ export class Teren {
    * nie iść przez cudzą osadę ani tuż pod jej murem.
    */
   trasa(x0: number, z0: number, x1: number, z1: number, gracz = -1, omijaj = 1): Punkt[] {
-    const start = this.najblizsze(x0, z0), cel = this.najblizsze(x1, z1), { kosztT, skadT, znakT, stopy, chodliwe, trud, dom, plot } = this, nr = ++this.nrT, brama = gracz + 2;
+    const start = this.najblizsze(x0, z0), cel = this.najblizsze(x1, z1), { kosztT, skadT, znakT, stopy, chodliwe, trud, dom, plot } = this, nr = ++this.nrT, brama = gracz + 2, bruk = this.bruk[gracz] ?? null;
     // Najpierw pytanie, czy w ogóle da się dojść: bez niego trzeba by przejrzeć całą krainę, żeby się dowiedzieć, że nie
     if (start < 0 || cel < 0 || this.wKrainie(start) !== this.wKrainie(cel)) return [];
     if (start === cel) return [{ x: x0, z: z0 }, { x: x1, z: z1 }];
@@ -294,7 +329,7 @@ export class Teren {
         if (!chodliwe[j]) continue;
         const skok = Math.abs(stopy[j] - wi);
         if (skok > 1.7) continue;
-        const g = c + (a && b ? 1.41421356 : 1) * (trud[j] + skok * 1.2 + (dom[j] ? 5 : 0) + (plot[j] ? (plot[j] === brama ? 0 : (plot[j] === 1 ? 45 : 25) * omijaj) : omijaj > 1 && (plot[j + 3] || plot[j - 3] || plot[j + 3 * N] || plot[j - 3 * N]) ? 3 : 0));
+        const g = c + (a && b ? 1.41421356 : 1) * (trud[j] * (bruk && bruk[j] ? 0.74 : 1) + skok * 1.2 + (dom[j] ? 5 : 0) + (plot[j] ? (plot[j] === brama ? 0 : (plot[j] === 1 ? 45 : 25) * omijaj) : omijaj > 1 && (plot[j + 3] || plot[j - 3] || plot[j + 3 * N] || plot[j - 3 * N]) ? 3 : 0));
         if (znakT[j] !== nr || g < kosztT[j]) { znakT[j] = nr; kosztT[j] = g; skadT[j] = i; kol.push(g + reszta(X, Z), j); }
       }
     }

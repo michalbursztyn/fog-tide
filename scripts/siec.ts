@@ -5,11 +5,12 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { hash } from '../src/mapa/szum';
 import { Bot } from '../src/gra/bot';
+import { oferty, panelTrofeum, radaTrofeow, rzedyNagrody, trofeaOsady, trofeaRywala } from '../src/gra/panelTrofeow';
 import { radaUlepszen, ulepszenie } from '../src/gra/panelUlepszen';
 import { Partia, Powtorka, odcisk, type Zapis } from '../src/gra/partia';
 import type { Rozkaz, Stan } from '../src/gra/stan';
 import { Wspolna, powitanie } from '../src/gra/wspolna';
-import { TIK, doWyboru, type Rodzaj } from '../src/gra/zasady';
+import { GABLOTY, TIK, doWyboru, type Rodzaj } from '../src/gra/zasady';
 import { nowyTeren, plan } from './mecz';
 
 const mapy = (process.argv[2] ?? '13,342,22').split(',').map(Number);
@@ -17,7 +18,7 @@ let zle = 0;
 const sprawdz = (co: string, ok: boolean, szczegol = ''): void => { if (!ok) zle++; console.log(`${ok ? 'ok ' : 'ZLE'} ${co}${szczegol ? `: ${szczegol}` : ''}`); };
 
 // Zasady i mapa nie mogą używać funkcji, które w różnych przeglądarkach dają różne ostatnie cyfry
-const niedokladne = ['src/mapa/swiat.ts', 'src/mapa/rozsyp.ts', 'src/mapa/szum.ts', ...readdirSync('src/gra').filter((f) => /^(bot|dowodca|dyplomata|lokacje|ludy|mgla|obrys|ogien|palisada|partia|pole|stan|szyk|teren|ukladanie|walka|wojna|wspolna|zasady)\.ts$/.test(f)).map((f) => `src/gra/${f}`)]
+const niedokladne = ['src/mapa/swiat.ts', 'src/mapa/rozsyp.ts', 'src/mapa/szum.ts', ...readdirSync('src/gra').filter((f) => /^(bot|dowodca|dyplomata|lokacje|ludy|mgla|obrys|ogien|palisada|partia|pole|stan|szyk|teren|trofea|ukladanie|walka|wojna|wspolna|zasady)\.ts$/.test(f)).map((f) => `src/gra/${f}`)]
   .flatMap((f) => readFileSync(f, 'utf8').split('\n').flatMap((l, i) => (/Math\.(sin|cos|tan|atan2?|exp|log\w*|pow|hypot|cbrt|random)\b|\w \*\* \w|Date\.now/.test(l) ? [`${f}:${i + 1}`] : [])));
 sprawdz('zasady używają tylko dokładnej matematyki', !niedokladne.length, niedokladne.join(' '));
 
@@ -26,7 +27,7 @@ function pytaj(s: Stan, n: number): void {
   const los = (k: number, ile: number) => Math.floor(hash(n, k, 77) * ile), g = los(0, 2), os = s.osadyGracza(g), o = os[los(1, os.length)], cel = s.osady[los(2, s.osady.length)], l = s.kraina.lokacje[los(3, s.kraina.lokacje.length)];
   if (!o) return;
   const x = o.x + los(4, 80) - 40, z = o.z + los(5, 80) - 40, b = s.budynki[los(6, s.budynki.length)];
-  for (const rodzaj of ['pole', 'drwal', 'schody', 'przystan', 'studnia', 'spichlerz', 'karczma'] as Rodzaj[]) { s.czemuNie(g, { typ: 'buduj', osada: o.id, rodzaj, x, z, obrot: 0 }); s.ocena(o, rodzaj, x, z, 0); }
+  for (const rodzaj of ['pole', 'drwal', 'schody', 'przystan', 'studnia', 'spichlerz', 'karczma', 'browar', 'most'] as Rodzaj[]) { s.czemuNie(g, { typ: 'buduj', osada: o.id, rodzaj, x, z, obrot: 0 }); s.ocena(o, rodzaj, x, z, 0); }
   s.czemuNie(g, { typ: 'osadnicy', osada: o.id, x: x * 1.5, z: z * 1.5 }); s.miejscNadWoda(o); s.sila(g); const w = s.wojna, moi = w.rotyGracza(g), ich = w.rotyGracza(1 - g), ids = moi.slice(0, 3).map((q) => q.id); w.starcie(cel.id, { gracz: g, wojsko: w.wojsko(o) }); w.prognoza(g, w.wojsko(o), cel.id); if (moi.length && ich.length) w.wPolu(moi, ich);
   for (const r of [{ typ: 'marsz', roty: ids, x, z, kat: 1, szer: 9 }, { typ: 'podziel', roty: ids }, { typ: 'polacz', roty: ids }, { typ: 'dodomu', roty: ids }, { typ: 'zbiorka', osada: o.id, x, z }] as Rozkaz[]) s.czemuNie(g, r);
   const q = { x, z, kat: 1, a: 2, b: 2, rodzaj: 'chata' as const }; s.zaMurem(o, q); s.planMuru(o, [q]); s.planMuru(cel); s.najslabszy(cel); w.ogien(cel, { x, z }); s.drogaOd(o, x, z); w.prognoza(g, w.wojsko(o), cel.id, 50);
@@ -36,6 +37,11 @@ function pytaj(s: Stan, n: number): void {
   radaUlepszen(s, g, os); s.strzelcy(cel); s.wLesie(g, { x, z }); for (const q of ich) s.mgla.widziRote(g, q);
   s.mgla.czesc(g); s.mgla.widzi(g, cel); w.straz(l); w.wrogowie(o.id); w.nazwa(0, o);
   s.czemuNie(g, { typ: 'zajmij', osada: o.id, lokacja: l.id, roty: [] }); s.kraina.potrzeba(o, l, 'zajmij'); s.daleko(o, l.x, l.z);
+  // Karty trofeów szukają drogi do skarbu i miejsca na most, a przycisk pyta, kto to uniesie
+  for (const co of GABLOTY) trofeaOsady(s, o, co, moi.slice(0, 2));
+  oferty(s, o); trofeaRywala(cel); radaTrofeow(s, g, os); if (n % 5 === 2) s.trofea.przeprawa(o);
+  for (const t of s.trofea.lista) { panelTrofeum(s, g, t, moi.slice(0, 2)); s.czemuNie(g, { typ: 'przynies', trofeum: t.id, osada: o.id, roty: ids }); }
+  if (b) rzedyNagrody(s, s.osada(b.osada), b.rodzaj, b);
   // Pytanie o rozebranie schodów na chwilę zamyka drogi i liczy je od nowa: najłatwiej tu o ślad w stanie gry
   if (b && n % 5 === 0) s.czemuNie(s.osada(b.osada).gracz, { typ: 'rozbierz', budynek: b.id });
 }

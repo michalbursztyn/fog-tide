@@ -97,7 +97,7 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 #osady button{padding:6px 12px;background:var(--night);border-radius:5px;text-align:left}
 #osady button:hover{color:var(--mark)}#osady small{color:var(--dim);margin-left:6px}
 
-#panel{position:fixed;right:16px;top:148px;width:350px;max-height:calc(100vh - 262px);overflow:auto;padding:15px 17px 16px;background:var(--night);border-radius:6px;scrollbar-width:thin;scrollbar-color:#555 transparent}
+#panel{position:fixed;right:16px;top:148px;width:350px;max-height:calc(100vh - 262px - var(--rzad,0px));overflow:auto;padding:15px 17px 16px;background:var(--night);border-radius:6px;scrollbar-width:thin;scrollbar-color:#555 transparent}
 #panel h2{font:600 29px/1.05 Corm,serif;color:#f1e6cc;padding-right:26px}
 #panel h3{font-size:14px;margin:14px 0 6px;color:var(--ink)}
 #panel p{color:var(--dim);margin-top:4px}#panel p b,#panel dd{color:var(--ink)}#panel p b.czas{white-space:nowrap}
@@ -130,7 +130,7 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 #wiesci p{padding:7px 16px;background:var(--night);border-radius:5px;transition:opacity .5s}
 #wiesci .pilne{color:var(--zle)}
 #pomoc{position:fixed;left:232px;right:0;bottom:11px;text-align:center;font-size:12.5px;text-shadow:0 1px 3px #000,0 0 8px #000;pointer-events:none}
-.wojsko #wiesci{bottom:calc(218px + var(--rzad,0px))}.wojsko #panel{max-height:calc(100vh - 368px)}
+.wojsko #wiesci{bottom:calc(218px + var(--rzad,0px))}.wojsko #panel{max-height:calc(100vh - 368px - var(--rzad,0px))}
 .czysto #lewa,.czysto #podpisy,.czysto #znaki,.czysto #sztandary,.czysto #rog,.czysto aside,.czysto nav,.czysto section,.czysto #dalej,.czysto #pomoc,.czysto #wiesci{display:none!important}
 @media (max-width:1180px){
   #zasoby div{padding:7px 11px 8px;min-width:0}#zasoby b{font-size:21px}
@@ -202,3 +202,28 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 @media (max-width:620px){#ekran .startowe .rywale{grid-template-columns:1fr;gap:0}#ekran h1{font-size:42px}}
 #ekran .glowna small{color:#4a3710}
 #ekran .rywale .akcja{display:flex;flex-direction:column;justify-content:flex-start}
+
+/* Trofea: trzy karty obok siebie, a pod nimi szczegóły wybranej */
+.trofea{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
+.trofea button{--t:rgba(233,226,208,.28);position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 8px 9px;text-align:left;border-radius:5px;background:rgba(233,226,208,.06);border:1.5px solid var(--t);line-height:1.22}
+.trofea .ma{--t:var(--ok)}.trofea .mozna{--t:var(--mark)}
+.trofea button:hover{background:rgba(233,226,208,.12)}
+.trofea button[aria-selected=true]{background:rgba(233,226,208,.15);box-shadow:0 0 0 1.5px var(--t)}
+.trofea svg,#znaki .trofeum svg{fill:none;stroke-width:1.2;stroke-linejoin:round;stroke-linecap:round}
+.trofea svg{width:24px;height:24px;margin-bottom:3px;stroke:var(--t)}.trofea .brak svg{stroke:var(--dim)}
+.trofea b{font-size:13.5px}.trofea .brak b{color:var(--dim)}
+.trofea small{font-size:12.5px;color:var(--dim)}.trofea .ma small{color:var(--ok)}.trofea .mozna small{color:var(--mark)}
+.trofea .pasek{width:100%;height:4px;margin-top:6px}
+.gablota{margin-top:8px;padding:10px 12px 11px;border-radius:5px;background:rgba(233,226,208,.06);border-left:3px solid rgba(233,226,208,.28)}
+.gablota.ma{border-color:var(--ok)}.gablota.mozna{border-color:var(--mark)}
+.gablota>b{font-size:15.5px}#panel .gablota p{font-size:13.5px;line-height:1.4}#panel .gablota .tu{color:var(--ink)}#panel .gablota.ma .tu{color:var(--ok)}
+.gablota>small{display:block;margin-top:5px;font-size:13px}
+.glowny{display:block;width:100%;margin-top:9px;padding:8px 10px;border-radius:4px;font-weight:700;background:var(--mark);color:#1a1409}.glowny:hover{background:#e8b566}
+.mapa{margin-top:7px;padding:0;color:var(--mark);text-decoration:underline;text-underline-offset:3px;font-size:13.5px}.mapa:hover{color:#f0c98a}
+.akcja+.mapa{display:block}
+#znaki .trofeum{width:29px;height:29px;border-width:2px;border-color:#f0c85e;background:#33280f}#znaki .trofeum svg{stroke:#ffe6a3}
+#znaki .trofeum.lezy{animation:blyszczy 1.6s ease-in-out infinite alternate}#znaki .trofeum.obce{border-color:var(--zle);background:#3a1712}#znaki .trofeum.obce svg{stroke:#f0b9a4}
+@keyframes blyszczy{to{box-shadow:0 0 0 5px rgba(240,200,94,.28)}}
+@media (prefers-reduced-motion:reduce){#znaki .trofeum.lezy{animation:none}}
+#budowa .nagroda{box-shadow:inset 0 2px 0 var(--ok)}#budowa kbd:empty{display:none}#budowa .nagroda{padding-right:13px}
+#oddzialy .kto .nowe{display:block;color:var(--ok)}#oddzialy .roty .niesie{box-shadow:inset 0 0 0 1.5px #f0c85e}

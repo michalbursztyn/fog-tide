@@ -28,6 +28,8 @@ export interface Starcie {
   mur: number; /** Drugi mur twierdzy: osłania tak samo, gdy pierwszy już runie. */ drugiMur: number; dwor: number;
   /** Obrażenia na sekundę z wież i głównego budynku. */
   strzaly: number;
+  /** Ile razy mocniej biją obrońcy, którzy strzelają z muru. */
+  zMuru?: number;
   czas: number;
 }
 export const strona = (grupy: Wojsko[], o: Partial<Strona> = {}): Strona => ({ grupy, rany: 0, sila: 1, zycie: 1, bestie: false, calun: false, miecz: false, luska: false, ...o });
@@ -68,7 +70,7 @@ function przyjmij(s: Strona, ran: number, polegli?: Wojsko): void {
 export function runda(s: Starcie, polegli?: [Wojsko, Wojsko]): void {
   const mur = s.mur > 0 || s.drugiMur > 0, bronia = ilu(s.obrona) > 0;
   const cios = s.obrona.calun && s.czas < CALUN_CZAS ? 0 : mur || !bronia ? burzy(s.atak) : sila(s.atak, s.obrona, s.czas) * przebija(s.obrona);
-  const odpowiedz = s.atak.calun && s.czas < CALUN_CZAS ? 0 : (sila(s.obrona, s.atak, s.czas, mur) + s.strzaly * (s.atak.luska ? LUSKA_CHRONI : 1)) * przebija(s.atak);
+  const odpowiedz = s.atak.calun && s.czas < CALUN_CZAS ? 0 : (sila(s.obrona, s.atak, s.czas, mur) * (mur ? s.zMuru ?? 1 : 1) + s.strzaly * (s.atak.luska ? LUSKA_CHRONI : 1)) * przebija(s.atak);
   if (mur) {
     if (s.mur > 0) s.mur = Math.max(0, s.mur - cios * TIK); else s.drugiMur = Math.max(0, s.drugiMur - cios * TIK);
     if (bronia && cios) przyjmij(s.obrona, ponadMurem(s.atak) * przebija(s.obrona) * TIK, polegli?.[1]);

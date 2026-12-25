@@ -21,6 +21,7 @@
 - **Osiem odnóg.** Na ostatnim poziomie każdy kierunek dzieli się na dwie, a każda daje coś, czego nie ma nikt inny: przystanie rybackie, bojowe tury, wykopywanie starej broni, katapulty strzelające ponad murem, oswojone bestie, drugi mur, wymianę i najemną kompanię albo przejścia przez mgłę. Większość działa najlepiej w konkretnych krainach.
 - **Każdy budynek ulepszysz na jeden z dwóch sposobów.** Chata zostaje długim domem albo domem strażników, którzy strzelają z okien. Drwal zmienia się w tartak, który wycina las do ostatniego drzewa, albo w leśniczówkę, która go sadzi i ukrywa w nim Twoje wojsko. Wieża dostaje balistę na machiny i bossy albo latarnię, która wypatrzy nawet ukrytych. Wybór jest na stałe i widać go z daleka na samym budynku.
 - **Miejsca, dla których warto wyjść z domu:** ruiny do odbudowy, siedem skarbów zmieniających gospodarkę, stada do oswojenia i po jednym wielkim miejscu w każdym dzikim biomie.
+- **Trofea na głównym budynku.** Każda osada ma trzy puste miejsca: na skarb, na głowę bestii i na czyn. Każde odblokowuje coś na stałe, a każdy kierunek dostaje co innego: browar i dożynki, strzelców na murze, kuchnię polową i proporzec, jarmark albo własny most. Skarb i głowę musi przynieść oddział przez całą mapę, a rywal może mu je po drodze odebrać.
 - **Wojskiem dowodzisz sam.** Zaznaczasz żołnierzy prostokątem i prawym przyciskiem pokazujesz, dokąd mają iść. Maszerują w oddziałach, dzielą się na pół jednym klawiszem, pamiętają grupy i stają wzdłuż narysowanej linii: tarcze z przodu, łucznicy za nimi, konni na skrzydłach. W otwartym polu szarża w bok, włócznie stojące w miejscu i wzgórze nad wrogiem znaczą tyle co liczba żołnierzy.
 - **Mgła wojny.** Widzisz tylko to, co widzą Twoje osady i żołnierze. Resztę mapy zakrywają chmury, dopóki ktoś tam nie pójdzie, a wojsko rywala widać tylko tam, gdzie ktoś od Ciebie patrzy. Rywal komputerowy gra na tych samych zasadach: wysyła zwiad, szuka Twoich osad i można go zaskoczyć.
 - **Walka, która coś daje.** Bestie pilnują legowisk i zostawiają łup. Łucznicy wymagają wieży, zbrojni żelaza, konni koni, a łowcy pokonanego legowiska.
@@ -33,6 +34,8 @@
 - **Bez ukrytych szans.** Przed każdą walką gra pokazuje szacunek policzony z tych samych liczb, które potem rozstrzygają bitwę. Dobrym ustawieniem oddziałów da się go jeszcze odwrócić.
 
 ![Dziewięć budynków, a obok każdego dwa jego ulepszenia](docs/screenshots/upgrades.jpg)
+
+![Osada kupców z nagrodami za trofea: jarmark za murem i własny most nad wodospadem](docs/screenshots/trophies.jpg)
 
 ![Nocny najazd: pochodnie między płonącymi polami pod osadą](docs/screenshots/raid.jpg)
 

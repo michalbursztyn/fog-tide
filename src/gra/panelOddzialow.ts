@@ -1,7 +1,7 @@
 // Pasek zaznaczonych oddziałów: kto to, w jakim jest stanie, na co się nadaje i co można mu kazać.
 import { duza, odmiana, proc, zolnierzy } from './napisy';
 import { zycie, type Rota } from './pole';
-import { JEDNOSTKI, LESNICZOWKA, POLE, WALKA, type Jednostka, type Ktokolwiek } from './zasady';
+import { JEDNOSTKI, LESNICZOWKA, PLATNERZ, POLE, PROPORZEC, TROFEUM, WALKA, WETERAN, type Jednostka, type Ktokolwiek } from './zasady';
 
 /** Znaki rodzajów wojska: te same na pasku, na chorągiewkach i przy szkoleniu. */
 export const ZNAK: Record<Ktokolwiek, string> = {
@@ -18,6 +18,7 @@ export const ZNAK: Record<Ktokolwiek, string> = {
   wilkOswojony: 'M2.700 1.700 4.600 4.200h4.800l1.900-2.500v5.200L9 10.200 7 12.700 5 10.200 2.700 6.900zM5.200 7h.1M8.700 7h.1',
   utopiecOswojony: 'M7 1.500c3 3.500 4.300 5.200 4.300 7.200a4.300 4.300 0 0 1-8.600 0C2.700 6.700 4 5 7 1.500zM5.300 8.500h.1M8.600 8.500h.1',
   ghulOswojony: 'M2.800 6.300c0-6.200 8.400-6.200 8.400 0 0 1.600-1 2.400-1.700 2.800v2.900h-5V9.100c-.7-.4-1.700-1.200-1.700-2.800zM5.200 6.300v.5M8.800 6.300v.5M7 9.800V12',
+  pies: 'M3.200 2.500 5 4h4l1.800-1.500 1 4.500-1.800.5V9L7 12.500 4 9V7.500L2.200 7zM5.600 7h.1M8.300 7h.1',
   wilk: 'M2.700 1.700 4.600 4.200h4.800l1.900-2.500v5.200L9 10.200 7 12.700 5 10.200 2.700 6.900zM5.200 7h.1M8.700 7h.1',
   utopiec: 'M7 1.500c3 3.500 4.300 5.200 4.300 7.200a4.300 4.300 0 0 1-8.600 0C2.700 6.700 4 5 7 1.500zM5.300 8.500h.1M8.600 8.500h.1',
   ghul: 'M2.800 6.300c0-6.200 8.400-6.200 8.400 0 0 1.600-1 2.400-1.700 2.800v2.900h-5V9.100c-.7-.4-1.700-1.200-1.700-2.800zM5.200 6.300v.5M8.800 6.300v.5M7 9.800V12',
@@ -50,17 +51,23 @@ const PRZYCISKI: [string, string, string, string][] = [
   ['polacz', 'Połącz', 'C', 'Uzupełnia niepełne oddziały żołnierzami stojącymi obok'],
   ['dodomu', 'Do domu', 'B', 'Wracają do najbliższej osady, tam rany goją się szybciej'],
 ];
-export function panelOddzialow(roty: Rota[], naCzas: (q: Rota) => string): string {
+/** Co oddział zyskał dzięki nagrodom: zbroje, weteranów i proporzec. */
+const wyposazenie = (roty: Rota[]): string[] => {
+  const l = roty.flatMap((q) => q.ludzie), zbroje = l.filter((u) => u.zbroja).length, weterani = l.filter((u) => u.weteran).length;
+  return [zbroje ? `w zbrojach ${zbroje}` : '', weterani ? odmiana(weterani, 'weteran', 'weterani', 'weteranów') : '', roty.some((q) => q.proporzec) ? 'z proporcem' : ''].filter(Boolean);
+};
+export function panelOddzialow(roty: Rota[], naCzas: (q: Rota) => string, niesie: (q: Rota) => string): string {
   if (!roty.length) return '';
   const n = roty.reduce((s, q) => s + q.ludzie.length, 0), rodzaje = [...new Set(roty.map((q) => q.kto))], jeden = rodzaje.length === 1 ? (rodzaje[0] as Jednostka) : null, robi = [...new Set(roty.map(co))];
-  const oddzial = (q: Rota) => { const z = zdrowie([q]); return `<button data-rota="${q.id}" title="${duza(JEDNOSTKI[q.kto].nazwa[1])}: ${q.ludzie.length}, zdrowie ${proc(z)}, ${co(q)}${naCzas(q)}" class="${q.faza === 'walczy' ? 'walczy' : ''}">${ikona(q.kto)}<b>${q.ludzie.length}</b><i style="width:${Math.round(z * 100)}%" class="${z < 0.4 ? 'zle' : ''}"></i></button>`; };
+  const oddzial = (q: Rota) => { const z = zdrowie([q]); return `<button data-rota="${q.id}" title="${duza(JEDNOSTKI[q.kto].nazwa[1])}: ${q.ludzie.length}, zdrowie ${proc(z)}, ${co(q)}${niesie(q) ? `, niesie: ${niesie(q)}` : ''}${naCzas(q)}" class="${q.faza === 'walczy' ? 'walczy' : ''} ${niesie(q) ? 'niesie' : ''}">${ikona(q.kto)}<b>${q.ludzie.length}</b><i style="width:${Math.round(z * 100)}%" class="${z < 0.4 ? 'zle' : ''}"></i></button>`; };
   const tytul = jeden && roty.length === 1 ? duza(odmiana(n, ...JEDNOSTKI[jeden].nazwa)) : `${odmiana(roty.length, 'oddział', 'oddziały', 'oddziałów')}, ${zolnierzy(n)}`;
-  const rada = roty.every((q) => q.ukryta) ? `Rywal nie widzi tu nikogo, dopóki sam nie podejdzie na ${LESNICZOWKA.zdradza} m. Sami z siebie nie ruszą: czekają na Twój rozkaz albo na wroga tuż obok.` : jeden && JAK[jeden] ? JAK[jeden] : 'Przeciągnij prawym przyciskiem, a staną w linii: piechota z przodu, strzelcy za nią, konni na skrzydłach.';
-  return `<div class="kto"><b>${tytul}</b><small>${robi.join(', ')}, zdrowie ${proc(zdrowie(roty))}</small></div><div class="roty">${roty.map(oddzial).join('')}</div><div class="rozkazy">${PRZYCISKI.map(([a, t, k, o]) => `<button data-w="${a}" title="${o} (${k})">${t}<kbd>${k}</kbd></button>`).join('')}</div><p>${rada}</p>`;
+  const nosi = roty.map(niesie).find(Boolean), nowe = wyposazenie(roty);
+  const rada = nosi ? `Niesie: ${nosi}. Idzie o ${proc(1 - TROFEUM.wolniej)} wolniej, a gdy przegra, trofeum weźmie zwycięzca. Reszta niech idzie razem z nim.` : roty.every((q) => q.ukryta) ? `Rywal nie widzi tu nikogo, dopóki sam nie podejdzie na ${LESNICZOWKA.zdradza} m. Sami z siebie nie ruszą: czekają na Twój rozkaz albo na wroga tuż obok.` : jeden && JAK[jeden] ? JAK[jeden] : 'Przeciągnij prawym przyciskiem, a staną w linii: piechota z przodu, strzelcy za nią, konni na skrzydłach.';
+  return `<div class="kto"><b>${tytul}</b><small>${robi.join(', ')}, zdrowie ${proc(zdrowie(roty))}</small>${nowe.length ? `<small class="nowe" title="Zbroja: +${proc(PLATNERZ.zycie - 1)} wytrzymałości. Weteran: +${proc(WETERAN.atak - 1)} siły ciosu. Proporzec: +${proc(PROPORZEC.razy - 1)} siły ciosu wszystkich w pobliżu.">${nowe.join(', ')}</small>` : ''}</div><div class="roty">${roty.map(oddzial).join('')}</div><div class="rozkazy">${PRZYCISKI.map(([a, t, k, o]) => `<button data-w="${a}" title="${o} (${k})">${t}<kbd>${k}</kbd></button>`).join('')}</div><p>${rada}</p>`;
 }
 /** Krótko o oddziale pod kursorem. */
 export const oOddziale = (roty: Rota[], czyj: string): string => {
   const w = new Map<Ktokolwiek, number>();
   for (const q of roty) w.set(q.kto, (w.get(q.kto) ?? 0) + q.ludzie.length);
-  return `<b>${duza([...w].map(([k, n]) => (n === 1 && JEDNOSTKI[k].nazwa[0] === duza(JEDNOSTKI[k].nazwa[0]) ? JEDNOSTKI[k].nazwa[0] : odmiana(n, ...JEDNOSTKI[k].nazwa))).join(', '))}</b><p>${czyj}Zdrowie ${proc(zdrowie(roty))}.${roty.every((q) => q.ukryta) ? ' Ukryci w lesie: rywal ich nie widzi.' : ''}</p>`;
+  return `<b>${duza([...w].map(([k, n]) => (n === 1 && JEDNOSTKI[k].nazwa[0] === duza(JEDNOSTKI[k].nazwa[0]) ? JEDNOSTKI[k].nazwa[0] : odmiana(n, ...JEDNOSTKI[k].nazwa))).join(', '))}</b><p>${czyj}Zdrowie ${proc(zdrowie(roty))}.${roty.every((q) => q.ukryta) ? ' Ukryci w lesie: rywal ich nie widzi.' : ''}${wyposazenie(roty).length ? ` ${duza(wyposazenie(roty).join(', '))}.` : ''}</p>`;
 };

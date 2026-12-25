@@ -8,7 +8,7 @@ import { obrysBudynku, odObrysu, odstep } from './obrys';
 import { wSrodku, wylomy } from './palisada';
 import { srodek, umiePalic, type Rota } from './pole';
 import type { Budynek, Stan } from './stan';
-import { BUDYNKI, OGIEN, STUDNIA_SIEGA, TIK, type Lup } from './zasady';
+import { BUDYNKI, DACHOWKI, OGIEN, STUDNIA_SIEGA, TIK, type Lup } from './zasady';
 
 export interface ZdarzenieOgnia {
   typ: 'ogien'; co: 'plonie' | 'zgaszony' | 'splonal';
@@ -27,6 +27,8 @@ export class Ogien {
   // ───────── Odczyt ─────────
   /** Czy da się to teraz podpalić. */
   palny(b: Budynek): boolean { return !b.budowa && !b.ogien && !this.s.niepalny(b); }
+  /** Ile osobosekund trwa podłożenie ognia pod ten budynek. */
+  trzeba(b: Budynek): number { return OGIEN.podklada * (this.s.dachowki(b) ? DACHOWKI : 1); }
   /** Studnia, która pilnuje tego miejsca. */
   studnia(g: number, p: Punkt): Budynek | undefined { return this.s.budynki.find((b) => b.rodzaj === 'studnia' && !b.budowa && odl(b, p) <= STUDNIA_SIEGA && this.s.osada(b.osada).gracz === g); }
   /** Czy pod budynkiem kręci się wróg: wtedy nikt nie wyjdzie gasić ani odbudowywać. */
@@ -42,7 +44,7 @@ export class Ogien {
   /** Palne sąsiedztwo: na co przeskoczy ogień z tego budynku, jeśli nikt go nie ugasi. */
   obok(b: Budynek): Budynek[] {
     const o = obrysBudynku(b);
-    return this.s.budynki.filter((q) => q !== b && this.palny(q) && Math.abs(q.x - b.x) + Math.abs(q.z - b.z) < 16 && odstep(o, obrysBudynku(q)) <= OGIEN.przeskok && !this.studnia(this.s.osada(q.osada).gracz, q));
+    return this.s.budynki.filter((q) => q !== b && this.palny(q) && Math.abs(q.x - b.x) + Math.abs(q.z - b.z) < 16 && odstep(o, obrysBudynku(q)) <= OGIEN.przeskok && !this.s.dachowki(q) && !this.studnia(this.s.osada(q.osada).gracz, q));
   }
   /** Miejsce, na którym staje podpalacz: na polu, a przy domu tuż pod ścianą, po tej stronie, z której przyszedł. */
   przy(b: Budynek, z: Punkt): Punkt {
@@ -71,7 +73,7 @@ export class Ogien {
     const b = this.s.budynek(id);
     if (!b || !this.palny(b)) return;
     b.podlozony += ile;
-    if (b.podlozony < OGIEN.podklada) return;
+    if (b.podlozony < this.trzeba(b)) return;
     const lup = this.lup(b), g = this.s.gracze[this.s.osada(b.osada).gracz], kto = this.s.gracze[q.gracz];
     g.zywnosc -= lup.zywnosc ?? 0; g.material -= lup.material ?? 0;
     if (kto) { kto.zywnosc += lup.zywnosc ?? 0; kto.material += lup.material ?? 0; }

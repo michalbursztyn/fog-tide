@@ -4,8 +4,9 @@ import { MGLA, opis, type Lokacja, type Oddzial, type Potrzeba, type RozkazTeren
 import { akcja, minuty, opisLupu, osob, pasekPracy, sklad, zolnierzy } from './napisy';
 import { ilu, jakIdzie, starcieO } from './panelWojny';
 import type { Rota } from './pole';
+import { nazwaTrofeum } from './panelTrofeow';
 import type { Osada, Stan } from './stan';
-import { BOSS, JEDNOSTKI, MOCE, SKARBY, STADO, TROFEA, ZE_ZWIERZECIA, type Boss } from './zasady';
+import { BOSS, JEDNOSTKI, LEGOWISKA, MOCE, SKARBY, STADO, TROFEA, ZE_ZWIERZECIA, type Boss } from './zasady';
 
 /** Wybór gracza w panelu: skąd idą ludzie (0: najlepsza osada). */
 export interface Wybor { osada: number; /** W panelu ludu: rozwinięta część o napaści. */ wojna?: boolean }
@@ -41,7 +42,7 @@ function opisMiejsca(s: Stan, g: number, l: Lokacja): string {
   const op = opis(l), { kraina } = s, moja = l.zaloga?.gracz === g;
   if (op.skarb) {
     const mam = kraina.ma(g, op.skarb) && !(moja && l.budowa === 0);
-    return `<p><b>Skarb: ${SKARBY[op.skarb].nazwa}. ${SKARBY[op.skarb].daje}.</b>${mam ? ' Masz go już z innego miejsca, więc to nic nie doda.' : ''}</p>`;
+    return `<p><b>Skarb: ${SKARBY[op.skarb].nazwa}. ${SKARBY[op.skarb].daje}.</b>${mam ? ' Masz go już z innego miejsca, więc to nic nie doda.' : ''}</p>${l.dala ? '' : `<p>Po odbudowie będzie tu leżało trofeum: ${nazwaTrofeum({ co: 'skarb', rodzaj: op.skarb })}. Oddział może je zanieść do osady, a tam odblokuje nowy budynek.</p>`}`;
   }
   if (op.moc) return `<p><b>${MOCE[op.moc]}.</b> Działa, dopóki stoi tu załoga.</p>${l.budzi ? `<p class="minus">Kto pierwszy je zajmie, obudzi bossa. Boss wyjdzie z mgły, przez ${BOSS.zbiera} s będzie zbierał siły, a potem ruszy na jedną z Twoich osad.</p>` : ''}`;
   if (op.rodzaj !== 'legowisko' || l.pusta) return op.lup ? `<p><b>Do zabrania: ${opisLupu(op.lup)}.</b></p>` : '';
@@ -50,7 +51,7 @@ function opisMiejsca(s: Stan, g: number, l: Lokacja): string {
     const t = TROFEA[kto as Boss];
     return `<p class="minus"><b>${l.naKogo === g ? 'Idzie na Ciebie' : 'Idzie na rywala'}, ruszy za ${minuty(l.zbiera)}.</b></p><p>Możesz uderzyć pierwszy albo czekać za murem. Za pokonanie: ${opisLupu(l.lup)} i trofeum na zawsze.</p>${s.gracze[g].trofea.includes(kto as Boss) ? '' : `<p><b>${t.nazwa}: ${t.daje[0].toLowerCase()}${t.daje.slice(1)}.</b></p>`}`;
   }
-  return `<p><b>Łup: ${opisLupu(l.lup)}.</b>${s.gracze[g].pokonal ? '' : ' Po pierwszym pokonanym legowisku szkolisz łowców bestii.'}</p>`;
+  return `<p><b>Łup: ${opisLupu(l.lup)}.</b>${s.gracze[g].pokonal ? '' : ' Po pierwszym pokonanym legowisku szkolisz łowców bestii.'}${LEGOWISKA[l.wielkosc].glowa ? ' Zostanie też głowa: zanieś ją do osady, a odblokuje nowy budynek.' : ' Jest małe, więc nie zostanie z niego żadne trofeum.'}</p>`;
 }
 
 /** `roty` to zaznaczone oddziały; `pan` to ten, kto według wiedzy gracza trzyma to miejsce. */
