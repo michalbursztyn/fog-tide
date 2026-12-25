@@ -11,7 +11,7 @@ type RGB = [number, number, number];
 interface Pora { nazwa: string; kat: RGB; slonce: RGB; niebo: RGB; dol: RGB; chmury: number; swiec: number; haze: RGB; hz: number; mgSl: RGB; mgCi: RGB; mgGl: RGB; cienie: RGB; swiatla: RGB; eksp: number; nas: number }
 export const PORY: Pora[] = [
   { nazwa: 'Pochmurno', kat: [-0.5, 0.78, 0.2], slonce: [1.05, 1.02, 0.95], niebo: [0.78, 0.88, 0.97], dol: [0.34, 0.33, 0.30], chmury: 0.75, swiec: 0.45, haze: [0.20, 0.235, 0.25], hz: 0.017, mgSl: [0.24, 0.24, 0.235], mgCi: [0.24, 0.275, 0.29], mgGl: [0.055, 0.068, 0.075], cienie: [0.95, 1.0, 1.03], swiatla: [1.02, 1.0, 0.95], eksp: 0.95, nas: 0.70 },
-  { nazwa: 'Niskie słońce', kat: [-0.80, 0.46, 0.16], slonce: [2.65, 1.86, 1.12], niebo: [0.34, 0.43, 0.54], dol: [0.21, 0.19, 0.165], chmury: 0.6, swiec: 0.5, haze: [0.135, 0.128, 0.125], hz: 0.015, mgSl: [0.34, 0.245, 0.165], mgCi: [0.105, 0.12, 0.14], mgGl: [0.028, 0.032, 0.040], cienie: [0.90, 0.98, 1.08], swiatla: [1.05, 0.99, 0.90], eksp: 0.92, nas: 0.70 },
+  { nazwa: 'Niskie słońce', kat: [-0.80, 0.46, 0.16], slonce: [2.65, 1.86, 1.12], niebo: [0.42, 0.52, 0.64], dol: [0.25, 0.225, 0.195], chmury: 0.6, swiec: 0.5, haze: [0.135, 0.128, 0.125], hz: 0.015, mgSl: [0.34, 0.245, 0.165], mgCi: [0.105, 0.12, 0.14], mgGl: [0.028, 0.032, 0.040], cienie: [0.90, 0.98, 1.08], swiatla: [1.05, 0.99, 0.90], eksp: 0.92, nas: 0.70 },
   { nazwa: 'Noc', kat: [0.55, 0.66, -0.12], slonce: [0.40, 0.56, 0.84], niebo: [0.115, 0.165, 0.27], dol: [0.05, 0.06, 0.09], chmury: 0.5, swiec: 1.25, haze: [0.022, 0.034, 0.055], hz: 0.017, mgSl: [0.09, 0.125, 0.18], mgCi: [0.032, 0.046, 0.072], mgGl: [0.010, 0.014, 0.024], cienie: [0.92, 1.0, 1.12], swiatla: [0.98, 1.0, 1.04], eksp: 1.25, nas: 0.76 },
 ];
 const v3 = (a: RGB) => new THREE.Vector3(...a);
@@ -30,7 +30,7 @@ export class Scena {
   private O = { tScene: { value: null as THREE.Texture | null }, tFog: { value: null as THREE.Texture | null }, tDepth: this.F.tDepth, uInv: this.F.uInv, uPx: { value: new THREE.Vector2() }, uHaze: { value: new THREE.Vector3() }, uCienie: { value: new THREE.Vector3() }, uSwiatla: { value: new THREE.Vector3() }, uZakres: { value: DALEKO - BLISKO }, uEksp: { value: 1 }, uNas: { value: 0.9 }, uTy: { value: 6 }, uHz: { value: 0.015 }, uMgSl: this.F.uMgSl, uMgCi: this.F.uMgCi, uMgGl: this.F.uMgGl, tWojna: { value: null as THREE.DataTexture | null }, uWojna: { value: 0 } };
   /** Mgła wojny: co widać i co odkryto, w siatce o boku `bok`. Obraz dochodzi do niej płynnie. */
   private wojna = { bok: 0, cel: new Float32Array(0), jest: new Float32Array(0), tex: new Uint8Array(0), rusza: false }; private wojnaCel = 0;
-  private E = { t: { value: null as THREE.Texture | null }, uE: { value: new THREE.Vector2() }, uR: { value: new THREE.Vector2() }, uO: { value: new THREE.Vector2() }, uSkala: { value: 3 } };
+  private E = { t: { value: null as THREE.Texture | null }, uE: { value: new THREE.Vector2() }, uR: { value: new THREE.Vector2() }, uO: { value: new THREE.Vector2() }, uSkala: { value: 3 }, uGladko: { value: 0 } };
   private mM = mgla(this.F); private mO = obraz(this.O); private mE = naEkran(this.E); readonly mat = { teren: teren(), kol: rzecz(true), stoi: rzecz(false), zywe: rzecz(false, true), cien: cienRzeczy(), trawa: trawa(), woda: woda(), gleba: new THREE.MeshBasicMaterial() }; private geo = new Map<string, THREE.BufferGeometry>();
   /** Rzeczy i kępy traw w koszykach 8×8 pól, żeby dało się je usunąć w wybranym miejscu. */
   private spis = new Map<number, { id: string; x: number; z: number; m: THREE.InstancedMesh; i: number }[]>(); private kepy = new Map<number, { x: number; z: number; g: THREE.InstancedBufferGeometry; i: number }[]>();
@@ -43,8 +43,16 @@ export class Scena {
     const n = 1500, a = new Float32Array(n * 4); for (let i = 0; i < n * 4; i++) a[i] = hash(i, 5, 5); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aR', new THREE.BufferAttribute(a, 4)); const p = new THREE.Points(g, drobiny(this.box)); p.frustumCulled = false; p.userData.bezCienia = true; this.scene.add(p); this.pyl = p;
     this.rozmiar(); addEventListener('resize', () => this.rozmiar());
   }
+  /** Czy wielkość punktu obrazu zależy od przybliżenia: z bliska o kilka procent większy, z daleka drobniejszy. */
+  zmiennePunkty = false; private stopien = 1;
+  private dopasujPunkty(): void {
+    const w = this.jest.widok, chce = !this.zmiennePunkty ? 1 : w < 38 ? Math.min(1.1, 1 + (0.1 * Math.log(38 / w)) / Math.log(38 / 18)) : Math.max(0.8, 1 - (0.2 * Math.log(w / 38)) / Math.log(130 / 38)), s = Math.round(chce * 20) / 20;
+    // Punkty niecałej wielkości mają brzegi zmieszane z sąsiadem, inaczej jedne byłyby szersze od drugich
+    this.E.uGladko.value = this.zmiennePunkty ? 1 : 0;
+    if (s !== this.stopien && (Math.abs(chce - this.stopien) > 0.032 || !this.zmiennePunkty)) { this.stopien = s; this.rozmiar(); }
+  }
   rozmiar(): void {
-    const d = Math.min(2, devicePixelRatio), W = Math.round(innerWidth * d), H = Math.round(innerHeight * d); this.renderer.setPixelRatio(1); this.renderer.setSize(W, H, false); this.k = Math.max(2, Math.round(H / 460)); const w = Math.ceil(W / this.k) + 2, h = Math.ceil(H / this.k) + 2;
+    const d = Math.min(2, devicePixelRatio), W = Math.round(innerWidth * d), H = Math.round(innerHeight * d); this.renderer.setPixelRatio(1); this.renderer.setSize(W, H, false); this.k = Math.max(2, Math.round(H / 460)) * this.stopien; const w = Math.ceil(W / this.k) + 2, h = Math.ceil(H / this.k) + 2;
     for (const t of [this.sRT, this.fRT, this.oRT]) { t?.depthTexture?.dispose(); t?.dispose(); } const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } as const, dt = new THREE.DepthTexture(w, h); dt.type = THREE.UnsignedIntType;
     this.sRT = new THREE.WebGLRenderTarget(w, h, { ...near, type: THREE.HalfFloatType, depthTexture: dt }); this.fRT = new THREE.WebGLRenderTarget(w, h, { ...near, type: THREE.HalfFloatType, depthBuffer: false }); this.oRT = new THREE.WebGLRenderTarget(w, h, { ...near, depthBuffer: false });
     this.F.tDepth.value = dt; this.O.tScene.value = this.sRT.texture; this.O.tFog.value = this.fRT.texture; this.O.uPx.value.set(1 / w, 1 / h); this.E.t.value = this.oRT.texture; this.E.uE.value.set(W, H); this.E.uR.value.set(w, h); this.E.uSkala.value = this.k; this.ph = [w, h];
@@ -227,7 +235,7 @@ export class Scena {
   skocz(): void { Object.assign(this.jest, this.cel); this.jest.y = this.grunt(); this.mglaJest = this.mglaCel; }
   private grunt(): number { const w = this.swiat, j = this.jest; let s = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) s += w.wys(j.x + a * 7, j.z + b * 7) / 9; return s; }
   klatka(dt: number): void {
-    const j = this.jest, c = this.cel, k = 1 - Math.exp(-dt * 6.5), r = this.renderer, [w, h] = this.ph; U.uTime.value += dt; for (const q of ['x', 'z', 'widok', 'obrot', 'nachyl'] as const) { j[q] += (c[q] - j[q]) * k; if (Math.abs(c[q] - j[q]) < 1e-4) j[q] = c[q]; } j.y += (this.grunt() - j.y) * (1 - Math.exp(-dt * 2.2)); this.mglaJest += (this.mglaCel - this.mglaJest) * (1 - Math.exp(-dt * 3)); this.plynnaWojna(dt);
+    const j = this.jest, c = this.cel, k = 1 - Math.exp(-dt * 6.5), r = this.renderer; this.dopasujPunkty(); const [w, h] = this.ph; U.uTime.value += dt; for (const q of ['x', 'z', 'widok', 'obrot', 'nachyl'] as const) { j[q] += (c[q] - j[q]) * k; if (Math.abs(c[q] - j[q]) < 1e-4) j[q] = c[q]; } j.y += (this.grunt() - j.y) * (1 - Math.exp(-dt * 2.2)); this.mglaJest += (this.mglaCel - this.mglaJest) * (1 - Math.exp(-dt * 3)); this.plynnaWojna(dt);
     const cp = Math.cos(j.nachyl), fwd = new THREE.Vector3(-Math.sin(j.obrot) * cp, -Math.sin(j.nachyl), -Math.cos(j.obrot) * cp), cel = new THREE.Vector3(j.x, j.y, j.z), cam = this.camera; cam.position.copy(cel).addScaledVector(fwd, -ODSUN); cam.lookAt(cel); cam.updateMatrixWorld();
     const rt = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), tx = j.widok / (h - 2), a = cel.dot(rt) / tx, b = cel.dot(up) / tx, ra = Math.round(a), rb = Math.round(b);
     cam.position.addScaledVector(rt, (ra - a) * tx).addScaledVector(up, (rb - b) * tx); cam.updateMatrixWorld(); cam.left = (-w * tx) / 2; cam.right = (w * tx) / 2; cam.top = (h * tx) / 2; cam.bottom = (-h * tx) / 2; cam.updateProjectionMatrix(); this.E.uO.value.set(a - ra, b - rb);

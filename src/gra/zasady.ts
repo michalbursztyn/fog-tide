@@ -110,6 +110,8 @@ export const PSIARNIA = { psow: 4, siega: 26, co: 20 };
 export const PLATNERZ = { koszt: 4, co: 2, zycie: 1.25 };
 /** Weteranem zostaje ten, kto przeżył bitwę, w której padło co najmniej tylu wrogów. Bije tyle razy mocniej. */
 export const WETERAN = { padlo: 5, atak: 1.15 };
+/** Znak oddziału: po ilu takich bitwach może go dostać, co ile sekund postoju jeden nowy uczy się od starych i ile oddziałów gracza naraz może nosić znak. */
+export const ZNAKI = { bitew: 2, uczy: 8, ile: 6 };
 /** Gościniec: ile razy szybciej idzie wojsko po szlakach z tej osady i jak szeroki jest bruk. */
 export const GOSCINIEC = { szybciej: 1.35, bok: 2.6 };
 /** Dożynki: z ilu pól musi być łan, co ile sekund się zaczynają, ile trwają i ile razy więcej robi wtedy każdy w osadzie. */

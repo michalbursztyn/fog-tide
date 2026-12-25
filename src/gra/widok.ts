@@ -15,6 +15,7 @@ import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
 import { bieg, dogon, krokow, praca, skrec } from './widokRuchu';
 import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
 import { NA_POLCE, NOSZONE, PRZESLO, most as modelMostu, pamiatka } from './modeleTrofeow';
+import { PROPORCZYKI, STOPNI } from './modeleZapasow';
 import { TROFEUM, WALCZACY } from './modeleWalki';
 import { kluczMuru, ulozMur, type KawalekMuru } from './mury';
 import { naMurze, odMuru, srodekOdcinka, type Obwod, type Odcinek } from './palisada';
@@ -31,10 +32,14 @@ import { BALISTA, BUDYNKI, DLUGIE_SMIGI, LATARNIA, MOST, OS_OSADY, SKARBOW, STRA
 /** Barwy graczy na chorągwiach i ubraniach wojowników. */
 export const BARWY = ['#c2452b', '#4a82ad'];
 /** Główny budynek patrzy w stronę, z której na początku patrzy gracz. */
+/** Zielonkawa barwa mówi obrazowi, że to lekki dym z komina, a nie z pożaru; im jaśniejsza, tym rzadszy. */
+const DYM_Z_KOMINA = '#466a46';
 export const OBROT_DWORU = OS_OSADY;
 const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik', przystan: 'rolnik', karczma: 'rzemieslnik', browar: 'rolnik', psiarnia: 'drwal', cegielnia: 'kamieniarz', platnerz: 'rzemieslnik', kuchnia: 'rolnik', plac: 'wolny', jarmark: 'rzemieslnik', gosciniec: 'wolny', zagroda: 'rolnik', szyb: 'kamieniarz', smolarnia: 'drwal', klatki: 'drwal', trebusz: 'kamieniarz', kantor: 'rzemieslnik', wrota: 'wolny' };
 /** Stojak na trofea stoi z prawej strony wejścia, a skarby państwa leżą od wejścia w lewo. */
 const STOJAK = { kat: 0.74, r: 6.75, obrot: 0.42 }, SKARBY_OD = -1.6;
+/** Od ilu żywności albo materiałów stos przy głównym budynku jest o stopień wyższy. */
+const PROGI_STOSU = [25, 90, 200, 400, 800].slice(0, STOPNI);
 const NAJWIECEJ = 420, NAJWIECEJ_KREGOW = 500;
 const CHOD = 2.1, Z_WIADREM = 4.4;
 const GORA = new THREE.Vector3(0, 1, 0), BOK = new THREE.Vector3(0, 0, 1);
@@ -60,7 +65,7 @@ export class Widok {
   private readonly stoi = new Map<string, Postawiony>();
   private readonly ludzie = new Map<number, Ludek[]>();
   private readonly tlum = new Map<string, { m: THREE.InstancedMesh; ile: number; ruch: THREE.InstancedBufferAttribute | null }>();
-  private readonly kraina: WidokKrainy;
+  readonly kraina: WidokKrainy;
   private readonly pozary: WidokOgnia;
   private wersja = -1;
   private odLudzi = 0;
@@ -81,7 +86,7 @@ export class Widok {
     this.tyczki = this.zrobTyczki();
     this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY, (b) => this.stoi.get(`b${b.id}`)?.y ?? s.teren.podNogami(b.x, b.z), (p) => this.naTratwie(p));
     this.pozary = new WidokOgnia(s, this.rysuj.bind(this));
-    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'belt', 'pocisk', 'smola', 'glaz', 'trebuszRamie', 'tyczka', 'tratwa', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...NOSZONE, ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
+    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'belt', 'pocisk', 'smola', 'glaz', 'trebuszRamie', 'tyczka', 'tratwa', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...NOSZONE, ...PROPORCZYKI, ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
       const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, this.material(g), NAJWIECEJ);
       m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
       this.grupa.add(m); this.tlum.set(f, { m, ile: 0, ruch: g.hasAttribute('aStaw') ? (g.getAttribute('aCap') as THREE.InstancedBufferAttribute) : null });
@@ -317,10 +322,15 @@ export class Widok {
     });
     // Trofea bossów stoją z boku i z tyłu, gdzie nie przeszkadzają skarbom ani stojakowi
     for (const o of osady) for (const [i, boss] of s.gracze[o.gracz].trofea.entries()) {
-      const a = OBROT_DWORU + [1.62, -2.05, 2.15][i], x = o.x + Math.cos(a) * 6.8, z = o.z + Math.sin(a) * 6.8;
+      const a = OBROT_DWORU + [2.4, -2.5, 2.9][i], x = o.x + Math.cos(a) * 6.8, z = o.z + Math.sin(a) * 6.8;
       wymien(`t${o.id}${boss}`, boss, x, z, 0.4, () => ({ klucz: boss, dym: [], ...this.postaw(TROFEUM[boss], x, z, 0.7, a, o.gracz) }));
     }
     for (const o of osady) this.stojak(o, wymien);
+    // Materiały leżą z jednej strony głównego budynku, a zboże z drugiej
+    for (const o of osady) for (const [i, [nazwa, kat]] of ([['stosDrewna', 1.9], ['stosZboza', -2]] as const).entries()) {
+      const n = this.naStosie.get(o.id)?.[i] ?? 0, a = OBROT_DWORU + kat, x = o.x + Math.cos(a) * 6.75, z = o.z + Math.sin(a) * 6.75;
+      if (n) wymien(`q${o.id}${nazwa}`, String(n), x, z, 1.6, () => ({ klucz: String(n), dym: [], ...this.postaw(`${nazwa}${n}`, x, z, 1.4, a + (i ? -Math.PI / 2 : Math.PI / 2), o.gracz) }));
+    }
     this.bruk(wymien);
     s.zgliszcza.forEach((q, i) => {
       if (!this.zna(q) || s.osady.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 34)) return;
@@ -343,6 +353,17 @@ export class Widok {
     // Pierwsze ustawienie i duże zmiany liczą cień raz dla całej mapy, drobne tylko wokół siebie
     if (zmiany.length > 6 || zmiany.some((q) => !q.r)) scena.ustawPore(scena.pora);
     else for (const q of zmiany) scena.cienieW(q.x, q.z, q.r + 6);
+  }
+  /** Jak wysokie są stosy w każdej osadzie, którą gracz widzi. Cudze zmieniają się tylko na jego oczach. */
+  private readonly naStosie = new Map<number, [number, number]>();
+  private stosy = ''; private odStosow = 0;
+  private policzStosy(): string {
+    for (const o of this.s.osady) {
+      if (this.oczy !== null && o.gracz !== this.oczy && !this.widzi(o)) continue;
+      const g = this.s.gracze[o.gracz], bylo = this.naStosie.get(o.id) ?? [0, 0], ile = (v: number, k: number): number => { const n = PROGI_STOSU.filter((p) => v >= p).length; return n < k && v >= PROGI_STOSU[k - 1] * 0.85 ? k : n; };
+      this.naStosie.set(o.id, [ile(g.material, bylo[0]), ile(g.zywnosc, bylo[1])]);
+    }
+    return [...this.naStosie.values()].join(';');
   }
   /** Stojak z trzema miejscami na trofea stoi przed każdym głównym budynkiem od początku: puste miejsca widać z daleka. */
   private stojak(o: Osada, wymien: Wymien): void {
@@ -586,6 +607,7 @@ export class Widok {
     const { s } = this, odkryto = this.nowaMgla(odRazu);
     // Zburzona osada znika od razu razem ze swoimi ludźmi
     const zmiana = this.wersja !== s.wersja, kosza = s.osady.filter((o) => s.trofea.dozynki(o)).map((o) => o.id).join();
+    if ((this.odStosow -= dt) <= 0 || odRazu) { this.odStosow = 0.7; const l = this.policzStosy(); if (l !== this.stosy) { this.stosy = l; this.wersja = -1; } }
     if (odkryto || kosza !== this.kosza || this.wersja !== s.wersja || s.budynki.some((b) => b.budowa || b.ogien) || s.osady.some((o) => o.umacnia) || s.kraina.lokacje.some((l) => l.budowa) || this.murSieZmienil()) { this.wersja = s.wersja; this.kosza = kosza; this.odswiez(); }
     if ((this.odLudzi -= dt) <= 0 || zmiana) { this.odLudzi = 0.5; this.przydziel(); }
     this.tlum.forEach((t) => (t.ile = 0));
@@ -634,7 +656,7 @@ export class Widok {
     this.czasDymu += dt;
     this.pozary.klatka(dt, this.scena.jest.widok, (p) => this.widzi(p), (b) => this.stoi.get(`b${b.id}`)?.y);
     for (const p of this.stoi.values()) {
-      if (blisko) p.dym.forEach((d, i) => { for (let k = 0; k < 5; k++) { const t = (this.czasDymu * 0.16 + k / 5 + i * 0.13) % 1; this.rysuj('klab', d.x + t * t * 2.6 + Math.sin(t * 7 + k) * 0.15, d.y + t * 4.2, d.z + t * 0.9, k * 2 + t, 0.16 + Math.sin(Math.min(1, t * 1.15) * Math.PI) * 0.42, '#6f6b66', 0.5 + t * 0.5); } });
+      if (blisko) p.dym.forEach((d, i) => { for (let k = 0; k < 6; k++) { const t = (this.czasDymu * 0.13 + k / 6 + i * 0.13) % 1; this.rysuj('kopec', d.x + t * t * 3 + Math.sin(t * 7 + k) * 0.18, d.y + t * 4.6, d.z + t * 1.1, k * 2 + t, 0.2 + Math.sqrt(t) * 0.62, DYM_Z_KOMINA, 0.3 + t * 0.95); } });
     }
     for (const b of s.budynki) {
       const p = this.stoi.get(`b${b.id}`);

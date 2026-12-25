@@ -72,6 +72,18 @@ export const PROBKI = {
   ryk: () => gotowa(razem(2.1, [tony(2.1, (t) => (72 - t * 14) * (1 + 0.05 * Math.sin(t * 170)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((h) => [h, (h > 3 && h < 8 ? 1.3 : 0.7) / h ** 0.7, 99]), (t) => Math.min(1, t / 0.2) * Math.min(1, (2.1 - t) / 0.9) * (0.72 + 0.28 * Math.sin(t * 178))), 0], [rezonans(2.1, (t) => 520 - t * 130, 1.6, (t) => Math.min(1, t / 0.15) * Math.min(1, (2.1 - t) / 0.9), 22), 0, 1.5]), 0.6),
   zwyciestwo: () => gotowa(razem(5.2, [rog(nuta(50), 1.1), 0, 0.8], [rog(nuta(57), 1.1), 0.7, 0.8], [rog(nuta(62), 2.6), 1.4, 0.8], [rog(nuta(66), 2.6), 1.4, 0.55], [arpeggio([62, 66, 69, 74, 78, 81], 0.12, 3.2), 1.9, 1.2], [beben(62), 0], [beben(62), 0.7], [beben(56), 1.4, 1.2]), 0.6),
   porazka: () => gotowa(razem(5, [rog(nuta(57), 1.3), 0, 0.7], [rog(nuta(53), 1.3), 1, 0.7], [rog(nuta(50), 2.6), 2, 0.8], [beben(50), 0], [beben(50), 1], [beben(44), 2, 1.3]), 0.55),
+  /** Ramię trebusza: skrzypi drewno, a potem świszcze powietrze. */
+  rzut: () => gotowa(razem(1.5, [rezonans(0.5, (t) => 240 + 90 * Math.sin(t * 60) + t * 260, 14, (t) => Math.min(1, t * 12) * Math.exp(-t / 0.22), 110), 0, 2.2], [stuk(170, 111), 0.42, 1.6], [beben(70), 0.42, 0.5], [rezonans(0.9, (t) => 900 - t * 620, 2.2, (t) => Math.min(1, t * 9) * Math.exp(-t / 0.28), 112), 0.44, 0.8]), 0.45),
+  /** Katapulta: krótkie szarpnięcie i trzask ramienia o belkę. */
+  wyrzut: () => gotowa(razem(0.7, [stuk(230, 113), 0, 1.4], [struna(74, 0.4, 0.4, 114), 0, 0.7], [rezonans(0.5, (t) => 760 - t * 700, 2, (t) => Math.min(1, t * 14) * Math.exp(-t / 0.14), 115), 0.05, 0.7]), 0.32),
+  /** Salwa z łuków: kilka cięciw jedna po drugiej i świst. */
+  strzaly: () => gotowa(razem(0.75, ...Array.from({ length: 5 }, (_, i): [Fala, number, number] => [struna(150 + hash(i, 6, 9) * 90, 0.16, 0.55, 120 + i), i * 0.045 + hash(i, 7, 9) * 0.03, 0.55]), [rezonans(0.5, (t) => 3200 - t * 2600, 3, (t) => Math.min(1, t * 16) * Math.exp(-t / 0.13), 126), 0.05, 0.9]), 0.2),
+  /** Głaz uderza: głuche tąpnięcie, a za nim sypie się gruz. */
+  glaz: () => gotowa(razem(1.7, [beben(44), 0, 1.5], [rezonans(1.1, (t) => 170 - t * 60, 0.7, (t) => Math.exp(-t / 0.3), 130), 0, 1.5], ...Array.from({ length: 11 }, (_, i): [Fala, number, number] => [stuk(210 + hash(i, 8, 9) * 520, 131 + i), 0.05 + hash(i, 9, 9) ** 1.4 * 1.2, 0.75 - i * 0.05])), 0.6),
+  /** Garniec ze smołą: pęka glina i bucha ogień. */
+  garniec: () => gotowa(razem(1.5, ...Array.from({ length: 6 }, (_, i): [Fala, number, number] => [stuk(900 + hash(i, 10, 9) * 1500, 145 + i), hash(i, 11, 9) * 0.12, 0.6]), [rezonans(1.4, (t) => 300 + t * 520, 0.8, (t) => Math.min(1, t * 9) * Math.exp(-t / 0.4), 152), 0.04, 1.5]), 0.45),
+  /** Oddział dostaje własny znak: dwa wojskowe sygnały rogu i werbel. */
+  znak: () => gotowa(razem(1.9, [rog(nuta(57), 0.42), 0, 0.8], [rog(nuta(62), 1.2), 0.38, 0.9], [beben(74), 0, 0.5], [beben(74), 0.19, 0.4], [beben(74), 0.38, 0.7]), 0.45),
   /** Pękający lód: kilka suchych trzasków, a za każdym długi, opadający jęk całej tafli. */
   lod: () => gotowa(razem(2.4, ...[[0, 1], [0.34, 0.7], [0.5, 0.5], [1.05, 0.85]].flatMap(([od, g], i): [Fala, number, number][] => [[rezonans(0.05, () => 2600 - i * 300, 1.4, gasnie(0.012), 90 + i), od, g], [tony(1.1, (t) => (980 - i * 130) * Math.exp(-t * 3.2) + 95, [[1, 0.5, 0.35], [1.7, 0.25, 0.2]]), od, g * 0.8]])), 0.42),
   ptak1: () => gotowa(ptak(3100, 4, 0.12, 0.25), 0.2),

@@ -5,6 +5,7 @@ import { BOR, KOSCI, LEGI, N, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, type Punkt 
 import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD } from './ludy';
 import { OCZEK } from './mgla';
+import { rysunekZnaku } from './napisyZnakow';
 import { ZNAK, zdrowie } from './panelOddzialow';
 import { ukryty, type Rota } from './pole';
 import type { Stan } from './stan';
@@ -149,9 +150,11 @@ export class Choragiewki {
       }
     }
   }
+  private readonly znaki = new Map<number, Path2D>();
   private jedna(k: CanvasRenderingContext2D, q: Znacznik, zaz: boolean): void {
+    const znaki = [...new Set(q.roty.map((r) => r.znak).filter(Boolean))].slice(0, 2);
     const n = q.roty.reduce((s, r) => s + r.ludzie.length, 0), rodzaje = [...new Set(q.roty.map((r) => r.kto))].sort((a, b) => q.roty.filter((r) => r.kto === b).length - q.roty.filter((r) => r.kto === a).length).slice(0, 3), tekst = String(n), kol = barwaRoty(q.gracz);
-    q.w = 8 + rodzaje.length * 15 + k.measureText(tekst).width + 5; q.x -= q.w / 2; q.y -= q.h + 4;
+    const szer = k.measureText(tekst).width; q.w = 8 + rodzaje.length * 15 + szer + 5 + znaki.length * 14; q.x -= q.w / 2; q.y -= q.h + 4;
     const { x, y, w, h } = q;
     k.beginPath(); k.roundRect(x, y, w, h, 3); k.fillStyle = zaz ? 'rgba(40,34,22,.95)' : 'rgba(17,18,17,.86)'; k.fill();
     k.lineWidth = zaz ? 2 : 1.6; k.strokeStyle = zaz ? '#f1e6cc' : q.roty.every(ukryty) ? '#93b765' : kol; k.stroke();
@@ -159,6 +162,8 @@ export class Choragiewki {
     k.strokeStyle = zaz ? '#f1e6cc' : '#e9e2d0'; k.lineWidth = 1.35; k.lineJoin = k.lineCap = 'round';
     rodzaje.forEach((r, i) => { k.save(); k.translate(x + 5 + i * 15, y + 2); k.scale(0.98, 0.98); k.stroke(sciezka(r)); k.restore(); });
     k.fillStyle = '#f1e6cc'; k.fillText(tekst, x + 6 + rodzaje.length * 15, y + 9.5);
+    // Doświadczony oddział poznaje się po znaku obok liczby
+    znaki.forEach((nr, i) => { if (!this.znaki.has(nr)) this.znaki.set(nr, new Path2D(rysunekZnaku(nr))); k.save(); k.translate(x + 10 + rodzaje.length * 15 + szer + i * 14, y + 3.5); k.scale(0.82, 0.82); k.fillStyle = '#e6bd5c'; k.fill(this.znaki.get(nr)!); k.restore(); });
     const z = zdrowie(q.roty); k.fillStyle = 'rgba(233,226,208,.18)'; k.fillRect(x + 3, y + h - 4, w - 6, 2.4); k.fillStyle = z < 0.4 ? '#e08466' : z < 0.75 ? '#d9b24c' : '#a9c97a'; k.fillRect(x + 3, y + h - 4, (w - 6) * z, 2.4);
     this.znaczniki.push(q);
   }

@@ -248,6 +248,8 @@ export class WidokKrainy {
     if (u.zbroja) this.rysuj('zbroja', x, y + siodlo, z, kat, skala, barwa, 1, 0, ruch);
     if (u.weteran) this.rysuj('pioropusz', x, y + siodlo, z, kat, skala, barwa, 1, 0, ruch);
     if (q.proporzec && nr === (q.niesie && q.ludzie.length > 1 ? 1 : 0)) this.rysuj('sztandar', x, y + siodlo, z, kat, skala, barwa, 1, 0, ruch);
+    // Znak oddziału niesie następny wolny: pierwszy ma już zajęte ręce, gdy trzyma trofeum albo proporzec osady
+    if (q.znak && nr === Math.min(q.ludzie.length - 1, (q.niesie ? 1 : 0) + (q.proporzec ? 1 : 0))) this.rysuj(`znak${q.znak}`, x, y + siodlo, z, kat, skala, barwa, 1, 0, ruch);
     if (!q.niesie || nr) return;
     const t = this.s.trofea.niesie(q);
     if (!t) return;
@@ -295,6 +297,7 @@ export class WidokKrainy {
       if (!this.widzi(q) && !this.widzi({ x: q.dx, z: q.dz })) continue;
       const L = Math.hypot(q.dx - q.x, q.dz - q.z);
       if (q.co === 'glaz') this.rzuty.set(`${q.x}|${q.z}`, this.czas);
+      if (this.odglosy.length < 40) this.odglosy.push({ co: q.co === 'glaz' ? 'rzut' : q.co === 'pocisk' || q.co === 'smola' ? 'wyrzut' : 'strzaly', x: q.x, z: q.z });
       this.leca.push({ co: q.co, barwa: q.co === 'belt' ? this.barwy[q.gracz ?? 0] : undefined, x: q.x, y: grunt(q.x, q.z) + q.wys, z: q.z, dx: q.dx, dy: grunt(q.dx, q.dz) + 1, dz: q.dz, czas: 0, razem: q.co === 'glaz' ? Math.min(TREBUSZ.lot, Math.max(0.6, L / 30)) : Math.max(0.22, L / (q.co === 'pocisk' || q.co === 'smola' ? 13 : 26)) });
     }
     for (const q of p.skoki) this.mgielki.push({ ...q.z, od: this.czas }, { ...q.do, od: this.czas });
@@ -310,7 +313,7 @@ export class WidokKrainy {
     }
   }
   private pociski(dt: number, blisko: boolean): void {
-    this.leca = this.leca.filter((q) => { if ((q.czas += dt) < q.razem) return true; if (q.co === 'glaz' || q.co === 'smola') this.upadly.push({ x: q.dx, y: q.dy, z: q.dz, co: q.co, od: this.czas }); return false; });
+    this.leca = this.leca.filter((q) => { if ((q.czas += dt) < q.razem) return true; if (q.co === 'glaz' || q.co === 'smola') this.upadly.push({ x: q.dx, y: q.dy, z: q.dz, co: q.co, od: this.czas }); if (this.odglosy.length < 40 && (q.co === 'glaz' || q.co === 'smola' || q.co === 'pocisk')) this.odglosy.push({ co: q.co === 'smola' ? 'garniec' : 'glaz', x: q.dx, z: q.dz }); return false; });
     this.upadly = this.upadly.filter((q) => this.czas - q.od < 1.3);
     if (!blisko) return;
     for (const q of this.leca) {
@@ -321,6 +324,8 @@ export class WidokKrainy {
     }
     for (const q of this.upadly) for (let i = 0; i < 9; i++) { const t = (this.czas - q.od) / 1.3, a = i * 0.7, d = Math.sqrt(t) * (q.co === 'glaz' ? 3 : 1.6) * (0.5 + hash(i, 1, 6)); this.rysuj(q.co === 'smola' && i % 2 ? 'plomien' : 'klab', q.x + Math.cos(a) * d, q.y - 0.7 + Math.sin(t * Math.PI) * (0.6 + hash(i, 2, 6) * 2), q.z + Math.sin(a) * d, i, (0.35 + hash(i, 3, 6) * 0.6) * (1 - t), q.co === 'smola' && i % 2 ? undefined : '#8a7d68', 0.9); }
   }
+  /** Co właśnie było słychać i gdzie; dźwięki odbiera główna pętla. */
+  readonly odglosy: { co: 'rzut' | 'wyrzut' | 'strzaly' | 'glaz' | 'garniec'; x: number; z: number }[] = [];
   /** Kiedy z tego miejsca poleciał ostatni głaz, gdzie spadły pociski i gdzie ktoś przeszedł przez mgłę. */
   private readonly rzuty = new Map<string, number>();
   private upadly: { x: number; y: number; z: number; co: 'glaz' | 'smola'; od: number }[] = [];

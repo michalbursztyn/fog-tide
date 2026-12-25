@@ -67,6 +67,8 @@ export interface Rota extends Punkt {
   zjedli: number;
   /** Numer trofeum, które niosą, i osady, której proporzec mają; 0, gdy nic. */
   niesie: number; proporzec: number;
+  /** Ile ciężkich bitew przeżyli, jaki znak za to noszą (0, gdy żaden) i od ilu sekund uczą następnego nowego. */
+  bitew: number; znak: number; nauka: number;
   /** Strzelcy, którzy stoją teraz na murze swojej osady. */
   naMurze: boolean;
 }
@@ -163,7 +165,7 @@ export class Pole {
   rota(id: number): Rota | undefined { return this.roty.find((q) => q.id === id); }
   /** Stawia nowy oddział. `skad` to miejsce, z którego wychodzą, jeśli inne niż posterunek. */
   postaw(gracz: number, kto: Ktokolwiek, ile: number, dom: number, post: Punkt & { kat: number }, straz = 0, moc = 1, skad: Punkt = post): Rota {
-    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, skok: null, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, ukryta: false, wMgle: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0, niesie: 0, proporzec: 0, naMurze: false };
+    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, skok: null, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, ukryta: false, wMgle: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0, niesie: 0, proporzec: 0, bitew: 0, znak: 0, nauka: 0, naMurze: false };
     for (let i = 0; i < ile; i++) this.dolacz(q, dom, skad === post ? this.naMiejsce(q, i, ile, post) : skad);
     this.roty.push(q);
     return q;
@@ -251,7 +253,7 @@ export class Pole {
   /** Rozdziela oddział: `ile` ostatnich żołnierzy tworzy nowy, który stoi tuż obok. */
   podziel(q: Rota, ile: number): Rota | null {
     if (ile < 1 || ile >= q.ludzie.length) return null;
-    const n: Rota = { ...q, id: this.nowyId(), post: { ...q.post }, droga: [...q.droga], cel: q.cel && { ...q.cel }, niesie: 0, proporzec: 0, ludzie: q.ludzie.splice(q.ludzie.length - ile) };
+    const n: Rota = { ...q, id: this.nowyId(), post: { ...q.post }, droga: [...q.droga], cel: q.cel && { ...q.cel }, niesie: 0, proporzec: 0, bitew: q.znak ? 0 : q.bitew, znak: 0, nauka: 0, ludzie: q.ludzie.splice(q.ludzie.length - ile) };
     this.roty.push(n);
     if (q.faza === 'stoi') {
       const kto = [q, n], gdzie = ustaw(kto.map((r) => ({ id: r.id, kto: r.kto, ile: r.ludzie.length })), q.post, q.post.kat);
@@ -270,7 +272,7 @@ export class Pole {
         if (r === q || !r.ludzie.length || q.ludzie.length >= W_ROCIE || r.kto !== q.kto || r.do !== q.do || r.straz !== q.straz || r.moc !== q.moc || odl(srodek(r), s) > 26) continue;
         q.ludzie.push(...r.ludzie.splice(0, W_ROCIE - q.ludzie.length));
         // To, co nieśli, idzie dalej z tymi samymi ludźmi
-        if (!r.ludzie.length) { if (r.niesie && !q.niesie) q.niesie = r.niesie; if (r.proporzec && !q.proporzec) q.proporzec = r.proporzec; }
+        if (!r.ludzie.length) { if (r.niesie && !q.niesie) q.niesie = r.niesie; if (r.proporzec && !q.proporzec) q.proporzec = r.proporzec; if (r.znak && !q.znak) { q.znak = r.znak; q.bitew = r.bitew; } }
       }
     }
     this.roty = this.roty.filter((q) => q.ludzie.length);

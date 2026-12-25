@@ -12,7 +12,7 @@ import { DZIEDZINIEC, PROMIEN_DWORU, granica, type Budynek, type Osada, type Sta
 import { W_ROCIE, strzelec } from './szyk';
 import { ile, przewidz, rodzaje, strona, type Prognoza, type Starcie, type Strona, type Wojsko } from './walka';
 import {
-  KUCHNIA, LUDZIE, PLATNERZ, POD_OSTRZALEM, WETERAN, LUP_WAROWNI, NA_MURZE, GRUZ, BITWA, BOSS, BOSSY, BRAMA_WOJSKU, DWOR, GHUL_Z, JEDNOSTEK, KONIE_WOJSKU, KAMIENIARZE, KRATER_ATAK, LEGOWISKA, MACHINY, NAPRAWA, POCZATEK, POZIOMY_OSADY, PRADAB_ZYCIE, TIK, WIEZA_SIEGA,
+  KUCHNIA, LUDZIE, PLATNERZ, POD_OSTRZALEM, WETERAN, ZNAKI, LUP_WAROWNI, NA_MURZE, GRUZ, BITWA, BOSS, BOSSY, BRAMA_WOJSKU, DWOR, GHUL_Z, JEDNOSTEK, KONIE_WOJSKU, KAMIENIARZE, KRATER_ATAK, LEGOWISKA, MACHINY, NAPRAWA, POCZATEK, POZIOMY_OSADY, PRADAB_ZYCIE, TIK, WIEZA_SIEGA,
   type Boss, type Jednostka, type Ktokolwiek, type Lup,
 } from './zasady';
 
@@ -24,10 +24,10 @@ export interface Bitwa extends Punkt {
   /** Ilu żołnierzy miała tu każda ze stron, gdy było ich najwięcej. */ ilu: [number, number];
 }
 export interface ZdarzenieWojny {
-  typ: 'wojna'; co: 'idzie' | 'walka' | 'mur' | 'wynik' | 'zburzona' | 'budzi' | 'rusza' | 'padl' | 'spladrowal' | 'podkopany' | 'zdobyte';
+  typ: 'wojna'; co: 'idzie' | 'walka' | 'mur' | 'wynik' | 'zburzona' | 'budzi' | 'rusza' | 'padl' | 'spladrowal' | 'podkopany' | 'zdobyte' | 'znak';
   /** Kto to zrobił i komu; `MGLA` to bestie albo boss, `LUD` to mieszkańcy, którzy nie są niczyi. */
   kto: number; na: number; miejsce: number; /** Runął drugi mur twierdzy, a nie pierwszy. */ drugi?: boolean; glaz?: true; /** Pękła brama, a nie zwykły odcinek. */ brama?: boolean;
-  wygrana?: boolean; polegli?: [Wojsko, Wojsko]; zebrane?: [number, number]; lup?: Lup; boss?: Boss; nazwa?: string; gdzie?: Punkt; ilu?: number;
+  wygrana?: boolean; polegli?: [Wojsko, Wojsko]; zebrane?: [number, number]; lup?: Lup; boss?: Boss; nazwa?: string; gdzie?: Punkt; ilu?: number; /** Oddział, który dostał własny znak. */ rota?: number;
 }
 export type RozkazWojska =
   /** Oddziały idą w szyku na wskazane miejsce; `naRote` i `naOsade` znaczą, że mają kogoś albo coś zaatakować, a `naBudynek`, że mają go podpalić. */
@@ -392,6 +392,7 @@ export class Wojna implements Otoczenie {
     this.forty = [];
     for (const q of pole.roty) if (q.gracz === MGLA && !q.straz && q.cel?.co === 'forteca') this.plondruje(q, q.cel.id);
     for (const { id, kto } of this.runely.splice(0)) this.zdobyta(id, kto);
+    this.ucza();
     for (const b of this.bitwy) {
       const ilu: [number, number] = [0, 0];
       for (const q of pole.roty) if ((q.gracz === b.kto || q.gracz === b.na) && q.kto !== 'pies' && odl(q, b) < BITWA.zasieg) ilu[q.gracz === b.kto ? 0 : 1] += q.ludzie.length;
@@ -436,8 +437,32 @@ export class Wojna implements Otoczenie {
     for (const [g, i] of [[b.kto, 0], [b.na, 1]] as const) {
       if (g < 0) continue;
       const wrog = i ? b.kto : b.na, padlo = bezPsow(b.polegli[1 - i]), moi = this.pole.roty.filter((q) => q.gracz === g && czlowiek(q.kto) && !q.do && odl(srodek(q), b) < BITWA.zasieg);
-      if (padlo >= WETERAN.padlo) for (const q of moi) for (const u of q.ludzie) u.weteran = true;
+      if (padlo >= WETERAN.padlo) {
+        for (const q of moi) { q.bitew++; for (const u of q.ludzie) u.weteran = true; }
+        this.dajZnak(g, wrog, b, moi);
+      }
       if (wrog >= 0 && moi.length && !zyje(wrog)) s.trofea.zwyciestwo(g, b.miejsce, { moich: b.ilu[i], wrogow: b.ilu[1 - i], padlo }, moi);
+    }
+  }
+  /** Po bitwie znak dostaje jeden oddział: ten, który przeżył ich najwięcej, a wśród równych ten, który najwięcej przecierpiał. Każdy znak gracz ma tylko raz. */
+  private dajZnak(g: number, wrog: number, b: Bitwa, moi: Rota[]): void {
+    const rany = (q: Rota) => q.ludzie.reduce((n, u) => n + u.hp, 0) / (W_ROCIE * zycie(q.kto));
+    const q = moi.filter((r) => !r.znak && r.bitew >= ZNAKI.bitew).sort((a, c) => c.bitew - a.bitew || rany(a) - rany(c) || a.id - c.id)[0];
+    if (!q) return;
+    for (let k = 0; k < ZNAKI.ile; k++) {
+      const z = 1 + ((q.id + k) % ZNAKI.ile);
+      if (this.pole.roty.some((r) => r.gracz === g && r.znak === z)) continue;
+      q.znak = z; q.nauka = 0;
+      this.s.zdarzenia.push({ typ: 'wojna', co: 'znak', kto: g, na: wrog, miejsce: b.miejsce, gdzie: srodek(q), rota: q.id });
+      return;
+    }
+  }
+  /** W oddziale ze znakiem starzy uczą nowych, dopóki stoją w spokoju. */
+  private ucza(): void {
+    for (const q of this.pole.roty) {
+      if (!q.znak || q.faza !== 'stoi') continue;
+      const u = q.ludzie.find((p) => !p.weteran);
+      if (!u) q.nauka = 0; else if ((q.nauka += TIK) >= ZNAKI.uczy) { u.weteran = true; q.nauka = 0; }
     }
   }
   /** Główny budynek runął: osada przestaje istnieć, a lud zaczyna płacić hołd. */

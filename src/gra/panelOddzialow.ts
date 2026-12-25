@@ -1,7 +1,8 @@
 // Pasek zaznaczonych oddziałów: kto to, w jakim jest stanie, na co się nadaje i co można mu kazać.
 import { duza, odmiana, proc, zolnierzy } from './napisy';
 import { ukryty, zycie, type Rota } from './pole';
-import { JEDNOSTKI, LESNICZOWKA, OPARY, PLATNERZ, POLE, PROPORZEC, TROFEUM, WALKA, WETERAN, type Jednostka, type Ktokolwiek } from './zasady';
+import { nazwaZnaku, rysunekZnaku } from './napisyZnakow';
+import { JEDNOSTKI, LESNICZOWKA, OPARY, PLATNERZ, POLE, PROPORZEC, TROFEUM, WALKA, WETERAN, ZNAKI, type Jednostka, type Ktokolwiek } from './zasady';
 
 /** Znaki rodzajów wojska: te same na pasku, na chorągiewkach i przy szkoleniu. */
 export const ZNAK: Record<Ktokolwiek, string> = {
@@ -24,6 +25,8 @@ export const ZNAK: Record<Ktokolwiek, string> = {
   ghul: 'M2.800 6.300c0-6.200 8.400-6.200 8.400 0 0 1.600-1 2.400-1.700 2.800v2.900h-5V9.100c-.7-.4-1.700-1.200-1.700-2.800zM5.200 6.300v.5M8.800 6.300v.5M7 9.800V12',
   leszy: 'M2 11.500h10l1-7.500-3.300 3L7 2 4.300 7 1 4z', gryf: 'M2 11.500h10l1-7.500-3.300 3L7 2 4.300 7 1 4z', zmora: 'M2 11.500h10l1-7.500-3.300 3L7 2 4.300 7 1 4z', kosciej: 'M2 11.500h10l1-7.500-3.300 3L7 2 4.300 7 1 4z', zmij: 'M2 11.500h10l1-7.500-3.300 3L7 2 4.300 7 1 4z',
 };
+/** Znak oddziału jako mały rysunek. */
+export const znakIkona = (nr: number): string => `<svg class="znak" viewBox="0 0 14 14"><path d="${rysunekZnaku(nr)}"/></svg>`;
 export const ikona = (k: Ktokolwiek): string => `<svg viewBox="0 0 14 14"><path d="${ZNAK[k]}"/></svg>`;
 
 /** Jak używać każdego rodzaju wojska. Liczby są prosto z zasad, więc nie rozminą się z tym, co dzieje się w polu. */
@@ -54,20 +57,22 @@ const PRZYCISKI: [string, string, string, string][] = [
 /** Co oddział zyskał dzięki nagrodom: zbroje, weteranów i proporzec. */
 const wyposazenie = (roty: Rota[]): string[] => {
   const l = roty.flatMap((q) => q.ludzie), zbroje = l.filter((u) => u.zbroja).length, weterani = l.filter((u) => u.weteran).length;
-  return [zbroje ? `w zbrojach ${zbroje}` : '', weterani ? odmiana(weterani, 'weteran', 'weterani', 'weteranów') : '', roty.some((q) => q.proporzec) ? 'z proporcem' : ''].filter(Boolean);
+  return [zbroje ? `w zbrojach ${zbroje}` : '', weterani ? odmiana(weterani, 'weteran', 'weterani', 'weteranów') : '', roty.some((q) => q.proporzec) ? 'z proporcem' : '', ...(roty.length > 1 ? [...new Set(roty.filter((q) => q.znak).map((q) => nazwaZnaku(q.znak)))] : [])].filter(Boolean);
 };
 export function panelOddzialow(roty: Rota[], naCzas: (q: Rota) => string, niesie: (q: Rota) => string): string {
   if (!roty.length) return '';
   const n = roty.reduce((s, q) => s + q.ludzie.length, 0), rodzaje = [...new Set(roty.map((q) => q.kto))], jeden = rodzaje.length === 1 ? (rodzaje[0] as Jednostka) : null, robi = [...new Set(roty.map(co))];
   const oddzial = (q: Rota) => { const z = zdrowie([q]); return `<button data-rota="${q.id}" title="${duza(JEDNOSTKI[q.kto].nazwa[1])}: ${q.ludzie.length}, zdrowie ${proc(z)}, ${co(q)}${niesie(q) ? `, niesie: ${niesie(q)}` : ''}${naCzas(q)}" class="${q.faza === 'walczy' ? 'walczy' : ''} ${niesie(q) ? 'niesie' : ''}">${ikona(q.kto)}<b>${q.ludzie.length}</b><i style="width:${Math.round(z * 100)}%" class="${z < 0.4 ? 'zle' : ''}"></i></button>`; };
-  const tytul = jeden && roty.length === 1 ? duza(odmiana(n, ...JEDNOSTKI[jeden].nazwa)) : `${odmiana(roty.length, 'oddział', 'oddziały', 'oddziałów')}, ${zolnierzy(n)}`;
-  const nosi = roty.map(niesie).find(Boolean), nowe = wyposazenie(roty);
-  const rada = nosi ? `Niesie: ${nosi}. Idzie o ${proc(1 - TROFEUM.wolniej)} wolniej, a gdy przegra, trofeum weźmie zwycięzca. Reszta niech idzie razem z nim.` : roty.every((q) => q.ukryta) ? `Rywal nie widzi tu nikogo, dopóki sam nie podejdzie na ${LESNICZOWKA.zdradza} m. Sami z siebie nie ruszą: czekają na Twój rozkaz albo na wroga tuż obok.` : roty.every(ukryty) ? `Jesienna mgła w dolinie ukrywa ten oddział, także w marszu. Zdradzi go obcy żołnierz albo budynek bliżej niż ${OPARY.zdradza} m i światło latarni.` : jeden && JAK[jeden] ? JAK[jeden] : 'Przeciągnij prawym przyciskiem, a staną w linii: piechota z przodu, strzelcy za nią, konni na skrzydłach.';
-  return `<div class="kto"><b>${tytul}</b><small>${robi.join(', ')}, zdrowie ${proc(zdrowie(roty))}</small>${nowe.length ? `<small class="nowe" title="Zbroja: +${proc(PLATNERZ.zycie - 1)} wytrzymałości. Weteran: +${proc(WETERAN.atak - 1)} siły ciosu. Proporzec: +${proc(PROPORZEC.razy - 1)} siły ciosu wszystkich w pobliżu.">${nowe.join(', ')}</small>` : ''}</div><div class="roty">${roty.map(oddzial).join('')}</div><div class="rozkazy">${PRZYCISKI.map(([a, t, k, o]) => `<button data-w="${a}" title="${o} (${k})">${t}<kbd>${k}</kbd></button>`).join('')}</div><p>${rada}</p>`;
+  const sam = roty.length === 1 ? roty[0] : null, nowicjusze = sam ? sam.ludzie.filter((u) => !u.weteran).length : 0;
+  const tytul = sam?.znak ? `${znakIkona(sam.znak)}${nazwaZnaku(sam.znak)}, ${odmiana(n, ...JEDNOSTKI[sam.kto].nazwa)}` : jeden && roty.length === 1 ? duza(odmiana(n, ...JEDNOSTKI[jeden].nazwa)) : `${odmiana(roty.length, 'oddział', 'oddziały', 'oddziałów')}, ${zolnierzy(n)}`;
+  const nosi = roty.map(niesie).find(Boolean), nowe = [...wyposazenie(roty), ...(sam && !sam.znak && sam.bitew ? [`przeżyte bitwy: ${sam.bitew}`] : [])];
+  const rada = nosi ? `Niesie: ${nosi}. Idzie o ${proc(1 - TROFEUM.wolniej)} wolniej, a gdy przegra, trofeum weźmie zwycięzca. Reszta niech idzie razem z nim.` : roty.every((q) => q.ukryta) ? `Rywal nie widzi tu nikogo, dopóki sam nie podejdzie na ${LESNICZOWKA.zdradza} m. Sami z siebie nie ruszą: czekają na Twój rozkaz albo na wroga tuż obok.` : roty.every(ukryty) ? `Jesienna mgła w dolinie ukrywa ten oddział, także w marszu. Zdradzi go obcy żołnierz albo budynek bliżej niż ${OPARY.zdradza} m i światło latarni.` : sam?.znak && nowicjusze ? `Starzy uczą nowych: gdy oddział stoi, co ${ZNAKI.uczy} s jeden żołnierz zostaje weteranem. Jeszcze ${nowicjusze}.` : jeden && JAK[jeden] ? JAK[jeden] : 'Przeciągnij prawym przyciskiem, a staną w linii: piechota z przodu, strzelcy za nią, konni na skrzydłach.';
+  return `<div class="kto"><b>${tytul}</b><small>${robi.join(', ')}, zdrowie ${proc(zdrowie(roty))}</small>${nowe.length ? `<small class="nowe" title="Zbroja: +${proc(PLATNERZ.zycie - 1)} wytrzymałości. Weteran: +${proc(WETERAN.atak - 1)} siły ciosu. Proporzec: +${proc(PROPORZEC.razy - 1)} siły ciosu wszystkich w pobliżu. Po bitwie, w której padło co najmniej ${WETERAN.padlo} wrogów, oddział z największą liczbą przeżytych bitew, ale nie mniejszą niż ${ZNAKI.bitew}, dostaje własny znak i uczy nowych. Naraz możesz mieć ${ZNAKI.ile} takich oddziałów.">${nowe.join(', ')}</small>` : ''}</div><div class="roty">${roty.map(oddzial).join('')}</div><div class="rozkazy">${PRZYCISKI.map(([a, t, k, o]) => `<button data-w="${a}" title="${o} (${k})">${t}<kbd>${k}</kbd></button>`).join('')}</div><p>${rada}</p>`;
 }
 /** Krótko o oddziale pod kursorem. */
 export const oOddziale = (roty: Rota[], czyj: string): string => {
   const w = new Map<Ktokolwiek, number>();
   for (const q of roty) w.set(q.kto, (w.get(q.kto) ?? 0) + q.ludzie.length);
-  return `<b>${duza([...w].map(([k, n]) => (n === 1 && JEDNOSTKI[k].nazwa[0] === duza(JEDNOSTKI[k].nazwa[0]) ? JEDNOSTKI[k].nazwa[0] : odmiana(n, ...JEDNOSTKI[k].nazwa))).join(', '))}</b><p>${czyj}Zdrowie ${proc(zdrowie(roty))}.${roty.every((q) => q.ukryta) ? ' Ukryci w lesie: rywal ich nie widzi.' : ''}${wyposazenie(roty).length ? ` ${duza(wyposazenie(roty).join(', '))}.` : ''}</p>`;
+  const znaki = roty.length === 1 && roty[0].znak ? `${znakIkona(roty[0].znak)}${nazwaZnaku(roty[0].znak)}, ` : '';
+  return `<b>${znaki || ''}${(znaki ? (t: string) => t : duza)([...w].map(([k, n]) => (n === 1 && JEDNOSTKI[k].nazwa[0] === duza(JEDNOSTKI[k].nazwa[0]) ? JEDNOSTKI[k].nazwa[0] : odmiana(n, ...JEDNOSTKI[k].nazwa))).join(', '))}</b><p>${czyj}Zdrowie ${proc(zdrowie(roty))}.${roty.every((q) => q.ukryta) ? ' Ukryci w lesie: rywal ich nie widzi.' : ''}${wyposazenie(roty).length ? ` ${duza(wyposazenie(roty).join(', '))}.` : ''}</p>`;
 };
