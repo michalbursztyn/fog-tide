@@ -9,7 +9,8 @@ export type Kierunek = 'zywnosc' | 'rzemioslo' | 'wojna' | 'szlaki';
 /** Odnoga kierunku, wybierana przy przejściu na najwyższy poziom. Każda dodaje coś, czego nie umie nikt inny. */
 export type Odnoga = 'rybacy' | 'hodowcy' | 'kopacze' | 'ciesle' | 'pogromcy' | 'twierdza' | 'kupcy' | 'latarnicy';
 export type Rodzaj = 'chata' | 'pole' | 'drwal' | 'kamieniolom' | 'mlyn' | 'warsztat' | 'koszary' | 'targ' | 'schody' | 'wieza' | 'przystan' | 'studnia' | 'spichlerz' | 'karczma'
-  | 'browar' | 'psiarnia' | 'cegielnia' | 'platnerz' | 'kuchnia' | 'plac' | 'jarmark' | 'gosciniec' | 'most';
+  | 'browar' | 'psiarnia' | 'cegielnia' | 'platnerz' | 'kuchnia' | 'plac' | 'jarmark' | 'gosciniec' | 'most'
+  | 'zagroda' | 'szyb' | 'smolarnia' | 'klatki' | 'trebusz' | 'kantor' | 'wrota';
 
 export interface OpisBudynku {
   nazwa: string;
@@ -101,6 +102,26 @@ export const PROPORZEC = { padlo: 6, siega: 14, razy: 1.15, nowy: 90 };
 /** Most: przez ile krain muszą iść szlaki, ile żywności i materiałów na minutę dokłada szlak, który nim jedzie, i jak szeroka może być rzeka. */
 export const MOST = { krain: 3, myto: 4, najdluzszy: 17, odOsady: 150 };
 
+// ───────── Budynki odnóg ─────────
+/** Zagroda: co ile sekund dorasta w niej tur bojowy, a co ile na otwartej ziemi. */
+export const ZAGRODA = { co: 90, pastwisko: 60 };
+/** Szyb: jaką część zwykłego czasu czeka się na znalezisko i które z kolei jest skarbem. */
+export const SZYB = { czeka: 0.7, skarb: 3 };
+/** Smolarnia: ile razy szybciej podpalają katapulty, ile razy dłużej gasi się po nich pożar i za ilu ludzi podpala katapulta, która szturmuje mur. */
+export const SMOLARNIA = { razy: 2, gasnie: 2, szturm: 1 };
+/** Klatki: jaką część zwykłej ceny kosztują tu oswojone bestie. */
+export const KLATKI = { cena: 0.75 };
+/** Trebusz: co ile sekund rzuca, ile sekund głaz leci w mur, ile materiałów kosztuje rzut, ile zabiera murowi i jak daleko sięga. Oblegających razi z bliższa, za darmo i wszystkich, którzy stoją obok siebie. */
+export const TREBUSZ = { co: 12, lot: 2, koszt: 5, mur: 60, siega: 130, obrona: 45, sila: 3, odlamki: 3, zBliska: 9 };
+/** Mur pod ostrzałem naprawia się dopiero po tylu sekundach spokoju. */
+export const POD_OSTRZALEM = 20;
+/** Kupcy: po tylu sekundach stawi się następna najemna kompania. */
+export const KOMPANIA_CO = 40;
+/** Kantor: jaką część zwykłego czasu czeka się na następną kompanię. */
+export const KANTOR = { czeka: 0.5 };
+/** Wrota we mgle: jak daleko od osady i jak blisko niej mogą stać; tylu metrów drogi musi oszczędzić przejście, żeby ktoś z niego skorzystał. */
+export const WROTA = { odOsady: 280, najblizej: 70, zysk: 40 };
+
 /** O ile więcej dają pola przy młynie, pola przy młynie na wzniesieniu, a o ile drwale i kamieniołomy przy warsztacie. */
 export const PREMIA_MLYNA = 0.75;
 export const PREMIA_MLYNA_WYZEJ = 1;
@@ -131,7 +152,17 @@ export const BUDYNKI: Record<Rodzaj, OpisBudynku> = {
   jarmark: { nazwa: 'Jarmark', koszt: 90, ludzie: 2, praca: 60, r: 3.4, bok: [3.2, 3], kierunek: 'szlaki', trofeum: 'skarb', jeden: true, opis: `Co ${JARMARK.co} s kupcy przywożą ${JARMARK.naraz} oferty, a Ty wybierasz jedną.` },
   gosciniec: { nazwa: 'Gościniec', koszt: 90, ludzie: 2, praca: 60, r: 3, bok: [2.9, 2.6], kierunek: 'szlaki', trofeum: 'bestia', jeden: true, opis: `Bruk na wszystkich szlakach z tej osady: Twoje wojsko idzie po nim o ${Math.round((GOSCINIEC.szybciej - 1) * 100)}% szybciej.` },
   most: { nazwa: 'Most', koszt: 60, ludzie: 0, praca: 60, r: 2.4, bok: [2, 1.6], kierunek: 'szlaki', trofeum: 'czyn', jeden: true, niepalny: true, opis: `Stawiasz go na rzece, gdzie chcesz. Każdy Twój szlak, który nim jedzie, daje o ${MOST.myto} żywności i ${MOST.myto} materiały więcej na minutę.` },
+  // Budynki odnóg kosztują tyle samo co nagrody za trofea i też wystarczy jeden
+  zagroda: { nazwa: 'Zagroda', koszt: 90, ludzie: 2, praca: 60, r: 3.4, bok: [3.2, 3], odnoga: 'hodowcy', jeden: true, opis: `Co ${ZAGRODA.co} s dorasta w niej tur bojowy, za darmo, o ile jest dla niego miejsce w wojsku. Na otwartej ziemi co ${ZAGRODA.pastwisko} s.` },
+  szyb: { nazwa: 'Szyb', koszt: 90, ludzie: 2, praca: 60, r: 3, bok: [2.8, 2.7], odnoga: 'kopacze', jeden: true, opis: `Kopacze znajdują coś o ${Math.round((1 - SZYB.czeka) * 100)}% częściej, a co trzecie znalezisko to skarb, który można zawiesić na głównym budynku dowolnej osady.` },
+  smolarnia: { nazwa: 'Smolarnia', koszt: 90, ludzie: 2, praca: 60, r: 3.1, bok: [3, 2.6], odnoga: 'ciesle', jeden: true, opis: `Wszystkie Twoje katapulty rzucają płonącą smołą: podpalają ${SMOLARNIA.razy} razy szybciej, a pożar po nich gasi się ${SMOLARNIA.gasnie} razy dłużej. W szturmie podpalają też domy za murem.` },
+  klatki: { nazwa: 'Klatki', koszt: 90, ludzie: 2, praca: 60, r: 3.3, bok: [3.1, 2.8], odnoga: 'pogromcy', jeden: true, opis: `Pogromcy oswajają tu bestie ze wszystkich krain: wilki, utopce i ghule. Każda kosztuje o ${Math.round((1 - KLATKI.cena) * 100)}% mniej.` },
+  trebusz: { nazwa: 'Trebusz', koszt: 90, ludzie: 2, praca: 60, r: 3.3, bok: [3.1, 3], zasieg: TREBUSZ.siega, odnoga: 'twierdza', jeden: true, opis: `Co ${TREBUSZ.co} s rzuca kamieniem w mur najbliższej znanej osady rywala, z ${TREBUSZ.siega} m, za ${TREBUSZ.koszt} materiałów. Pod ostrzałem nikt muru nie naprawi. Tych, którzy oblegają tę osadę, razi za darmo.` },
+  kantor: { nazwa: 'Kantor', koszt: 90, ludzie: 2, praca: 60, r: 3, bok: [2.9, 2.6], odnoga: 'kupcy', jeden: true, opis: `Najemna kompania to weterani w dobrych zbrojach: biją o ${Math.round((WETERAN.atak - 1) * 100)}% mocniej i wytrzymują o ${Math.round((PLATNERZ.zycie - 1) * 100)}% więcej. Następna stawia się po ${KOMPANIA_CO * KANTOR.czeka} s zamiast po ${KOMPANIA_CO}.` },
+  wrota: { nazwa: 'Wrota we mgle', koszt: 90, ludzie: 2, praca: 60, r: 2.7, bok: [2, 2.4], odnoga: 'latarnicy', jeden: true, opis: `Stawiasz je daleko od osady, najlepiej pod bokiem rywala. Wojsko wchodzi w mgłę przy głównym budynku i od razu wychodzi przy wrotach. Tak samo wraca. Rywal może je spalić, a gasić nie ma kto.` },
 };
+/** Budynek, który może postawić tylko gród z tą odnogą. */
+export const BUDYNEK_ODNOGI = Object.fromEntries((Object.keys(BUDYNKI) as Rodzaj[]).flatMap((r) => (BUDYNKI[r].odnoga ? [[BUDYNKI[r].odnoga, r]] : []))) as Record<Odnoga, Rodzaj>;
 /** Nagrody za trofea: co odblokowuje które miejsce w osadzie o danym kierunku. `budynek` trzeba jeszcze postawić, reszta działa sama. */
 export const NAGRODY: Record<Kierunek, Record<Gablota, { nazwa: string; budynek?: Rodzaj; daje: string }>> = {
   zywnosc: {
@@ -344,7 +375,7 @@ export const WYKOP = { co: 100, stareZiemie: 55, material: 80, zbroi: 2 };
 export const DRUGI_MUR = { zycie: 320, wyzej: 140 };
 /** Kupcy: ile oddają za ile bierzesz, o ile lepiej za każdą krainę na szlakach, i najemna kompania od ręki. */
 export const KURS = { bierze: 60, daje: 36, zaKraine: 6 };
-export const KOMPANIA = { material: 100, zywnosc: 90, wojsko: { wojownik: 3, lucznik: 2 }, co: 40 };
+export const KOMPANIA = { material: 100, zywnosc: 90, wojsko: { wojownik: 3, lucznik: 2 }, co: KOMPANIA_CO };
 /** Ilu poległych wrogów musi paść, żeby jeden wstał jako ghul po stronie tego, kto ma ghule. */
 export const GHUL_Z = 3;
 /** Od tylu oswojonych wilków wataha bije mocniej. */

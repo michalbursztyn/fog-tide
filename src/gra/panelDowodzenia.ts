@@ -7,6 +7,7 @@ import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
 import { liczba, mala, odmiana, opisLupu, osob, zolnierzy } from './napisy';
 import { rozkazDo, skad, straznicy, NIC } from './panelLokacji';
+import { silaKatapulty } from './panelOdnog';
 import { oOddziale } from './panelOddzialow';
 import { nazwaTrofeum, wolneOsady } from './panelTrofeow';
 import { ilu } from './panelWojny';
@@ -318,7 +319,7 @@ export class Dowodzenie {
     if (!o || o.gracz === ja) return { html: '', atak: false, nad: true };
     const widac = this.gra.widok.widzi(o), b = co.typ === 'budynek' ? stan.budynek(co.id) : undefined, dom = b && this.doPodpalenia(b.id, roty);
     if (dom) {
-      const sila = roty.reduce((s, r) => s + (umiePalic(r.kto) ? r.ludzie.length * (r.kto === 'katapulta' ? OGIEN.katapulta : 1) : 0), 0), lup = opisLupu(stan.ogien.lup(dom)), { ilu: wiez } = stan.wojna.ogien(o, dom), rola = dom.rodzaj === 'pole';
+      const sila = roty.reduce((s, r) => s + (umiePalic(r.kto) ? r.ludzie.length * (r.kto === 'katapulta' ? silaKatapulty(stan, ja) : 1) : 0), 0), lup = opisLupu(stan.ogien.lup(dom)), { ilu: wiez } = stan.wojna.ogien(o, dom), rola = dom.rodzaj === 'pole';
       return { html: `<b>${BUDYNKI[dom.rodzaj].nazwa}, ${o.nazwa}</b><p>Prawy przycisk: podpal. ${zolnierzy(ilu(roty))}: to potrwa ${Math.max(1, Math.ceil(stan.ogien.trzeba(dom) / sila))} s${lup ? `, a łup to ${lup}` : ''}.</p><p>${rola ? 'Potem same pójdą na następne pole, a na końcu wrócą.' : 'Potem same pójdą do następnego budynku w pobliżu, a na końcu wrócą.'}</p><p class="${wiez ? 'minus' : 'plus'}">${wiez ? `Dosięga tu ${odmiana(wiez, 'strzelnica', 'strzelnice', 'strzelnic')}.` : 'Nie dosięga tu żadna strzelnica.'}</p>`, atak: true, nad: true };
     }
     if (b?.ogien) return { html: `<b>${BUDYNKI[b.rodzaj].nazwa}, ${o.nazwa}</b><p>Płonie: spaliło się już ${Math.round(b.spalone * 100)}%. Prawy przycisk: szturm na osadę.</p>`, atak: true, nad: true };

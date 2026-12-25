@@ -3,11 +3,12 @@
 // kroku, a rany zadają obie strony naraz, dlatego nikt nie ma przewagi z tego, że liczy się pierwszy.
 import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
+import type { Przejscie } from './grody';
 import { odObrysu, type Obrys } from './obrys';
 import { PRZEJAZD, doSzturmu, naMurze, odMuru, odcinekPrzy, odcinekW, przed, srodekOdcinka, wSrodku, wylomy, wzdluz, wzgledem, type Obwod, type Odcinek } from './palisada';
 import { konnica, linia, strzelec, ustaw, wKolumnie, wSzyku, przesun, W_ROCIE } from './szyk';
 import { dlugosc, naDrodze, type Teren } from './teren';
-import { BALISTA, BESTIE, BEZ_OGNIA, CALUN_CZAS, DUZE, GOSCINIEC, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, NA_MURZE, OGIEN, PLATNERZ, POLE, PREDKOSC, PROPORZEC, PSIARNIA, TIK, TROFEUM, WALKA, WATAHA, WETERAN, type Ktokolwiek } from './zasady';
+import { BALISTA, BESTIE, BEZ_OGNIA, CALUN_CZAS, DUZE, GOSCINIEC, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, NA_MURZE, OGIEN, PLATNERZ, POLE, PREDKOSC, PROPORZEC, PSIARNIA, SMOLARNIA, TIK, TREBUSZ, TROFEUM, WALKA, WATAHA, WETERAN, WROTA, type Ktokolwiek } from './zasady';
 
 export interface Zolnierz extends Punkt {
   id: number;
@@ -37,6 +38,8 @@ export interface Rota extends Punkt {
   post: Punkt & { kat: number };
   faza: 'stoi' | 'idzie' | 'walczy';
   droga: Punkt[]; dlugosc: number; przeszla: number;
+  /** Idą do wrót: na końcu tej drogi wchodzą w mgłę i wychodzą z niej w `do`, a stamtąd idą dalej drogą `potem`. */
+  skok: { do: Punkt; potem: Punkt[] } | null;
   cel: CelRoty | null;
   /** Rozkaz marszu wydany w środku walki to odwrót: dopóki wróg jest blisko, nie oglądają się na niego. */
   odwrot: boolean;
@@ -66,7 +69,7 @@ export interface Rota extends Punkt {
   naMurze: boolean;
 }
 /** Kto strzela z murów: wieża albo główny budynek. */
-export interface Strzelec extends Punkt { id: number; wys: number; zasieg: number; sila: number; /** Balista najpierw celuje w machiny i wielkie bestie. */ balista?: boolean }
+export interface Strzelec extends Punkt { id: number; wys: number; zasieg: number; sila: number; /** Balista najpierw celuje w machiny i wielkie bestie. */ balista?: boolean; /** Trebusz rzuca rzadko, ale razi wszystkich w tylu metrach od miejsca, w które trafi. */ odlamki?: number }
 /** Miejsce, które broni się samo: osada gracza albo ludu. */
 export interface Forteca extends Punkt {
   id: number; gracz: number;
@@ -81,14 +84,16 @@ export interface Forteca extends Punkt {
   naMurze: boolean;
 }
 /** Co gracz ma ze swoich miejsc i trofeów. */
-export interface Premie { atak: number; zycie: number; calun: boolean; miecz: boolean; luska: boolean; predkosc: number; /** Ile razy szybciej goją się rany poza osadami. */ leczy: number }
-export interface Pocisk { co: 'strzala' | 'pocisk' | 'belt'; /** Czyj, jeśli to widać po barwie. */ gracz?: number; x: number; z: number; wys: number; dx: number; dz: number }
+export interface Premie { atak: number; zycie: number; calun: boolean; miecz: boolean; luska: boolean; predkosc: number; /** Ile razy szybciej goją się rany poza osadami. */ leczy: number; /** Katapulty rzucają płonącą smołą. */ smola: boolean }
+export interface Pocisk { co: 'strzala' | 'pocisk' | 'belt' | 'smola' | 'glaz'; /** Czyj, jeśli to widać po barwie. */ gracz?: number; x: number; z: number; wys: number; dx: number; dz: number }
 
 /** To, czego pole potrzebuje od reszty gry. */
 export interface Otoczenie {
   teren: Teren;
   fortece(): Forteca[];
   premie(gracz: number): Premie;
+  /** Wrota we mgle, z których korzysta wojsko tego gracza. */
+  przejscia(gracz: number): Przejscie[];
   /** Czy te oddziały są sobie wrogie. */
   wrogie(a: Rota, b: Rota): boolean;
   /** Czy oddział wolno zaatakować tę fortecę. */
@@ -132,6 +137,8 @@ export class Pole {
   roty: Rota[] = [];
   /** Pociski wystrzelone w ostatnim kroku. Tylko dla ekranu: na grę nie wpływają. */
   pociski: Pocisk[] = [];
+  /** Kto w ostatnim kroku przeszedł przez mgłę i dokąd; też tylko dla ekranu. */
+  skoki: { rota: number; z: Punkt; do: Punkt }[] = [];
   /** Kto zginął w ostatnim kroku. Także tylko dla ekranu. */
   padli: (Punkt & { kat: number; kto: Ktokolwiek; gracz: number })[] = [];
   /** Numer kroku; ekran poznaje po nim, że coś się zmieniło. */
@@ -154,7 +161,7 @@ export class Pole {
   rota(id: number): Rota | undefined { return this.roty.find((q) => q.id === id); }
   /** Stawia nowy oddział. `skad` to miejsce, z którego wychodzą, jeśli inne niż posterunek. */
   postaw(gracz: number, kto: Ktokolwiek, ile: number, dom: number, post: Punkt & { kat: number }, straz = 0, moc = 1, skad: Punkt = post): Rota {
-    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, ukryta: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0, niesie: 0, proporzec: 0, naMurze: false };
+    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, skok: null, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, ukryta: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0, niesie: 0, proporzec: 0, naMurze: false };
     for (let i = 0; i < ile; i++) this.dolacz(q, dom, skad === post ? this.naMiejsce(q, i, ile, post) : skad);
     this.roty.push(q);
     return q;
@@ -202,7 +209,7 @@ export class Pole {
     this.wDroge(q, trasa);
     return true;
   }
-  stoj(q: Rota): void { const p = srodek(q); q.cel = null; q.dawny = null; q.odwrot = false; q.droga = []; q.dlugosc = q.przeszla = 0; q.faza = 'stoi'; q.post = this.obokMuru({ x: p.x, z: p.z, kat: q.kat }, q.gracz); }
+  stoj(q: Rota): void { const p = srodek(q); q.cel = null; q.skok = null; q.dawny = null; q.odwrot = false; q.droga = []; q.dlugosc = q.przeszla = 0; q.faza = 'stoi'; q.post = this.obokMuru({ x: p.x, z: p.z, kat: q.kat }, q.gracz); }
   /** Jak szybko idzie ten oddział, gdy nic go nie spowalnia. */
   predkosc(q: Rota, premia = this.o.premie(q.gracz).predkosc): number { return PREDKOSC * POLE[q.kto].predkosc * premia * (q.niesie ? TROFEUM.wolniej : 1); }
   /**
@@ -274,15 +281,46 @@ export class Pole {
   }
   /** Czy na prostej drodze stoi jakikolwiek mur, także własny: swój też przechodzi się tylko bramą. */
   private zagrodzone(a: Punkt, b: Punkt, gracz: number): boolean { return (this.fort.length ? this.fort : this.o.fortece()).some((f) => f.obwod && this.przecina(f.obwod, a.x, a.z, b.x, b.z, f.gracz === gracz)); }
-  private wDroge(q: Rota, trasa: Punkt[]): void {
+  private wDroge(q: Rota, wprost: Punkt[]): void {
+    const skrot = this.przezMgle(q, wprost), trasa = skrot ? skrot.droga : wprost;
+    q.skok = skrot && { do: skrot.do, potem: skrot.potem };
     q.droga = trasa; q.dlugosc = dlugosc(trasa);
     // Kolumna rusza od środka oddziału, więc nikt nie musi się najpierw cofać
     q.przeszla = Math.min(q.dlugosc, 1.2); q.bok = 0; q.faza = 'idzie'; q.x = trasa[0].x; q.z = trasa[0].z;
   }
 
+  /** Czy przez wrota Latarników jest wyraźnie bliżej: droga do nich i druga, którą pójdą po wyjściu z mgły. */
+  private przezMgle(q: Rota, wprost: Punkt[]): { droga: Punkt[]; do: Punkt; potem: Punkt[] } | null {
+    if (q.gracz < 0 || q.straz || q.do) return null;
+    const wrota = this.o.przejscia(q.gracz);
+    if (!wrota.length) return null;
+    const a = wprost[0], b = wprost[wprost.length - 1];
+    let naj = dlugosc(wprost) - WROTA.zysk, best: { droga: Punkt[]; do: Punkt; potem: Punkt[] } | null = null;
+    for (const p of wrota) {
+      if (odl(a, p.z) + odl(p.do, b) >= naj) continue;
+      const droga = this.trasa(a, p.z, q.gracz), potem = droga.length ? this.trasa(p.do, b, q.gracz) : [];
+      if (!potem.length) continue;
+      const razem = dlugosc(droga) + dlugosc(potem);
+      if (razem < naj) { naj = razem; best = { droga, do: p.do, potem }; }
+    }
+    return best;
+  }
+  /** Oddział stoi przy wrotach: znika we mgle i staje w szyku po drugiej stronie. Gdy wrót już nie ma, idzie pieszo. */
+  private wychodzi(q: Rota): void {
+    const { do: p } = q.skok!, s = srodek(q), sa = this.o.przejscia(q.gracz).some((w) => odl(w.do, p) < 0.5), post = { ...p, kat: atan2(q.post.z - p.z, q.post.x - p.x) }, n = q.ludzie.length;
+    q.skok = null;
+    if (sa) {
+      this.skoki.push({ rota: q.id, z: s, do: p });
+      q.ludzie.forEach((u, i) => { const m = this.naMiejsce(q, i, n, post); u.x = u.px = m.x; u.z = u.pz = m.z; u.kat = post.kat; u.rozped = 0; });
+      q.x = p.x; q.z = p.z; q.kat = post.kat;
+    }
+    const z = sa ? p : s, t = this.trasa(z, q.post, q.gracz);
+    if (t.length) this.wDroge(q, t); else { q.faza = 'stoi'; q.post = { ...z, kat: post.kat }; }
+  }
+
   // ───────── Jeden krok ─────────
   krok(): void {
-    this.tik++; this.pociski = []; this.padli = []; this.rany.clear(); this.zabojca.clear(); this.premie.clear();
+    this.tik++; this.pociski = []; this.skoki = []; this.padli = []; this.rany.clear(); this.zabojca.clear(); this.premie.clear();
     if (!this.roty.length) return;
     this.fort = this.o.fortece();
     this.obraz();
@@ -431,8 +469,8 @@ export class Pole {
     }
     const siega = siegaOgniem(q.kto), blisko = q.ludzie.filter((u) => odObrysu(obrys, u.px, u.pz) <= siega);
     if (!blisko.length) { if ((this.tik + q.id) % 8 === 0) this.podBudynek(q, s); return; }
-    const razy = q.kto === 'katapulta' ? OGIEN.katapulta : 1;
-    for (const u of blisko) { u.kat = atan2(obrys.z - u.pz, obrys.x - u.px); if (razy > 1 && (this.tik + u.id) % 8 === 0) this.pociski.push({ co: 'pocisk', x: u.px, z: u.pz, wys: 1.4, dx: obrys.x, dz: obrys.z }); }
+    const { smola } = this.premia(q.gracz), razy = q.kto === 'katapulta' ? OGIEN.katapulta * (smola ? SMOLARNIA.razy : 1) : 1;
+    for (const u of blisko) { u.kat = atan2(obrys.z - u.pz, obrys.x - u.px); if (razy > 1 && (this.tik + u.id) % 8 === 0) this.pociski.push({ co: smola ? 'smola' : 'pocisk', x: u.px, z: u.pz, wys: 1.4, dx: obrys.x, dz: obrys.z }); }
     this.o.podklada(q, id, blisko.length * razy * TIK);
   }
   /** Do budynku, który mają podpalić: katapulta staje w pół drogi, skąd już dorzuci. */
@@ -520,6 +558,7 @@ export class Pole {
     q.x = czolo.x; q.z = czolo.z; q.kat = czolo.kat;
     q.ludzie.forEach((u, i) => this.idz(q, u, cele[i].x, cele[i].z, v * 1.3));
     if (q.przeszla >= q.dlugosc) {
+      if (q.skok) { this.wychodzi(q); return; }
       q.faza = 'stoi'; q.x = q.post.x; q.z = q.post.z; q.kat = q.post.kat; q.odwrot = false; q.tempo = 0;
       if (q.zbiorka) { q.zbiorka = false; this.zbierz.push(q); }
     }
@@ -687,20 +726,27 @@ export class Pole {
     if (!this.zabojca.has(c.u.id)) this.zabojca.set(c.u.id, kto);
     c.q.spokoj = 0;
   }
-  /** Wieże, domy strażników i główne budynki strzelają do najbliższego wroga, którego dosięgną; balista najpierw do machin i wielkich bestii. */
+  /** Wieże, domy strażników i główne budynki strzelają do najbliższego wroga, którego dosięgną; balista najpierw do machin i wielkich bestii. Trebusz rzuca rzadziej, ale razi całą gromadę. */
   private zMurow(): void {
     for (const f of this.fort) for (const w of f.strzelcy) {
-      if ((this.tik + w.id) % 8 || w.sila <= 0) continue;
+      const co = w.odlamki ? Math.round(TREBUSZ.co / TIK) : 8;
+      if ((this.tik + w.id) % co || w.sila <= 0) continue;
       const najblizej = (tylko?: (k: Ktokolwiek) => boolean): Wpis | null => {
         let best: Wpis | null = null, naj = w.zasieg;
         for (const r of this.roty) {
           if (r.gracz === f.gracz || ukryty(r) || (tylko && !tylko(r.kto)) || odl(this.srodki.get(r.id)!, w) > naj + 8 || !this.o.wrogaForteca(r, f)) continue;
-          for (const u of r.ludzie) { const d = hypot(u.px - w.x, u.pz - w.z); if (d < naj) { naj = d; best = this.poId.get(u.id)!; } }
+          for (const u of r.ludzie) { const d = hypot(u.px - w.x, u.pz - w.z); if (d < naj && !(w.odlamki && d < TREBUSZ.zBliska)) { naj = d; best = this.poId.get(u.id)!; } }
         }
         return best;
       };
       const best = (w.balista ? najblizej(wielki) : null) ?? najblizej();
       if (!best) continue;
+      if (w.odlamki) {
+        this.pociski.push({ co: 'glaz', gracz: f.gracz, x: w.x, z: w.z, wys: w.wys, dx: best.u.px, dz: best.u.pz });
+        for (const c of this.wokol(best.u.px, best.u.pz, w.odlamki)) if (c.q.gracz !== f.gracz && this.o.wrogaForteca(c.q, f)) this.zran(c, (w.sila * co * TIK) / 3, f.gracz);
+        this.o.trafil(f.gracz, best.q.gracz, { x: best.u.px, z: best.u.pz }, f);
+        continue;
+      }
       this.pociski.push({ co: w.balista ? 'belt' : 'strzala', gracz: f.gracz, x: w.x, z: w.z, wys: w.wys, dx: best.u.px, dz: best.u.pz });
       this.zran(best, w.sila * (w.balista && wielki(best.q.kto) ? BALISTA.mocniej : 1) * 8 * TIK * (this.premia(best.q.gracz).luska ? LUSKA_CHRONI : 1), f.gracz);
       this.o.trafil(f.gracz, best.q.gracz, { x: best.u.px, z: best.u.pz }, f);

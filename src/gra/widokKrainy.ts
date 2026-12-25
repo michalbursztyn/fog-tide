@@ -10,12 +10,12 @@ import { BARWA_LUDU } from './modeleLudow';
 import { GANEK, pamiatka } from './modeleTrofeow';
 import { ROZMIAR, jestJednostka } from './modeleWalki';
 import { ukryty, type Rota, type Zolnierz } from './pole';
-import { granica, type Osada, type Stan } from './stan';
+import { PROMIEN_DWORU, granica, type Osada, type Stan } from './stan';
 import { strzelec } from './szyk';
 import { naDrodze } from './teren';
 import { rodzaje, type Wojsko } from './walka';
 import { bieg, dogon, krokow, praca, skrec } from './widokRuchu';
-import { BOSSY, JEDNOSTKI, MACHINY, POLE, SZKOLENIE, TIK, type Ktokolwiek, type TypLokacji } from './zasady';
+import { BOSSY, JEDNOSTKI, MACHINY, POLE, SZKOLENIE, TIK, TREBUSZ, type Ktokolwiek, type TypLokacji } from './zasady';
 
 /** Rysuje jedną figurkę: model, miejsce, wysokość, kierunek, skala, barwa. */
 export type Rysuj = (co: string, x: number, y: number, z: number, kat: number, skala?: number, barwa?: string, jasnosc?: number, /** O ile radianów unosi przód. */ wznosi?: number, ruch?: Ruch) => void;
@@ -34,7 +34,7 @@ interface Sztuka { x: number; z: number; kat: number; cel: Punkt | null; czeka: 
 interface Figurka extends Punkt { zwrot: number; faza: number; chod: number; cios: number; droga: number; /** Jak bardzo krąży dookoła legowiska, od 0 do 1. */ krazy: number; klatka: number; /** Jak wysoko stoi na ganku za murem. */ wys: number }
 interface Slad extends Punkt { kat: number; kto: Ktokolwiek; barwa?: string; czas: number }
 /** Strzała albo kamień w locie. */
-interface Leci { co: 'strzala' | 'pocisk' | 'belt'; barwa?: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; czas: number; razem: number }
+interface Leci { co: 'strzala' | 'pocisk' | 'belt' | 'smola' | 'glaz'; barwa?: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; czas: number; razem: number }
 /** Okrąg pod nogami zaznaczonego żołnierza. */
 export interface Krag { x: number; y: number; z: number; r: number; kolor: string }
 /** Każdy żołnierz osobno, od pierwszego szeregu do ostatniego. */
@@ -89,6 +89,7 @@ export class WidokKrainy {
     for (const w of this.s.wyprawy) { const p = naDrodze(w.droga, w.przeszla); idacy.push(p); if (this.widzi(p)) this.zMgly(w, w.z, w.przeszla); }
     this.wojsko(dt, reszta, blisko, idacy);
     for (const l of this.s.kraina.lokacje) { if (blisko && this.widzi(l)) this.zaloga(l); if (GATUNEK[l.typ]) this.stado(l, dt, idacy, blisko && this.widzi(l)); }
+    this.grody(blisko);
     if (blisko) { this.woly(); this.pasa(dt); this.kurz(); this.lezace(); this.dozynki(); this.wozyJarmarku(); }
     // Mgła, którą przynieśli Mglarze, i ta, w której sami mieszkają; bossy mają pierwszeństwo
     for (const o of this.s.osady) if (this.s.ludy.zaslona(o.id) && this.zna(o)) this.opary.unshift({ x: o.x, z: o.z, r: granica(o.poziom) + 9, h: 5.5 });
@@ -293,8 +294,10 @@ export class WidokKrainy {
     for (const q of p.pociski) {
       if (!this.widzi(q) && !this.widzi({ x: q.dx, z: q.dz })) continue;
       const L = Math.hypot(q.dx - q.x, q.dz - q.z);
-      this.leca.push({ co: q.co, barwa: q.co === 'belt' ? this.barwy[q.gracz ?? 0] : undefined, x: q.x, y: grunt(q.x, q.z) + q.wys, z: q.z, dx: q.dx, dy: grunt(q.dx, q.dz) + 1, dz: q.dz, czas: 0, razem: Math.max(0.22, L / (q.co === 'pocisk' ? 13 : 26)) });
+      if (q.co === 'glaz') this.rzuty.set(`${q.x}|${q.z}`, this.czas);
+      this.leca.push({ co: q.co, barwa: q.co === 'belt' ? this.barwy[q.gracz ?? 0] : undefined, x: q.x, y: grunt(q.x, q.z) + q.wys, z: q.z, dx: q.dx, dy: grunt(q.dx, q.dz) + 1, dz: q.dz, czas: 0, razem: q.co === 'glaz' ? Math.min(TREBUSZ.lot, Math.max(0.6, L / 30)) : Math.max(0.22, L / (q.co === 'pocisk' || q.co === 'smola' ? 13 : 26)) });
     }
+    for (const q of p.skoki) this.mgielki.push({ ...q.z, od: this.czas }, { ...q.do, od: this.czas });
   }
   /** Poległy przewraca się, a potem zostaje po nim ślad na ziemi. */
   private polegli(dt: number, blisko: boolean): void {
@@ -307,11 +310,54 @@ export class WidokKrainy {
     }
   }
   private pociski(dt: number, blisko: boolean): void {
-    this.leca = this.leca.filter((q) => (q.czas += dt) < q.razem);
+    this.leca = this.leca.filter((q) => { if ((q.czas += dt) < q.razem) return true; if (q.co === 'glaz' || q.co === 'smola') this.upadly.push({ x: q.dx, y: q.dy, z: q.dz, co: q.co, od: this.czas }); return false; });
+    this.upadly = this.upadly.filter((q) => this.czas - q.od < 1.3);
     if (!blisko) return;
     for (const q of this.leca) {
-      const t = q.czas / q.razem, dx = q.dx - q.x, dz = q.dz - q.z, L = Math.hypot(dx, dz) || 1, luk = L * (q.co === 'pocisk' ? 0.42 : 0.16);
-      this.rysuj(q.co, q.x + dx * t, q.y + (q.dy - q.y) * t + luk * 4 * t * (1 - t), q.z + dz * t, Math.atan2(dz, dx), 1.25, q.barwa, 1, Math.atan2(q.dy - q.y + luk * 4 * (1 - 2 * t), L));
+      const t = q.czas / q.razem, dx = q.dx - q.x, dz = q.dz - q.z, L = Math.hypot(dx, dz) || 1, luk = L * (q.co === 'pocisk' || q.co === 'smola' ? 0.42 : q.co === 'glaz' ? 0.3 : 0.16);
+      // Za garncem ze smołą ciągnie się ogień i dym, za głazem sam kurz
+      if (q.co === 'smola' || q.co === 'glaz') for (let i = 0; i < 4; i++) { const u = Math.max(0, t - i * (0.05 / q.razem)), y = q.y + (q.dy - q.y) * u + luk * 4 * u * (1 - u); this.rysuj(q.co === 'smola' && i < 3 ? 'plomien' : 'klab', q.x + dx * u, y - 0.1, q.z + dz * u, i + this.czas * 5, q.co === 'smola' ? 0.62 - i * 0.12 : 0.3 - i * 0.05, q.co === 'smola' && i < 3 ? undefined : '#7a7268', 0.8); }
+      this.rysuj(q.co, q.x + dx * t, q.y + (q.dy - q.y) * t + luk * 4 * t * (1 - t), q.z + dz * t, Math.atan2(dz, dx), 1.25, q.barwa, 1, q.co === 'glaz' ? -this.czas * 7 : Math.atan2(q.dy - q.y + luk * 4 * (1 - 2 * t), L));
+    }
+    for (const q of this.upadly) for (let i = 0; i < 9; i++) { const t = (this.czas - q.od) / 1.3, a = i * 0.7, d = Math.sqrt(t) * (q.co === 'glaz' ? 3 : 1.6) * (0.5 + hash(i, 1, 6)); this.rysuj(q.co === 'smola' && i % 2 ? 'plomien' : 'klab', q.x + Math.cos(a) * d, q.y - 0.7 + Math.sin(t * Math.PI) * (0.6 + hash(i, 2, 6) * 2), q.z + Math.sin(a) * d, i, (0.35 + hash(i, 3, 6) * 0.6) * (1 - t), q.co === 'smola' && i % 2 ? undefined : '#8a7d68', 0.9); }
+  }
+  /** Kiedy z tego miejsca poleciał ostatni głaz, gdzie spadły pociski i gdzie ktoś przeszedł przez mgłę. */
+  private readonly rzuty = new Map<string, number>();
+  private upadly: { x: number; y: number; z: number; co: 'glaz' | 'smola'; od: number }[] = [];
+  private mgielki: { x: number; z: number; od: number }[] = [];
+  /** O ile przód ramienia trebusza jest uniesiony: po rzucie przewraca się przez oś, chwieje i powoli wraca na dół. */
+  ramie(b: Punkt): number {
+    const t = this.czas - (this.rzuty.get(`${b.x}|${b.z}`) ?? -99), DOL = 0.62, GORA = -1.5, g = (a: number, c: number) => { const k = Math.max(0, Math.min(1, (t - a) / (c - a))); return k * k * (3 - 2 * k); };
+    return t < 0.4 ? DOL + (GORA - DOL) * (t / 0.4) ** 2 : t < 2.4 ? GORA + Math.sin((t - 0.4) * 7) * 0.22 * (1 - (t - 0.4) / 2) : GORA + (DOL - GORA) * g(2.4, 9);
+  }
+  /** Co żyje w budynkach odnóg: tur, który rośnie, bestie w klatkach i mgła we wrotach. */
+  private grody(blisko: boolean): void {
+    for (const b of this.s.budynki) {
+      if (b.budowa || b.ogien || (b.rodzaj !== 'zagroda' && b.rodzaj !== 'klatki' && b.rodzaj !== 'wrota')) continue;
+      const o = this.s.osada(b.osada), c = Math.cos(b.obrot), k = Math.sin(b.obrot), w = (u: number, v: number): Punkt => ({ x: b.x + u * c - v * k, z: b.z + u * k + v * c });
+      if (b.rodzaj === 'wrota') {
+        if (!b.pracuje || !(o.gracz === this.oczy || this.widzi(b))) continue;
+        this.opary.push({ x: b.x, z: b.z, r: 8, h: 2.2 }); const dom = { x: o.x, z: o.z + PROMIEN_DWORU[o.poziom] + 2 }; if (this.widzi(dom)) this.opary.push({ ...dom, r: 6, h: 1.1 });
+        continue;
+      }
+      if (!blisko || !this.widzi(b)) continue;
+      const y = this.poziom(b) + 0.06;
+      if (b.rodzaj === 'zagroda') {
+        // Chodzi tam i z powrotem po zagrodzie; gdy dorośnie, dostaje rząd bojowy i czeka przy bramie na miejsce w wojsku
+        const wiek = Math.max(0, Math.min(1, 1 - o.zegar.zagroda / this.s.grody.coIleTur(o))), dorosly = wiek > 0.8, stoi = wiek >= 1 || !b.pracuje, t = this.czas * 0.3 + b.id, u = stoi ? 1.2 : 0.75 + Math.sin(t) * 0.95, v = stoi ? 0 : Math.cos(t * 0.7) * 1.1, kat = stoi ? 0 : Math.atan2(-Math.sin(t * 0.7) * 0.77, Math.cos(t) * 0.95), p = w(u, v);
+        this.rysuj(dorosly ? 'turBojowy' : 'tur', p.x, y, p.z, b.obrot + kat, 0.42 + wiek * 0.6, dorosly ? this.barwy[o.gracz] : SIERSC.tur[b.id % 3], 1, 0, { faza: this.czas * 1.6, chod: stoi ? 0 : 0.35, poza: stoi ? 0 : 0.2 });
+      } else for (const [i, co] of (['wilkOswojony', 'utopiecOswojony', 'ghulOswojony'] as const).entries()) {
+        const t = this.czas * (0.42 + i * 0.07) + b.id + i * 2, p = w(-0.3 + Math.sin(t) * 0.62, -1.8 + i * 1.8), chod = Math.abs(Math.cos(t));
+        this.rysuj(co, p.x, y + 0.24, p.z, b.obrot + (Math.cos(t) > 0 ? 0 : Math.PI), 0.82, this.barwy[o.gracz], 1, 0, { faza: this.czas * 2.4 + i, chod: chod * 0.5 });
+      }
+    }
+    // Tam, gdzie oddział wszedł w mgłę, i tam, gdzie z niej wyszedł, na chwilę gęstnieje
+    this.mgielki = this.mgielki.filter((q) => this.czas - q.od < 3.2 && this.czas >= q.od);
+    for (const q of this.mgielki) {
+      if (!this.widzi(q)) continue;
+      const t = (this.czas - q.od) / 3.2, y = this.s.teren.podNogami(q.x, q.z);
+      this.opary.push({ x: q.x, z: q.z, r: 11, h: 4.5 * (1 - t) + 0.4 });
+      if (blisko) for (let i = 0; i < 14; i++) { const a = i * 2.4, d = (0.8 + hash(i, 7, 6) * 3) * (0.5 + t); this.rysuj('kopec', q.x + Math.cos(a) * d, y + 0.3 + hash(i, 8, 6) * 1.4 + t * 0.9, q.z + Math.sin(a) * d, i, (0.4 + hash(i, 9, 6) * 0.5) * (1 - t) * Math.min(1, t * 12), '#a9c4be', 1.05); }
     }
   }
   /** Owce na pastwiskach: przechodzą kawałek, schylają głowę do trawy i idą dalej. */

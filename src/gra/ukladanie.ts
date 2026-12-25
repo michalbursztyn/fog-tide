@@ -20,14 +20,17 @@ export function samObrot(s: Stan, o: Osada, r: Rodzaj, p: Punkt): number {
   const doSrodka = atan2(o.z - p.z, o.x - p.x);
   if (r === 'przystan') return s.katWody(p.x, p.z) ?? doSrodka;
   if (r === 'schody') return 0;
+  if (r === 'wrota') return doSrodka;
   const [wzor] = sasiedzi(s, o, p), os = wzor ? wzor.obrot : OS_OSADY;
   // Łan musi biec w jedną stronę, więc pole przy polu nie odwraca się do środka
   if (r === 'pole' && wzor?.rodzaj === 'pole') return os;
-  return os + Math.round((doSrodka - os) / CWIERC) * CWIERC;
+  // Trebusz patrzy w stronę najbliższej znanej osady rywala, reszta do środka
+  const cel = r === 'trebusz' ? s.osady.filter((q) => q.gracz !== o.gracz && s.mgla.zna(o.gracz, q)).sort((a, b) => hypot(a.x - p.x, a.z - p.z) - hypot(b.x - p.x, b.z - p.z) || a.id - b.id)[0] : undefined, ku = cel ? atan2(cel.z - p.z, cel.x - p.x) : doSrodka;
+  return os + Math.round((ku - os) / CWIERC) * CWIERC;
 }
 /** Wolne miejsce tuż obok: najchętniej takie, w którym budynek stanie równo z sąsiadem, a gdy kursor trafił w zajęte, to najbliższe wolne. */
 export function dosun(s: Stan, o: Osada, r: Rodzaj, p: Punkt, kat: number): Miejsce | null {
-  if (r === 'przystan' || r === 'schody') return null;
+  if (r === 'przystan' || r === 'schody' || r === 'wrota') return null;
   const zasieg = r === 'pole' ? DOSUWA.pole : DOSUWA.inny;
   const rowno = sasiedzi(s, o, p).slice(0, 6)
     .filter((b) => { const d = (kat - b.obrot) / CWIERC; return Math.abs(d - Math.round(d)) * CWIERC < KRZYWO; })

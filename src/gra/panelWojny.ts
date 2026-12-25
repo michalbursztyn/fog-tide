@@ -46,7 +46,7 @@ export function szkolenie(s: Stan, o: Osada): string {
   if (kto) h += `${pasekPracy(o.szkoli.czas / s.czasSzkolenia(o, kto))}<p>Szkoli się: ${JEDNOSTKI[kto].nazwa[0]} (${Math.round(s.czasSzkolenia(o, kto))} s)${o.szkoli.kolejka.length > 1 ? `, w kolejce ${o.szkoli.kolejka.length - 1}` : ''}.${s.osadyGracza(o.gracz).length > 1 ? ' Im więcej masz osad, tym dłużej to trwa.' : ''}</p>`;
   h += o.zbiorka ? akcja('bezZbiorki', 'Nowi zostają w osadzie', 'Teraz idą prosto na wskazane miejsce zbiórki.', null) : akcja('zbiorka', 'Wyznacz miejsce zbiórki', 'Nowi żołnierze sami tam pójdą. Możesz też kliknąć mapę prawym przyciskiem.', null);
   // Żołnierze odnóg są na liście tylko tam, gdzie tę odnogę da się jeszcze wybrać
-  const osiagalny = (j: Jednostka) => { const q = Z_ODNOGI[j]; return !q || (o.poziom < 2 && ODNOGI[q].kierunek === o.kierunek && (q !== 'pogromcy' || oswoi(o.biom) === j)); };
+  const osiagalny = (j: Jednostka) => { const q = Z_ODNOGI[j]; return !q || (o.poziom < 2 && ODNOGI[q].kierunek === o.kierunek && (q !== 'pogromcy' || oswoi(o.biom) === j)) || (q === 'pogromcy' && o.odnoga === q); };
   const inne = JEDNOSTEK.filter((j) => !umie.includes(j) && osiagalny(j)).map((j) => `${JEDNOSTKI[j].nazwa[1]} (${SZKOLENIE[j].wymaga})`);
   if (inne.length) h += `<p>Do odblokowania: ${inne.join(', ')}.</p>`;
   h += `<h3>Bitwa w polu</h3><p>${PRZEWAGI}</p>`;

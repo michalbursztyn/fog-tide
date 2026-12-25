@@ -8,6 +8,7 @@ import { opisLudu, rozmiar, type Lud } from './ludy';
 import type { Ruch } from './modeleCialo';
 import { PODNIESIONY } from './modeleUlepszen';
 import { DYM, FACHY, modelBudynku, modelDworu, modelPola, schody as modelSchodow, type Fach } from './modele';
+import { OS_TREBUSZA } from './modeleGrodow';
 import { TURKUS } from './modeleOdnog';
 import { zbuduj } from './modeleOgnia';
 import { DYM_LOKACJI, ZWIERZETA, modelLokacji } from './modeleLokacji';
@@ -25,13 +26,13 @@ import { WidokKrainy } from './widokKrainy';
 import { WidokOgnia } from './widokOgnia';
 import { PO_SCHODACH, Podswietlenie, WOLNE } from './widokStawiania';
 import { OCZEK } from './mgla';
-import { BALISTA, BUDYNKI, DLUGIE_SMIGI, LATARNIA, MOST, OS_OSADY, SKARBOW, STRAZNICY, WIEZA_SIEGA, type Ktokolwiek, type Rodzaj, type Ulepszenie } from './zasady';
+import { BALISTA, BUDYNKI, DLUGIE_SMIGI, LATARNIA, MOST, OS_OSADY, SKARBOW, STRAZNICY, WIEZA_SIEGA, WROTA, type Ktokolwiek, type Rodzaj, type Ulepszenie } from './zasady';
 
 /** Barwy graczy na chorągwiach i ubraniach wojowników. */
 export const BARWY = ['#c2452b', '#4a82ad'];
 /** Główny budynek patrzy w stronę, z której na początku patrzy gracz. */
 export const OBROT_DWORU = OS_OSADY;
-const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik', przystan: 'rolnik', karczma: 'rzemieslnik', browar: 'rolnik', psiarnia: 'drwal', cegielnia: 'kamieniarz', platnerz: 'rzemieslnik', kuchnia: 'rolnik', plac: 'wolny', jarmark: 'rzemieslnik', gosciniec: 'wolny' };
+const FACH: Partial<Record<Rodzaj, Fach>> = { pole: 'rolnik', drwal: 'drwal', kamieniolom: 'kamieniarz', mlyn: 'rzemieslnik', warsztat: 'rzemieslnik', targ: 'rzemieslnik', przystan: 'rolnik', karczma: 'rzemieslnik', browar: 'rolnik', psiarnia: 'drwal', cegielnia: 'kamieniarz', platnerz: 'rzemieslnik', kuchnia: 'rolnik', plac: 'wolny', jarmark: 'rzemieslnik', gosciniec: 'wolny', zagroda: 'rolnik', szyb: 'kamieniarz', smolarnia: 'drwal', klatki: 'drwal', trebusz: 'kamieniarz', kantor: 'rzemieslnik', wrota: 'wolny' };
 /** Stojak na trofea stoi z prawej strony wejścia, a skarby państwa leżą od wejścia w lewo. */
 const STOJAK = { kat: 0.74, r: 6.75, obrot: 0.42 }, SKARBY_OD = -1.6;
 const NAJWIECEJ = 420, NAJWIECEJ_KREGOW = 500;
@@ -79,7 +80,7 @@ export class Widok {
     scena.scene.add(this.grupa, this.podglad);
     this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY, (b) => this.stoi.get(`b${b.id}`)?.y ?? s.teren.podNogami(b.x, b.z));
     this.pozary = new WidokOgnia(s, this.rysuj.bind(this));
-    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'belt', 'pocisk', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...NOSZONE, ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
+    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'belt', 'pocisk', 'smola', 'glaz', 'trebuszRamie', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...NOSZONE, ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
       const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, this.material(g), NAJWIECEJ);
       m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
       this.grupa.add(m); this.tlum.set(f, { m, ile: 0, ruch: g.hasAttribute('aStaw') ? (g.getAttribute('aCap') as THREE.InstancedBufferAttribute) : null });
@@ -453,7 +454,7 @@ export class Widok {
     for (const o of this.s.osady) if (this.znana(o.gracz, o)) l.push({ x: o.x, z: o.z, y: this.s.teren.swiat.wys(o.x, o.z) + 2, r: 10 + o.poziom * 2, kol: o.odnoga === 'latarnicy' ? [TURKUS[0] * 0.8, TURKUS[1] * 0.8, TURKUS[2] * 0.8] : o.kierunek === 'rzemioslo' ? [1, 0.36, 0.07] : [0.8, 0.38, 0.1] });
     // Pożary obok siebie świecą razem, więc każdy z osobna słabiej
     const razem = (b: Budynek): number => 1.1 / (0.6 + this.s.budynki.reduce((n, q) => n + (q.ogien && Math.hypot(q.x - b.x, q.z - b.z) < 15 ? 0.55 : 0), 0));
-    for (const b of this.s.budynki) if (!b.budowa && this.znana(this.s.osada(b.osada).gracz, b) && (b.ogien || ['chata', 'warsztat', 'koszary', 'targ', 'wieza', 'karczma', 'browar', 'cegielnia', 'platnerz', 'kuchnia', 'jarmark', 'gosciniec'].includes(b.rodzaj) || b.ulepszenie === 'piekarnia')) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + (b.ogien ? 2.2 : b.ulepszenie === 'latarnia' ? 5 : 1), r: b.ogien ? (b.rodzaj === 'pole' ? 10 : 13) : b.ulepszenie === 'latarnia' ? 15 : b.rodzaj === 'karczma' || b.rodzaj === 'cegielnia' || b.rodzaj === 'platnerz' || b.rodzaj === 'kuchnia' || b.ulepszenie === 'kuznia' ? 7 : 5.5, kol: b.ogien ? (([1.05, 0.4, 0.07] as const).map((v) => v * razem(b)) as [number, number, number]) : b.ulepszenie === 'latarnia' ? [1, 0.52, 0.13] : b.ulepszenie === 'kuznia' ? [0.85, 0.3, 0.06] : [0.42, 0.2, 0.05] });
+    for (const b of this.s.budynki) if (!b.budowa && this.znana(this.s.osada(b.osada).gracz, b) && (b.ogien || ['chata', 'warsztat', 'koszary', 'targ', 'wieza', 'karczma', 'browar', 'cegielnia', 'platnerz', 'kuchnia', 'jarmark', 'gosciniec', 'smolarnia', 'szyb', 'kantor', 'wrota', 'klatki', 'zagroda'].includes(b.rodzaj) || b.ulepszenie === 'piekarnia')) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + (b.ogien ? 2.2 : b.ulepszenie === 'latarnia' ? 5 : 1), r: b.ogien ? (b.rodzaj === 'pole' ? 10 : 13) : b.ulepszenie === 'latarnia' ? 15 : b.rodzaj === 'karczma' || b.rodzaj === 'cegielnia' || b.rodzaj === 'platnerz' || b.rodzaj === 'kuchnia' || b.rodzaj === 'smolarnia' || b.ulepszenie === 'kuznia' ? 7 : b.rodzaj === 'wrota' ? 10 : 5.5, kol: b.rodzaj === 'wrota' && !b.ogien ? [TURKUS[0] * 0.6, TURKUS[1] * 0.6, TURKUS[2] * 0.6] : b.ogien ? (([1.05, 0.4, 0.07] as const).map((v) => v * razem(b)) as [number, number, number]) : b.ulepszenie === 'latarnia' ? [1, 0.52, 0.13] : b.ulepszenie === 'kuznia' ? [0.85, 0.3, 0.06] : [0.42, 0.2, 0.05] });
     for (const q of this.s.kraina.lokacje) {
       if (!this.zna(q)) continue;
       const swieci = q.budowa === 0 && q.zaloga ? { smolarnia: 7, popielarnia: 7, wapiennik: 8, kopalnia: 6, straznica: 12, zielarka: 6 }[q.typ as string] ?? 9 : q.typ === 'tulacze' && !q.pusta ? 7 : 0;
@@ -613,6 +614,7 @@ export class Widok {
     }
     for (const b of s.budynki) {
       const p = this.stoi.get(`b${b.id}`);
+      if (b.rodzaj === 'trebusz' && p && !b.budowa && !b.spalone) this.rysuj('trebuszRamie', b.x + Math.cos(b.obrot) * OS_TREBUSZA.x, p.y + OS_TREBUSZA.y, b.z + Math.sin(b.obrot) * OS_TREBUSZA.x, b.obrot, 1, undefined, 1, this.kraina.ramie(b));
       if (!p?.smigla) continue;
       const c = Math.cos(b.obrot), k = Math.sin(b.obrot);
       this.m4.compose(new THREE.Vector3(b.x + c * 1.62, p.y + 4.1 + (b.ulepszenie === 'smigi' ? PODNIESIONY : 0), b.z + k * 1.62), this.q.setFromAxisAngle(GORA, -b.obrot).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.czasDymu * (0.25 + b.wydajnosc))), new THREE.Vector3(1, 1, 1));
@@ -823,10 +825,20 @@ export class Widok {
     }
     this.swiatlo.rysuj(x0, z0, krok, n, (i, j) => { const w = ile.get(j * n + i); return w === undefined ? null : { barwa: WOLNE, moc: w }; });
   }
+  /** Gdzie mogą stanąć wrota: im bliżej najlepszego miejsca pod bokiem rywala, tym jaśniej. */
+  private podWrota(o: Osada): void {
+    const { s } = this, krok = 4, r = WROTA.odOsady, n = Math.ceil((r * 2) / krok), x0 = o.x - r, z0 = o.z - r, naj = s.grody.gdzieWrota(o);
+    this.swiatlo.rysuj(x0, z0, krok, n, (i, j) => {
+      const p = { x: x0 + (i + 0.5) * krok, z: z0 + (j + 0.5) * krok };
+      if (s.czemuNieTu(o, 'wrota', p.x, p.z, Math.atan2(o.z - p.z, o.x - p.x))) return null;
+      return { barwa: WOLNE, moc: naj ? Math.max(0.3, 1 - Math.hypot(p.x - naj.x, p.z - naj.z) / 45) : 0.5 };
+    });
+  }
   /** Podświetlona ziemia: na zielonej budynek stanie od razu, na pomarańczowej najpierw trzeba schodów. Im jaśniej, tym lepsze miejsce. */
   pokazMiejsca(o: Osada, rodzaj: Rodzaj, promien: number, kat: number | null): void {
     this.punkty.count = 0;
     if (rodzaj === 'most') { this.przeprawy(o); return; }
+    if (rodzaj === 'wrota') { this.podWrota(o); return; }
     const krok = 1.5, n = Math.ceil((promien * 2) / krok), x0 = o.x - (n * krok) / 2, z0 = o.z - (n * krok) / 2, ile = new Map<number, number>(), { s } = this;
     let naj = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {

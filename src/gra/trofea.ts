@@ -27,8 +27,8 @@ export interface Trofeum extends Punkt {
   idzie: number;
 }
 export interface TrofeaOsady { skarb: Skarb | null; bestia: Bestia | null; czyn: boolean }
-/** Zegary nagród w sekundach. */
-export interface Zegary { browar: number; jarmark: number; psy: number; zbroje: number; dozynki: number; proporzec: number }
+/** Zegary nagród i budynków odnóg w sekundach; `wykopane` liczy znaleziska z szybu. */
+export interface Zegary { browar: number; jarmark: number; psy: number; zbroje: number; dozynki: number; proporzec: number; zagroda: number; trebusz: number; wykopane: number }
 export type RozkazTrofeum =
   /** Bez wskazanych oddziałów idzie najbliższy wolny. */
   | { typ: 'przynies'; trofeum: number; osada: number; roty: number[] }

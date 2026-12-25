@@ -215,7 +215,7 @@ export class Dowodca {
   private kogo(s: Stan, o: Osada, armia: Wojsko): Jednostka {
     const umie = (j: Jednostka) => s.umie(o, j), n = (j: Jednostka) => armia[j] ?? 0, razem = ile(armia), { zywnosc } = s.gracze[this.gracz];
     // Zwierzęta i bestie kosztują tylko żywność, więc bierze je, gdy ma jej zapas
-    const zwierz = (['turBojowy', 'wilkOswojony', 'utopiecOswojony', 'ghulOswojony'] as const).find(umie);
+    const zwierz = (['turBojowy', 'wilkOswojony', 'utopiecOswojony', 'ghulOswojony'] as const).filter(umie).sort((a, b) => n(a) - n(b))[0];
     if (zwierz && zywnosc > s.kosztJednostki(o, zwierz).zywnosc + 70 && n(zwierz) < Math.max(6, razem * 0.6)) return zwierz;
     if (umie('katapulta') && razem >= 8 && n('katapulta') < Math.min(4, razem / 8) && s.czas > this.atakOd - 120) return 'katapulta';
     if (umie('taran') && razem >= 8 && n('taran') < Math.min(3, razem / 9) && s.czas > this.atakOd - 120) return 'taran';
@@ -458,7 +458,7 @@ export class Dowodca {
         const razem = Math.min(zaloga && ile(zaloga.wojsko) > n ? 2 : 4, pola.filter((p) => p.osada === o.id && (p.rodzaj === 'pole') === (b.rodzaj === 'pole') && odl(p, b) < OGIEN.dalej).length), { sila } = s.wojna.ogien(o, b);
         // Im więcej podpali, tym dłużej stoi pod strzałami, więc czasem lepiej uciec po pierwszym polu
         for (let k = 1; k <= razem; k++) {
-          const strata = (sila * (30 / tempo + k * (s.ogien.trzeba(b) / n + 2.5))) / zycie, warto = k * (b.rodzaj === 'pole' ? 30 : 24) - strata * 13 - odl(b, c) * 0.05;
+          const strata = (sila * (30 / tempo + k * (s.ogien.trzeba(b) / n + 2.5))) / zycie, warto = k * (b.rodzaj === 'pole' ? 30 : b.rodzaj === 'wrota' ? 70 : 24) - strata * 13 - odl(b, c) * 0.05;
           if (strata <= n * 0.6 && warto > 0) pomysly.push({ b, ida, warto });
         }
       }
@@ -578,7 +578,7 @@ export class Dowodca {
       if (obce.length > 1 && this.poDrodze(s, cel, obce, srodek(wolne[0]), !!zPola)) continue;
       const st = s.wojna.starcie(cel.id, { gracz: g, wojsko: razem })!;
       st.obrona.grupy = [this.zaloga(s, cel, n)];
-      const p = przewidz(st), warto = (s.mieszkancy(cel) + cel.poziom * 25) / (4 + p.straty[0]) / (1 + odl(cel, srodek(wolne[0])) / 300);
+      const p = przewidz(st), warto = ((s.mieszkancy(cel) + cel.poziom * 25) * (s.grody.ostrzeliwuje(cel, g) ? 1.5 : 1)) / (4 + p.straty[0]) / (1 + odl(cel, srodek(wolne[0])) / 300);
       if ((doKonca ? p.wygrana || ile(p.zostanie[1]) < ile(st.obrona.grupy[0]) * this.ileZostawi(s) : p.wygrana && p.straty[0] < n * 0.75) && (!best || warto > best.warto)) best = { cel, warto };
     }
     if (!best) { if (!zPola) this.otworz(s, razem); return false; }

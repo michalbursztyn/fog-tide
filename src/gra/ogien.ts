@@ -8,7 +8,7 @@ import { obrysBudynku, odObrysu, odstep } from './obrys';
 import { wSrodku, wylomy } from './palisada';
 import { srodek, umiePalic, type Rota } from './pole';
 import type { Budynek, Stan } from './stan';
-import { BUDYNKI, DACHOWKI, OGIEN, STUDNIA_SIEGA, TIK, type Lup } from './zasady';
+import { BUDYNKI, DACHOWKI, OGIEN, POLE, SMOLARNIA, STUDNIA_SIEGA, TIK, type Lup } from './zasady';
 
 export interface ZdarzenieOgnia {
   typ: 'ogien'; co: 'plonie' | 'zgaszony' | 'splonal';
@@ -78,9 +78,12 @@ export class Ogien {
     g.zywnosc -= lup.zywnosc ?? 0; g.material -= lup.material ?? 0;
     if (kto) { kto.zywnosc += lup.zywnosc ?? 0; kto.material += lup.material ?? 0; }
     this.zapal(b, q.gracz, szturm ? { lup, szturm } : { lup });
+    b.smola = this.smola(q);
   }
+  /** Czy ten oddział rzuca płonącą smołą. */
+  smola(q: Rota): boolean { return q.kto === 'katapulta' && this.s.trofea.ma(q.gracz, 'smolarnia'); }
   zapal(b: Budynek, kto?: number, co: { przeskok?: boolean; szturm?: boolean; lup?: Lup } = {}): void {
-    b.ogien = 0.15; b.plonie = b.podlozony = b.spalone = 0; b.pracuje = 0; b.wydajnosc = 0;
+    b.ogien = 0.15; b.plonie = b.podlozony = b.spalone = 0; b.pracuje = 0; b.wydajnosc = 0; b.smola = false;
     this.s.wersja++;
     this.s.zdarzenia.push({ typ: 'ogien', co: 'plonie', kto, ...co, ...this.o(b) });
   }
@@ -91,6 +94,12 @@ export class Ogien {
     for (const q of s.wojna.pole.roty) {
       if (q.cel?.co !== 'forteca' || q.straz || q.odwrot || !umiePalic(q.kto)) continue;
       const { id } = q.cel, c = srodek(q);
+      // Katapulty ze smołą sięgają ponad murem: podpalają to, co stoi najbliżej nich
+      if (q.kto === 'katapulta' && q.faza === 'walczy' && this.smola(q)) {
+        const cel = s.budynki.filter((b) => b.osada === id && this.palny(b) && odl(b, c) < POLE.katapulta.zasieg).sort((a, b) => odl(a, c) - odl(b, c) || a.id - b.id)[0];
+        if (cel) { this.podklada(q, cel.id, q.ludzie.length * SMOLARNIA.szturm * co * TIK, true); const [u] = q.ludzie; if (Math.round(s.czas / TIK) % 16 === 0) s.wojna.pole.pociski.push({ co: 'smola', x: u.x, z: u.z, wys: 1.4, dx: cel.x, dz: cel.z }); }
+        continue;
+      }
       for (const b of s.budynki) {
         if (b.osada !== id || Math.abs(b.x - c.x) + Math.abs(b.z - c.z) > 24 || !this.palny(b)) continue;
         const o = obrysBudynku(b), n = q.ludzie.filter((u) => odObrysu(o, u.px, u.pz) <= OGIEN.siega).length;
@@ -114,12 +123,13 @@ export class Ogien {
     // Do ognia biegną ci, którzy nie mają innej pracy, także z budynku, który właśnie płonie; zawsze znajdzie się choć jedna osoba.
     // Najpierw tam, gdzie jest jeszcze najwięcej do uratowania
     for (const b of [...pali].sort((a, q) => a.spalone - q.spalone || a.id - q.id)) {
-      if (this.wrog(b)) continue;
+      // Do wrót nikt z osady nie dobiegnie
+      if (b.rodzaj === 'wrota' || this.wrog(b)) continue;
       const o = s.osada(b.osada), n = Math.min(OGIEN.gasi, Math.max(o.gasi ? 0 : 1, o.wolni - o.gasi));
       b.gasi = n; o.gasi += n;
     }
     for (const b of pali) {
-      const bylo = b.spalone, sila = b.plonie < OGIEN.dobiega ? 0 : (b.gasi / OGIEN.gasnie) * (this.studnia(s.osada(b.osada).gracz, b) ? OGIEN.studnia : 1);
+      const bylo = b.spalone, sila = b.plonie < OGIEN.dobiega ? 0 : (b.gasi / OGIEN.gasnie) * (this.studnia(s.osada(b.osada).gracz, b) ? OGIEN.studnia : 1) / (b.smola ? SMOLARNIA.gasnie : 1);
       b.plonie += TIK;
       b.ogien = Math.min(1, b.ogien + TIK * (1 / OGIEN.rosnie - sila));
       b.spalone = Math.min(1, b.spalone + (TIK * Math.max(0, b.ogien)) / plonie(b));

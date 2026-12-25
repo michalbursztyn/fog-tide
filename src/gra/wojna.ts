@@ -2,6 +2,7 @@
 // się liczy `pole.ts`; tutaj są osady, mury, bitwy, o których warto powiedzieć graczowi, trofea i bossy z mgły.
 import { atan2, cos, hypot, sin } from '../mapa/liczby';
 import type { Punkt } from '../mapa/swiat';
+import type { Przejscie } from './grody';
 import { GATUNEK, MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
 import { obrysBudynku, odObrysu, type Obrys } from './obrys';
@@ -11,7 +12,7 @@ import { DZIEDZINIEC, PROMIEN_DWORU, granica, type Budynek, type Osada, type Sta
 import { W_ROCIE, strzelec } from './szyk';
 import { ile, przewidz, rodzaje, strona, type Prognoza, type Starcie, type Strona, type Wojsko } from './walka';
 import {
-  KUCHNIA, LUDZIE, PLATNERZ, WETERAN, LUP_WAROWNI, NA_MURZE, GRUZ, BITWA, BOSS, BOSSY, BRAMA_WOJSKU, DWOR, GHUL_Z, JEDNOSTEK, KONIE_WOJSKU, KAMIENIARZE, KRATER_ATAK, LEGOWISKA, MACHINY, NAPRAWA, POCZATEK, POZIOMY_OSADY, PRADAB_ZYCIE, TIK, WIEZA_SIEGA,
+  KUCHNIA, LUDZIE, PLATNERZ, POD_OSTRZALEM, WETERAN, LUP_WAROWNI, NA_MURZE, GRUZ, BITWA, BOSS, BOSSY, BRAMA_WOJSKU, DWOR, GHUL_Z, JEDNOSTEK, KONIE_WOJSKU, KAMIENIARZE, KRATER_ATAK, LEGOWISKA, MACHINY, NAPRAWA, POCZATEK, POZIOMY_OSADY, PRADAB_ZYCIE, TIK, WIEZA_SIEGA,
   type Boss, type Jednostka, type Ktokolwiek, type Lup,
 } from './zasady';
 
@@ -25,7 +26,7 @@ export interface Bitwa extends Punkt {
 export interface ZdarzenieWojny {
   typ: 'wojna'; co: 'idzie' | 'walka' | 'mur' | 'wynik' | 'zburzona' | 'budzi' | 'rusza' | 'padl' | 'spladrowal' | 'podkopany' | 'zdobyte';
   /** Kto to zrobił i komu; `MGLA` to bestie albo boss, `LUD` to mieszkańcy, którzy nie są niczyi. */
-  kto: number; na: number; miejsce: number; /** Runął drugi mur twierdzy, a nie pierwszy. */ drugi?: boolean; /** Pękła brama, a nie zwykły odcinek. */ brama?: boolean;
+  kto: number; na: number; miejsce: number; /** Runął drugi mur twierdzy, a nie pierwszy. */ drugi?: boolean; glaz?: true; /** Pękła brama, a nie zwykły odcinek. */ brama?: boolean;
   wygrana?: boolean; polegli?: [Wojsko, Wojsko]; zebrane?: [number, number]; lup?: Lup; boss?: Boss; nazwa?: string; gdzie?: Punkt; ilu?: number;
 }
 export type RozkazWojska =
@@ -94,12 +95,13 @@ export class Wojna implements Otoczenie {
     w.odcinki[0].zycie = l.mur;
     return w;
   }
+  przejscia(g: number): Przejscie[] { return this.s.grody.przejscia(g); }
   premie(g: number): Premie {
-    if (g < 0) return { atak: 1, zycie: 1, calun: false, miecz: false, luska: false, predkosc: 1, leczy: 1 };
+    if (g < 0) return { atak: 1, zycie: 1, calun: false, miecz: false, luska: false, predkosc: 1, leczy: 1, smola: false };
     const { kraina } = this.s, { trofea } = this.s.gracze[g];
     return {
       atak: kraina.ma(g, 'krater') ? KRATER_ATAK : 1, zycie: kraina.ma(g, 'pradab') ? PRADAB_ZYCIE : 1, calun: trofea.includes('zmora'), miecz: trofea.includes('kosciej'), luska: trofea.includes('zmij'),
-      predkosc: (kraina.ma(g, 'konie') ? KONIE_WOJSKU : 1) * (kraina.ma(g, 'brama') ? BRAMA_WOJSKU : 1), leczy: this.s.trofea.ma(g, 'kuchnia') ? KUCHNIA.leczy : 1,
+      predkosc: (kraina.ma(g, 'konie') ? KONIE_WOJSKU : 1) * (kraina.ma(g, 'brama') ? BRAMA_WOJSKU : 1), leczy: this.s.trofea.ma(g, 'kuchnia') ? KUCHNIA.leczy : 1, smola: this.s.trofea.ma(g, 'smolarnia'),
     };
   }
   wrogie(a: Rota, b: Rota): boolean {
@@ -228,13 +230,13 @@ export class Wojna implements Otoczenie {
 
   // ───────── Skład wojska ─────────
   /** Nowi żołnierze stają w osadzie: najpierw uzupełniają niepełne oddziały, potem tworzą nowe. */
-  wyszkoleni(o: Osada, kto: Ktokolwiek, ilu: number, odRazu = false, weteran = false): void {
-    const wyjscie = { x: o.x, z: o.z + PROMIEN_DWORU[o.poziom] + 1.6 }, zbiorka = odRazu ? null : o.zbiorka;
+  wyszkoleni(o: Osada, kto: Ktokolwiek, ilu: number, odRazu = false, { weteran = false, zbroja = false, skad }: { weteran?: boolean; zbroja?: boolean; /** Skąd wychodzą, jeśli nie z głównego budynku. */ skad?: Punkt } = {}): void {
+    const wyjscie = skad ?? { x: o.x, z: o.z + PROMIEN_DWORU[o.poziom] + 1.6 }, zbiorka = odRazu ? null : o.zbiorka;
     for (let n = ilu; n > 0;) {
       const q = zbiorka ? undefined : this.wOsadzie(o).find((r) => r.kto === kto && r.ludzie.length < W_ROCIE && r.faza === 'stoi' && r.moc === 1);
-      if (q) { this.pole.dolacz(q, o.id, wyjscie).weteran = weteran && czlowiek(kto); n--; continue; }
+      if (q) { const u = this.pole.dolacz(q, o.id, wyjscie); u.weteran = weteran && czlowiek(kto); u.zbroja = zbroja && czlowiek(kto); n--; continue; }
       const m = Math.min(n, W_ROCIE), post = this.plac(o), r = odRazu ? this.pole.postaw(o.gracz, kto, m, o.id, post) : this.pole.postaw(o.gracz, kto, m, o.id, post, 0, 1, wyjscie);
-      if (weteran && czlowiek(kto)) for (const u of r.ludzie) u.weteran = true;
+      if (czlowiek(kto)) for (const u of r.ludzie) { u.weteran = weteran; u.zbroja = zbroja; }
       if (zbiorka && !this.pole.marsz([r], zbiorka, atan2(zbiorka.z - o.z, zbiorka.x - o.x)).length) r.zbiorka = true;
       n -= m;
     }
@@ -399,7 +401,7 @@ export class Wojna implements Otoczenie {
     for (const o of s.osady) if (!this.bitwa(o.id)) {
       let zamkniete = false;
       const naprawa = NAPRAWA * (s.dziala(o, 'kamieniarze') ? KAMIENIARZE.naprawa : 1);
-      if (o.mur) for (const q of o.obwod!.odcinki) { const bylo = q.zycie; q.zycie = Math.min(s.zycieOdcinka(o, q.brama), bylo + naprawa * TIK); if (bylo <= 0 && q.zycie > 0) zamkniete = true; }
+      if (o.mur && s.czas - o.ostrzal > POD_OSTRZALEM) for (const q of o.obwod!.odcinki) { const bylo = q.zycie; q.zycie = Math.min(s.zycieOdcinka(o, q.brama), bylo + naprawa * TIK); if (bylo <= 0 && q.zycie > 0) zamkniete = true; }
       if (zamkniete) { s.ogrodz(); s.wersja++; }
       o.dwor = Math.min(DWOR.zycie[o.poziom], o.dwor + NAPRAWA * TIK);
       o.drugiMur = Math.min(s.zycieDrugiegoMuru(o), o.drugiMur + naprawa * TIK);

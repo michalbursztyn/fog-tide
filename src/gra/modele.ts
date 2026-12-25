@@ -3,7 +3,7 @@ import { Bryla, LICO, hex, type V } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { dice, hash } from '../mapa/szum';
 import type { Staw } from './modeleCialo';
-import type { Kierunek, Odnoga, Rodzaj, Ulepszenie } from './zasady';
+import { BUDYNKI, type Kierunek, type Odnoga, type Rodzaj, type Ulepszenie } from './zasady';
 
 export const razy = (c: V, k: number): V => [c[0] * k, c[1] * k, c[2] * k];
 export const KOL = {
@@ -537,7 +537,8 @@ export function modelBudynku(r: Rodzaj, poziom: number, id: number, wapno = fals
   if (r === 'chata') return `chata${poziom}/${id % 3}${wapno ? 'w' : ''}`;
   if (r === 'pole') return `pole/${id % 3}/0/1`;
   if (r === 'wieza') return `wieza${poziom === 2 ? 2 : 1}`;
-  return r === 'drwal' || r === 'kamieniolom' ? `${r}${poziom}` : r;
+  // Smolarnię i zagrodę mają też miejsca w krainie, a szyb Gwarkowie, więc budynki odnóg mają własne nazwy
+  return r === 'drwal' || r === 'kamieniolom' ? `${r}${poziom}` : BUDYNKI[r].odnoga && r !== 'przystan' ? `g_${r}` : r;
 }
 export const MODELE: Record<string, () => Bryla> = {
   oboz, zywnosc1: () => dwor(1), zywnosc2: () => dwor(2), rzemioslo1: () => kuznica(1), rzemioslo2: () => kuznica(2), wojna1: () => warownia(1), wojna2: () => warownia(2), szlaki1: () => zajazd(1), szlaki2: () => zajazd(2),
