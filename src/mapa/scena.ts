@@ -3,7 +3,7 @@ import { BRYLY } from './bryly';
 import { atlas } from './duszki';
 import { MALUNEK, U, WODA, cienRzeczy, drobiny, malowanie, mgla, naEkran, obraz, rzecz, teren, trawa, woda } from './material';
 import { rozsyp } from './rozsyp';
-import { G, N, lin, wDolinie, type Swiat } from './swiat';
+import { G, N, lin, wDolinie, wzdluz, type Swiat } from './swiat';
 import { hash, ramp } from './szum';
 
 const half = THREE.DataUtils.toHalfFloat, DALEKO = 920, ODSUN = 450, BLISKO = 1;
@@ -79,7 +79,7 @@ export class Scena {
     const id = new Int32Array(G * G).fill(-1), p: number[] = [], f: number[] = [], ton: number[] = [], ix: number[] = [];
     // Woda przechodzi z jednego biomu w drugi stopniowo: barwa i przejrzystość to średnia z okolicy
     const odcien = (X: number, Z: number): number[] => { const s = [0, 0, 0, 0, 0]; for (let i = 0; i < 19; i++) { const a = i * 2.39996, r = Math.sqrt(i / 19) * 15, b = w.biomAt(Math.min(N - 1, Math.max(0, X + Math.cos(a) * r)), Math.min(N - 1, Math.max(0, Z + Math.sin(a) * r))); WODA[b].forEach((v, j) => { s[j] += v / 19; }); if (b === 2) s[4] += 1 / 19; } return s; };
-    const v = (x: number, z: number) => { const i = z * G + x; if (id[i] < 0) { id[i] = p.length / 3; const X = x / 2, Z = z / 2; p.push(X, w.wodaH[i], Z); let a = 0, b = 0; const r = lin(w.rzeka, X, Z); if (r < 7) { let bd = 1e9, bk = 0; w.nurt.forEach((q, k) => { const d = (q.x - X) ** 2 + (q.z - Z) ** 2; if (d < bd) { bd = d; bk = k; } }); const s = w.nurt[Math.max(0, bk - 2)], e = w.nurt[Math.min(w.nurt.length - 1, bk + 2)], l = Math.hypot(e.x - s.x, e.z - s.z) || 1, sl = ramp(7, 4, r); a = ((e.x - s.x) / l) * sl; b = ((e.z - s.z) / l) * sl; } const o = odcien(X, Z); f.push(a, b, o[4]); ton.push(o[0], o[1], o[2], o[3]); } return id[i]; };
+    const v = (x: number, z: number) => { const i = z * G + x; if (id[i] < 0) { id[i] = p.length / 3; const X = x / 2, Z = z / 2; p.push(X, w.wodaH[i], Z); let a = 0, b = 0; const r = lin(w.rzeka, X, Z); if (r < 7 && !(w.jezioro && Math.hypot(X - w.jezioro.x, Z - w.jezioro.z) < w.jezioro.r)) { let bd = 1e9, bk = 0; w.nurt.forEach((q, k) => { const d = (q.x - X) ** 2 + (q.z - Z) ** 2; if (d < bd) { bd = d; bk = k; } }); const [s, e] = wzdluz(w.nurt, bk, 2), l = Math.hypot(e.x - s.x, e.z - s.z) || 1, sl = ramp(7, 4, r); a = ((e.x - s.x) / l) * sl; b = ((e.z - s.z) / l) * sl; } const o = odcien(X, Z); f.push(a, b, o[4]); ton.push(o[0], o[1], o[2], o[3]); } return id[i]; };
     for (let z = 0; z < G - 1; z++) for (let x = 0; x < G - 1; x++) { const q = [z * G + x, z * G + x + 1, (z + 1) * G + x, (z + 1) * G + x + 1]; if (q.some((i) => w.wodaH[i] < -50) || !q.some((i) => w.h[i] < w.wodaH[i] + 0.05)) continue; const a = v(x, z), b = v(x + 1, z), c = v(x, z + 1), d = v(x + 1, z + 1); ix.push(a, c, b, b, c, d); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aBieg', new THREE.Float32BufferAttribute(f, 3)); g.setAttribute('aTon', new THREE.Float32BufferAttribute(ton, 4)); g.setIndex(ix); const m = new THREE.Mesh(g, this.mat.woda); m.userData.bezCienia = true; m.frustumCulled = false; this.grupa.add(m);
   }

@@ -1,6 +1,6 @@
 // Pokazuje stan gry na mapie. Niczego nie rozstrzyga: czyta Stan i ustawia modele, ludzi, dym i światła.
 import * as THREE from 'three';
-import { BOR, KOSCI, LEGI, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, pole, type Punkt } from '../mapa/swiat';
+import { BOR, KOSCI, LEGI, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, pole, wzdluz, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
 import type { Scena } from '../mapa/scena';
 import { opis, przeswit, type Lokacja } from './lokacje';
@@ -561,10 +561,10 @@ export class Widok {
   private zrobTyczki(): { x: number; y: number; z: number; kat: number }[] {
     const { teren, pory } = this.s, { nurt } = teren.swiat;
     // Bród ma być widać: trzciny rosną obok, a nie na samym przejściu
-    for (const b of teren.swiat.brody) this.scena.wykos(b.x, b.z, 6.5);
+    for (const b of teren.swiat.brody) if (b.kat === undefined) this.scena.wykos(b.x, b.z, 6.5); else for (let d = -18; d <= 18; d += 4) this.scena.wykos(b.x - Math.sin(b.kat) * d, b.z + Math.cos(b.kat) * d, 5.5);
     return pory.zalewane.flatMap((b) => {
-      const i = nurt.reduce((n, q, k) => (Math.hypot(q.x - b.x, q.z - b.z) < Math.hypot(nurt[n].x - b.x, nurt[n].z - b.z) ? k : n), 0), a = nurt[Math.max(0, i - 2)], c = nurt[Math.min(nurt.length - 1, i + 2)], kat = Math.atan2(c.z - a.z, c.x - a.x), out: { x: number; y: number; z: number; kat: number }[] = [];
-      for (const strona of [-1, 1]) for (const bok of [-3.4, 3.4]) for (let d = 1; d < 16; d += 0.4) {
+      const i = nurt.reduce((n, q, k) => (Math.hypot(q.x - b.x, q.z - b.z) < Math.hypot(nurt[n].x - b.x, nurt[n].z - b.z) ? k : n), 0), [a, c] = wzdluz(nurt, i, 2), kat = b.kat ?? Math.atan2(c.z - a.z, c.x - a.x), out: { x: number; y: number; z: number; kat: number }[] = [];
+      for (const strona of [-1, 1]) for (const bok of [-3.4, 3.4]) for (let d = 1; d < (b.kat === undefined ? 16 : 34); d += 0.4) {
         const x = b.x + Math.cos(kat) * bok - Math.sin(kat) * strona * d, z = b.z + Math.sin(kat) * bok + Math.cos(kat) * strona * d;
         if (teren.woda(x, z) > 0) continue;
         this.scena.oczysc(x, z, 1.6); out.push({ x, y: teren.swiat.wys(x, z), z, kat: kat + (strona * Math.PI) / 2 }); break;

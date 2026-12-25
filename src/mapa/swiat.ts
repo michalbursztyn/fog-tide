@@ -1,5 +1,7 @@
 import { cos, exp, hypot, kw, sin } from './liczby';
+import { BIOMOW, BOR, KOSCI, LEGI, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, doBrodu, doJeziora, krainaMapy, uklad, type Brod, type Kraina } from './krainy';
 import { fbm, hash, mix, noise, ramp } from './szum';
+export { BIOMOW, BOR, KOSCI, LEGI, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, krainaMapy, type Kraina };
 
 /** Bok mapy w polach. Siatka wysokości jest dwa razy gęstsza. */
 export const N = 384;
@@ -8,7 +10,6 @@ export const G = N * 2 + 1;
 export const POZIOMY = [0, 4.5, 10, 16.5, 24];
 export const WODA = -0.4;
 
-export const LEGI = 0, BOR = 1, TOPIEL = 2, WRZOS = 3, TURNIE = 4, POPIEL = 5, KOSCI = 6, POLANA = 7, BIOMOW = 8;
 /** Dolina: najniższy taras i ziemia bliżej rzeki niż tyle metrów. Jesienią leży w niej mgła. */
 export const NAD_RZEKA = 30;
 export const wDolinie = (w: Pick<Swiat, 'poziom' | 'rzeka'>, i: number): boolean => w.poziom[i] === 0 || w.rzeka[i] < NAD_RZEKA;
@@ -17,8 +18,10 @@ export const NAZWY = ['Łęgi', 'Stary Bór', 'Topielisko', 'Wrzosowiska', 'Turn
 export interface Punkt { x: number; z: number }
 export interface Miejsce extends Punkt { r: number; biom: number; poziom: number; /** Jaka część okolicy nadaje się pod zabudowę, na wszystkich poziomach razem. */ wolne?: number }
 export interface Podejscie extends Punkt { k: number; nx: number; nz: number; dl: number; szer: number }
+/** Punkt rzeki i numer rzeki, do której należy: na niektórych mapach jest ich kilka. */
+export interface Prad extends Punkt { nr: number }
 export interface Swiat {
-  seed: number; /** Polany dwóch graczy: zachodnia i wschodnia. */ starty: Miejsce[]; /** Dobre miejsca na kolejne osady: główny budynek stoi równo, reszta może się rozłożyć na kilku poziomach. */ osady: Miejsce[]; /** Mniejsze wolne miejsca pod lokacje. */ miejsca: Miejsce[]; /** Znak rozpoznawczy każdego biomu. */ znaki: Miejsce[]; /** Koszt marszu z Polany każdego gracza. */ marsz: Float64Array[]; podejscia: Podejscie[]; brody: Punkt[]; nurt: Punkt[];
+  seed: number; kraina: Kraina; /** Polany dwóch graczy: zachodnia i wschodnia. */ starty: Miejsce[]; /** Dobre miejsca na kolejne osady: główny budynek stoi równo, reszta może się rozłożyć na kilku poziomach. */ osady: Miejsce[]; /** Mniejsze wolne miejsca pod lokacje. */ miejsca: Miejsce[]; /** Znak rozpoznawczy każdego biomu. */ znaki: Miejsce[]; /** Koszt marszu z Polany każdego gracza. */ marsz: Float64Array[]; podejscia: Podejscie[]; brody: Brod[]; nurt: Prad[]; /** Stojąca woda dużego jeziora. */ jezioro: { x: number; z: number; r: number } | null;
   /** Pola N×N */ biom: Uint8Array; poziom: Uint8Array; krawedz: Float32Array; rzeka: Float32Array; szlak: Float32Array; chodliwe: Uint8Array;
   /** Siatki G×G co pół pola */ h: Float32Array; wodaH: Float32Array;
   /** Odległości ze znakiem do granicy poziomu k (dodatnie wyżej) */ sdf: Float32Array[];
@@ -28,8 +31,10 @@ export interface Swiat {
  * Mapy, na których się gra. Skrypt scripts/mapa.ts sprawdził 380 układów: czy obaj gracze mają podobnie blisko do ziemi,
  * terenów i środka mapy. Z najrówniejszych zostały te, na których w całych partiach botów (scripts/partie.ts, sześć do
  * ośmiu na mapę, plany zamieniane stronami) wygrywa raz Zachód, a raz Wschód. Na pierwszej uczy samouczek.
+ * Mapy od 1000 w górę to pozostałe krainy: wybrane z 600 numerów tym samym skryptem, a potem sprawdzone w parach
+ * partii z zamianą stron.
  */
-export const UKLADY_GRY = [13, 312, 121, 137, 209, 342, 229, 191, 260, 320, 259, 12, 22, 103];
+export const UKLADY_GRY = [13, 312, 121, 137, 209, 342, 229, 191, 260, 320, 259, 12, 22, 103, 1080, 1012, 1137, 2095, 2074, 2073, 3136, 3056, 3018, 4068, 4034, 4030];
 export const pole = (x: number, z: number) => Math.min(N - 1, Math.max(0, Math.floor(z))) * N + Math.min(N - 1, Math.max(0, Math.floor(x)));
 
 /** Odczyt pola N×N między środkami pól. */
@@ -85,41 +90,29 @@ export class Kolejka {
   }
 }
 
-/** Bieg rzeki: górne jezioro, trzy wodospady, zakola w Łęgach, ujście w Topielisku. Płynie między graczami. */
-function bieg(seed: number, str: number): { x: number; z: number; t: number }[] {
-  const j = (i: number, a: number) => (hash(i, 5, seed) - 0.5) * 2 * a, S = N / 2;
-  const P = [[206, -12], [200, 34], [182, 70], [210, 108], [188, 146], [163, 190], [204, 230], [178, 266], [206, 304], [182, 338], [206, 372], [196, 402]].map(([x, z], i) => [S + (x - S) * str + j(i, i === 5 ? 3 : 9), z + (i && i !== 5 ? j(i + 30, 6) : 0)]);
-  const out: { x: number; z: number; t: number }[] = [], n = P.length - 1;
-  for (let s = 0; s <= 420; s++) {
-    const f = (s / 420) * n, i = Math.min(n - 1, f | 0), t = f - i, p = (k: number) => P[Math.min(n, Math.max(0, k))], a = p(i - 1), b = p(i), c = p(i + 1), d = p(i + 2);
-    const cr = (q: number) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t * t * t);
-    out.push({ x: cr(0), z: cr(1), t: s / 420 });
-  }
-  return out;
+/** Punkt rzeki kilka kroków wyżej i kilka niżej: razem pokazują, dokąd tu płynie. */
+export function wzdluz(nurt: Prad[], k: number, o: number): [Prad, Prad] {
+  let a = k, b = k;
+  while (k - a < o && nurt[a - 1]?.nr === nurt[k].nr) a--;
+  while (b - k < o && nurt[b + 1]?.nr === nurt[k].nr) b++;
+  return [nurt[a], nurt[b]];
 }
-const PROG = [0.24, 0.4, 0.66]; // tu rzeka spada o poziom niżej
-const profil = (t: number) => (t < PROG[0] ? 3.5 : t < PROG[1] ? 2.5 : t < PROG[2] ? 1.5 : 0.5);
+const JEZIORO = 255;
 
 export function stworz(seed: number): Swiat {
-  // 1. Układ biomów pod dwóch graczy: Polany na zachodzie i wschodzie, każda z dwoma własnymi biomami obok.
-  // Pośrodku, tak samo daleko dla obu, Łęgi z rzeką, góry na północy i bagno na południu.
-  const jit = (i: number) => (hash(i, 77, seed) - 0.5) * 14, S = N / 2, str = hash(3, 3, seed) < 0.5 && seed !== 1 ? -1 : 1;
-  const boki = [[74, 82], [78, 312], [N - 74, 82], [N - 78, 312]], kto = [BOR, WRZOS, POPIEL, KOSCI];
-  if (seed !== 1) for (let i = 3; i > 0; i--) { const j = Math.floor(hash(i, 13, seed) * (i + 1)); [kto[i], kto[j]] = [kto[j], kto[i]]; }
-  const srodki: { x: number; z: number; b: number; waga: number }[] = [{ x: S, z: 196, b: LEGI, waga: -6 }, { x: S, z: 354, b: TOPIEL, waga: 0 }, { x: S, z: 26, b: TURNIE, waga: 0 }, { x: 60, z: 198 + jit(20) * 0.6, b: POLANA, waga: 27 }, { x: N - 60, z: 198 + jit(21) * 0.6, b: POLANA, waga: 27 }];
-  kto.forEach((b, i) => srodki.push({ x: boki[i][0] + jit(i), z: boki[i][1] + jit(i + 9), b, waga: 0 }));
+  // 1. Układ biomów pod dwóch graczy zależy od krainy: patrz krainy.ts
+  const u = uklad(seed, N), { srodki, nurty, jezioro, gran } = u, S = N / 2;
   const znak: Punkt[] = []; for (const q of srodki) if (!znak[q.b]) znak[q.b] = { x: q.x, z: q.z };
-  // Góry są o krok bliżej jednego gracza, bagno drugiego; lipa stoi na środku, tuż nad rzeką
-  znak[LEGI] = { x: S - 5 * str, z: 192 }; znak[TOPIEL] = { x: S - 52 * str, z: 336 }; znak[TURNIE] = { x: S + 56 * str, z: 64 };
-  const pol = [srodki[3], srodki[4]], PR = 30, tarasy = pol.map((p, k) => ({ x: p.x + (k ? -9 : 9), z: p.z - 25 })), niecki = pol.map((p, k) => ({ x: p.x + (k ? 13 : -13), z: p.z + 24 })); znak[POLANA] = { x: pol[0].x - 27, z: pol[0].z - 27 };
+  for (const b of [LEGI, TOPIEL, TURNIE]) znak[b] = { ...u.znaki[b]! };
+  const pol = srodki.filter((q) => q.b === POLANA), PR = 30, tarasy = pol.map((p, k) => ({ x: p.x + (k ? -9 : 9), z: p.z - 25 })), niecki = pol.map((p, k) => ({ x: p.x + (k ? 13 : -13), z: p.z + 24 })); znak[POLANA] = { x: pol[0].x - 27, z: pol[0].z - 27 };
   const SC = [1, 1, 0.6, 1, 0.54, 1, 1, 1], ZR = [10, 13, 9, 11, 11, 10, 16, 5];
 
-  const biom = new Uint8Array(N * N), rz = bieg(seed, str), rzeka = new Float32Array(N * N), rzT = new Float32Array(N * N); let L: Float32Array = new Float32Array(N * N); const w = new Float64Array(srodki.length);
+  const biom = new Uint8Array(N * N), rz = nurty.flatMap((n, nr) => n.p.map((q) => ({ ...q, nr }))), rzeka = new Float32Array(N * N), rzT = new Float32Array(N * N), rzNr = new Uint8Array(N * N); let L: Float32Array = new Float32Array(N * N); const w = new Float64Array(srodki.length);
   /** Biom i docelowy poziom w punkcie, przed doliną rzeki i wyrównaniem. */
   let pb = 0, pl = 0;
   const probka = (px: number, pz: number) => {
     const wx = px + (fbm(px / 44, pz / 44, seed + 3) - 0.5) * 54 + (noise(px / 6, pz / 6, seed + 6) - 0.5) * 7, wz = pz + (fbm(px / 44, pz / 44, seed + 13) - 0.5) * 54 + (noise(px / 6, pz / 6, seed + 16) - 0.5) * 7;
-    let best = 1e9, bi = 0; for (let k = 0; k < srodki.length; k++) { const q = srodki[k], d = hypot((wx - q.x) * SC[q.b], wz - q.z) + q.waga; w[k] = d; if (d < best) { best = d; bi = q.b; } }
+    let best = 1e9, bi = 0; for (let k = 0; k < srodki.length; k++) { const q = srodki[k], d = hypot((wx - q.x) * (q.sx ?? SC[q.b]), wz - q.z) + q.waga; w[k] = d; if (d < best) { best = d; bi = q.b; } }
     // 2. Poziom docelowy każdego biomu; krótkie, wysokie fale dają dużo tarasów, ścian i dolin
     const f = (s: number, a: number, k: number) => (fbm(px / s, pz / s, seed + 100 + k * 7) - 0.5) * a; let sum = 0, l = 0;
     for (let k = 0; k < srodki.length; k++) {
@@ -129,7 +122,7 @@ export function stworz(seed: number): Swiat {
         case BOR: v = 2.45 + f(33, 4.6, 1); break;
         case TOPIEL: v = 0.42 + f(20, 3.7, 2); break;
         case WRZOS: v = 2.7 + f(38, 5, 3); break;
-        case TURNIE: v = 3.35 + f(27, 4.6, 4) + ramp(74, 14, pz) * 1.5; break;
+        case TURNIE: v = 3.35 + f(27, 4.6, 4) + gran(px, pz) * 1.5; break;
         case POPIEL: { const dk = hypot(px - znak[POPIEL].x + (noise(px / 7, pz / 7, seed + 41) - 0.5) * 5, pz - znak[POPIEL].z + (noise(px / 7, pz / 7, seed + 42) - 0.5) * 5); v = 2.55 + f(34, 3.6, 5) * ramp(16, 34, dk) + (dk < 11 ? -1.1 : 1.15 * ramp(24, 18, dk) * ramp(0.36, 0.46, noise(px / 11, pz / 11, seed + 43))); break; }
         case KOSCI: v = 1.45 + f(40, 1.4, 6) + 2.1 * ramp(0.555, 0.64, fbm(px / 17, pz / 17, seed + 160)); break;
         default: v = 1.5 + f(30, 2.6, 7);
@@ -138,7 +131,7 @@ export function stworz(seed: number): Swiat {
     }
     pb = bi; pl = l / sum;
   };
-  const doRzeki = (x: number, z: number) => { let m = 1e9; for (const q of rz) m = Math.min(m, kw(q.x - x) + kw(q.z - z)); return Math.sqrt(m); };
+  const doRzeki = (x: number, z: number) => { let m = 1e9; for (const q of rz) m = Math.min(m, kw(q.x - x) + kw(q.z - z)); m = Math.sqrt(m); return jezioro ? Math.min(m, doJeziora(jezioro, x, z, seed).d) : m; };
   // Znak stoi w głębi swojego biomu, jak najbliżej zaplanowanego miejsca i z dala od rzeki
   for (const b of [TOPIEL, TURNIE, BOR, WRZOS, POPIEL, KOSCI]) {
     const c = { ...znak[b] }; let naj = 1e9; const R = ZR[b] + 9;
@@ -147,7 +140,7 @@ export function stworz(seed: number): Swiat {
   // 3. Teren nie jest wyrównywany pod osady; wyjątkiem są suche wyspy na bagnie, po dwie z każdej strony
   const tereny: { x: number; z: number; r: number; b: number; l: number }[] = [], zP = znak.map((p, b) => ({ ...p, r: ZR[b] }));
   {
-    const b = TOPIEL, srodkowy = true, ile = 4, R = 11; let mam = 0;
+    const b = TOPIEL, srodkowy = true, ile = u.wyspy, R = 11; let mam = 0;
     for (let i = 0; i < 1500 && mam < ile; i++) {
       const luz = i < 700 ? 1 : 0.84, r = R * luz, x = r + 6 + hash(i, 700 + b, seed) * (N - 2 * r - 12), z = r + 6 + hash(i, 720 + b, seed) * (N - 2 * r - 12); if (srodkowy && x < S !== mam % 2 < 1) continue;
       if (zP.some((p) => hypot(p.x - x, p.z - z) < p.r + r + 7) || pol.some((p) => hypot(p.x - x, p.z - z) < PR + r + 12) || tereny.some((p) => hypot(p.x - x, p.z - z) < p.r + r + 9) || doRzeki(x, z) < r + 9) continue;
@@ -163,8 +156,9 @@ export function stworz(seed: number): Swiat {
     for (const p of pol) { const d = hypot(px - p.x, pz - p.z) + (noise(px / 11, pz / 11, seed + 52) - 0.5) * 9; if (d < 44) l = mix(l, 1.5, ramp(44, 30, d)); }
     for (const [lista, cel] of [[tarasy, 2.5], [niecki, 0.5]] as const) for (const p of lista) { const d = hypot(px - p.x, pz - p.z) + (noise(px / 7, pz / 7, seed + 53) - 0.5) * 7; if (d < 18) l = mix(l, cel, ramp(18, 12, d)); }
     // 4. Dolina rzeki
-    let rd = 1e9, rt = 0; for (const q of rz) { const d = kw(q.x - px) + kw(q.z - pz); if (d < rd) { rd = d; rt = q.t; } } rd = Math.sqrt(rd); rzeka[i] = rd; rzT[i] = rt;
-    l = mix(l, profil(rt), ramp(23, 10, rd + (noise(px / 8, pz / 8, seed + 51) - 0.5) * 6));
+    let rd = 1e9, rt = 0, nr = 0; for (const q of rz) { const d = kw(q.x - px) + kw(q.z - pz); if (d < rd) { rd = d; rt = q.t; nr = q.nr; } } rd = Math.sqrt(rd); let dno = nurty[nr].poziom(rt);
+    if (jezioro) { const { d } = doJeziora(jezioro, px, pz, seed); if (d < rd) { rd = d; dno = jezioro.poziom; nr = JEZIORO; } } rzeka[i] = rd; rzT[i] = rt; rzNr[i] = nr;
+    l = mix(l, dno, ramp(23, 10, rd + (noise(px / 8, pz / 8, seed + 51) - 0.5) * 6));
     L[i] = l;
   }
   L = rozmyj(L, 3); const poziom = new Uint8Array(N * N); for (let i = 0; i < N * N; i++) poziom[i] = Math.min(4, Math.max(0, Math.floor(L[i])));
@@ -201,7 +195,7 @@ export function stworz(seed: number): Swiat {
   for (const p of podejscia) { const R = Math.ceil(p.dl / 2 + 9); for (let z = Math.max(0, (p.z | 0) - R); z < Math.min(N, p.z + R); z++) for (let x = Math.max(0, (p.x | 0) - R); x < Math.min(N, p.x + R); x++) { const dx = x + 0.5 - p.x, dz = z + 0.5 - p.z, n = Math.abs(dx * p.nx + dz * p.nz), t = Math.abs(dx * -p.nz + dz * p.nx); const v = ramp(p.szer + 3, p.szer - 0.5, t) * ramp(p.dl / 2 + 7, p.dl / 2 + 2, n), i = z * N + x; if (v > lagodne[p.k][i]) lagodne[p.k][i] = v; } }
 
   // 7. Wysokości co pół pola: skały poszarpane, płaskowyże prawie płaskie, koryto rzeki, kępy na bagnie
-  const brody: Punkt[] = [0.18, 0.31, 0.445, 0.52, 0.6, 0.73, 0.82, 0.91].map((t) => rz[Math.round(t * 420)]).map(({ x, z }) => ({ x, z }));
+  const { brody } = u;
   const h = new Float32Array(G * G), wodaH = new Float32Array(G * G).fill(-99), AMP = [0.55, 0.8, 1, 1.15, 0.9, 0.55, 0.4, 0.35];
   for (let gz = 0; gz < G; gz++) for (let gx = 0; gx < G; gx++) {
     const x = gx / 2, z = gz / 2, i = pole(x, z), b = biom[i], rd = lin(rzeka, x, z), rt = rzT[i]; let y = 0;
@@ -211,10 +205,10 @@ export function stworz(seed: number): Swiat {
     const d1 = lin(sdf[1], x, z), nisko = ramp(1, -4, d1); const dz = hypot(x - znak[TOPIEL].x, z - znak[TOPIEL].z), oczko = fbm(x / 13, z / 13, seed + 72) - 0.1 * ramp(8, 11, dz) * ramp(20, 15, dz) + 0.4 * ramp(9, 6, dz) + 0.4 * suche;
     const bagno = mix(-1.0, 0.32, ramp(0.445, 0.53, oczko)) - 0.75 * ramp(0.37, 0.31, oczko) + (noise(x / 3.1, z / 3.1, seed + 73) - 0.5) * 0.42; m = mix(m, b === TOPIEL ? bagno : (fbm(x / 7.5, z / 7.5, seed + 72) - 0.5) * 2.2 + 0.3, nisko); y += (gladko ? mix(m, b === TOPIEL ? 0.34 + (m - 0.34) * 0.3 : m * 0.3, gladko) : m) * mix(0.25, 1, przy);
     // granie powyżej ostatniego poziomu, tylko w Turniach
-    const nad = lin(sdf[4], x, z); if (b === TURNIE && nad > 3) { const g = 1 - Math.abs(fbm(x / 12, z / 12, seed + 81) * 2 - 1); y += ramp(3, 17, nad) * ramp(70, 20, z) * (g * g * 21 - 5 > 0 ? g * g * 21 - 5 : 0); }
+    const nad = lin(sdf[4], x, z); if (b === TURNIE && nad > 3) { const g = 1 - Math.abs(fbm(x / 12, z / 12, seed + 81) * 2 - 1); y += ramp(3, 17, nad) * u.szczyt(x, z) * (g * g * 21 - 5 > 0 ? g * g * 21 - 5 : 0); }
     // koryto
-    const szer = 2.3 + noise(x / 9, z / 9, seed + 91) * 1.5 + (rt < 0.13 ? 5 * ramp(0.02, 0.08, rt) : 0) + (rt > PROG[2] ? 1.6 : 0), k = ramp(szer + 1.7, szer - 0.9, rd);
-    if (rd < szer + 5) { let bd = 99; for (const q of brody) bd = Math.min(bd, hypot(q.x - x, q.z - z)); const gl = mix(0.62, 1.9, ramp(3.2, 6.5, bd)); y = mix(y, baza - gl, k); if (rd < szer + 1.4) wodaH[gz * G + gx] = baza + WODA; }
+    const szer = 2.3 + noise(x / 9, z / 9, seed + 91) * 1.5 + (rzNr[i] === JEZIORO ? 0 : nurty[rzNr[i]].szerzej(rt)), k = ramp(szer + 1.7, szer - 0.9, rd);
+    if (rd < szer + 5) { const glebiej = jezioro ? 1.8 * ramp(3, 14, doJeziora(jezioro, x, z, seed).wglab) : 0, gl = mix(0.62, 1.9 + glebiej, ramp(3.2, 6.5, doBrodu(u, x, z, seed))); y = mix(y, baza - gl, k); if (rd < szer + 1.4) wodaH[gz * G + gx] = baza + WODA; }
     if (d1 < 1.5 && wodaH[gz * G + gx] < -50) wodaH[gz * G + gx] = WODA;
     h[gz * G + gx] = y;
   }
@@ -257,7 +251,7 @@ export function stworz(seed: number): Swiat {
   const starty: Miejsce[] = pol.map((p) => ({ x: p.x, z: p.z, r: promien(p.x, p.z, PR), biom: POLANA, poziom: 1, wolne: wolne(p.x, p.z) })), osady: Miejsce[] = [];
   const naOsady: { x: number; z: number; w: number; b: number }[] = []; for (let z = 16; z < N - 16; z += 3) for (let x = 16; x < N - 16; x += 3) { const b = biom[z * N + x], w = wolne(x, z); if (b !== POLANA && w > 0.4 && rowne(z * N + x)) naOsady.push({ x: x + 0.5, z: z + 0.5, w: w + hash(z * N + x, 21, seed) * 0.06, b }); } naOsady.sort((a, b) => b.w - a.w);
   for (const c of naOsady) {
-    const srodkowy = c.b === LEGI || c.b === TOPIEL || c.b === TURNIE; if (osady.filter((o) => o.biom === c.b && (!srodkowy || o.x < S === c.x < S)).length >= (srodkowy ? 2 : 3)) continue;
+    const srodkowy = c.b === LEGI || c.b === TOPIEL || c.b === TURNIE; if (osady.filter((o) => o.biom === c.b && (!srodkowy || o.x < S === c.x < S)).length >= (srodkowy ? (c.b === TOPIEL ? u.naBagnie : 2) : 3)) continue;
     if (osady.some((o) => hypot(o.x - c.x, o.z - c.z) < 42) || starty.some((o) => hypot(o.x - c.x, o.z - c.z) < 58) || znak.some((o, b) => b !== POLANA && hypot(o.x - c.x, o.z - c.z) < ZR[b] + 11) || rzeka[pole(c.x, c.z)] < 12) continue;
     const r = promien(c.x, c.z, 10); if (r >= 6.5) osady.push({ x: c.x, z: c.z, r, biom: c.b, poziom: poziom[pole(c.x, c.z)], wolne: wolne(c.x, c.z) });
   }
@@ -266,7 +260,7 @@ export function stworz(seed: number): Swiat {
   const kand: { i: number; e: number }[] = []; for (let z = 9; z < N - 9; z += 2) for (let x = 9; x < N - 9; x += 2) { const i = z * N + x; if (biom[i] === POLANA || !dojscie(i)) continue; const wd = biom[i] === TOPIEL ? 0 : rzeka[i] - 5, e = Math.min(krawedz[i], biom[i] === TOPIEL ? 9 : wd, x - 4, z - 4, N - 4 - x, N - 4 - z, 10); if (e > 5.5) kand.push({ i, e: e + hash(i, 8, seed) * 5 + (biom[i] === TOPIEL ? wys(x, z) * 3 : 0) }); }
   kand.sort((a, b) => b.e - a.e);
   for (const c of kand) {
-    const x = (c.i % N) + 0.5, z = ((c.i / N) | 0) + 0.5, b = biom[c.i], srodkowy = b === LEGI || b === TOPIEL || b === TURNIE; if (miejsca.filter((m) => m.biom === b && (!srodkowy || m.x < S === x < S)).length >= (srodkowy ? 3 : 5)) continue;
+    const x = (c.i % N) + 0.5, z = ((c.i / N) | 0) + 0.5, b = biom[c.i], srodkowy = b === LEGI || b === TOPIEL || b === TURNIE; if (miejsca.filter((m) => m.biom === b && (!srodkowy || m.x < S === x < S)).length >= (srodkowy ? (b === TOPIEL ? u.naBagnie + 1 : 3) : 5)) continue;
     if (miejsca.some((m) => hypot(m.x - x, m.z - z) < 24) || znaki.some((m) => hypot(m.x - x, m.z - z) < m.r + 11) || osady.some((m) => hypot(m.x - x, m.z - z) < m.r + 10) || starty.some((m) => hypot(m.x - x, m.z - z) < 48)) continue;
     const r = promien(x, z, 9.5); if (r >= 5) miejsca.push({ x, z, r, biom: b, poziom: poziom[c.i] });
   }
@@ -281,5 +275,5 @@ export function stworz(seed: number): Swiat {
   }
   const wydepcz = (cel: Punkt, kto: number, sila: number) => { for (let i = naj(cel.x, cel.z), k = 0; i >= 0 && k < 4000; i = drogi[kto][i], k++) szlak[i] = Math.min(1, szlak[i] + sila); };
   wydepcz(starty[1], 0, 0.7); for (const p of [...znaki.slice(0, POLANA).map((q) => ({ x: q.x, z: q.z + (q.r > 6 ? 7 : 0) })), ...osady]) { const i = naj(p.x, p.z), a = marsz[0][i], b = marsz[1][i]; wydepcz(p, a < b ? 0 : 1, 0.6); if (Math.min(a, b) / Math.max(a, b) > 0.85) wydepcz(p, a < b ? 1 : 0, 0.5); }
-  return { seed, starty, osady, marsz, znaki, miejsca, podejscia, brody, nurt: rz.map(({ x, z }) => ({ x, z })), biom, poziom, krawedz, rzeka, szlak, chodliwe, h, wodaH, sdf, wys, biomAt: (x, z) => biom[pole(x, z)] };
+  return { seed, kraina: u.kraina, jezioro, starty, osady, marsz, znaki, miejsca, podejscia, brody, nurt: rz.map(({ x, z, nr }) => ({ x, z, nr })), biom, poziom, krawedz, rzeka, szlak, chodliwe, h, wodaH, sdf, wys, biomAt: (x, z) => biom[pole(x, z)] };
 }

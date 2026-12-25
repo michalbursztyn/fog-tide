@@ -19,6 +19,7 @@
 ## The game
 
 - **One rule for winning:** the last player with a settlement wins. Matches between bots last about 45 minutes.
+- **Five lands.** A river valley, a fork of two rivers, a mountain pass, a lake with an island and a great marsh. Something else divides the players in each, so each is defended and attacked differently. You pick the land in the menu.
 - **Towns that follow the land.** The map has eight biomes on five terrain levels. A town can spread over several terraces joined by stairs. Fields yield more below the main building, towers hit harder above it.
 - **Tidy towns without fiddling.** Buildings line up with their neighbours on their own, and one drag of the mouse places a whole row. Fields that share an edge grow into one big field with a common fence and yield more. Glowing ground shows where a building fits and where it works best, and when you found a settlement the whole map lights up.
 - **Walls shaped by the town.** A palisade is not a circle: it wraps around the houses, workshops and towers, follows the terraces, leaves the fields outside and moves outwards when the town grows. It is made of separate sections with gates on the roads. A siege is about the one section you point at: when it falls, the breach is the way in, for as long as nobody repairs it.

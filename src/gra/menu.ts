@@ -1,20 +1,23 @@
 // Menu: nowa gra, zaproszenie znajomego, powrót do partii i ekran końca. Samo niczego nie rozstrzyga, tylko woła czyny z main.ts.
 import { RYWALE } from './bot';
+import type { Kraina } from '../mapa/krainy';
 import { znajdzKod } from './lacze';
 import { minuty } from './napisy';
+import { opisKrainy, wyborKrainy } from './panelKrain';
 import type { Zapis } from './partia';
 
 export interface Czyny {
-  sam(trudnosc: number): void; samouczek(): void; wczytaj(z: Zapis): void; film(z: Zapis): void;
+  /** Gracz wybrał krainę następnej partii; null to losowa. */
+  kraina(k: Kraina | null): void; sam(trudnosc: number): void; samouczek(): void; wczytaj(z: Zapis): void; film(z: Zapis): void;
   zapros(): Promise<string>; odpowiedz(kod: NonNullable<ReturnType<typeof znajdzKod>>['opis']): Promise<string>; przyjmij(kod: NonNullable<ReturnType<typeof znajdzKod>>['opis']): Promise<void>;
   zBotem(): void; rewanz(): void; poddaj(): void; wyjdz(): void; dzwiek(nazwa: 'klik' | 'odmowa'): void;
 }
 /** Co jest teraz na ekranie i co można z tym zrobić. */
-export interface Sytuacja { /** Trwa partia, do której można wrócić. */ trwa: boolean; siec: boolean; polaczeni: boolean; sam: Zapis | null; zSieci: Zapis | null; film: Zapis | null; nowicjusz: boolean; trudnosc: number }
+export interface Sytuacja { /** Trwa partia, do której można wrócić. */ trwa: boolean; siec: boolean; polaczeni: boolean; sam: Zapis | null; zSieci: Zapis | null; film: Zapis | null; nowicjusz: boolean; trudnosc: number; kraina: Kraina | null }
 export type Karta = 'start' | 'zapros' | 'dolacz' | 'zerwane' | 'koniec';
 
 const przycisk = (co: string, tytul: string, opis = '', klasa = '') => `<button class="akcja ${klasa}" data-m="${co}">${tytul}${opis ? `<small>${opis}</small>` : ''}</button>`;
-const oZapisie = (z: Zapis) => `Mapa ${z.mapa}, ${minuty(z.czas)}${z.bot ? `, rywal ${RYWALE[z.bot.trudnosc].nazwa}` : ''}`;
+const oZapisie = (z: Zapis) => `${opisKrainy(z.mapa).nazwa}, ${minuty(z.czas)}${z.bot ? `, rywal ${RYWALE[z.bot.trudnosc].nazwa}` : ''}`;
 
 export class Menu {
   karta: Karta | null = null;
@@ -24,7 +27,8 @@ export class Menu {
   private nr = 0;
   constructor(private readonly czyny: Czyny, private readonly sytuacja: () => Sytuacja) {
     this.el.onclick = (e) => {
-      const r = (e.target as HTMLElement).closest<HTMLElement>('[data-rywal]'), b = (e.target as HTMLElement).closest<HTMLElement>('[data-m]');
+      const r = (e.target as HTMLElement).closest<HTMLElement>('[data-rywal]'), b = (e.target as HTMLElement).closest<HTMLElement>('[data-m]'), k = (e.target as HTMLElement).closest<HTMLElement>('[data-kraina]');
+      if (k) { const kraina = (k.dataset.kraina || null) as Kraina | null; czyny.kraina(kraina); czyny.dzwiek('klik'); this.el.querySelector('.wyborKrainy')!.innerHTML = wyborKrainy(kraina); this.el.querySelector<HTMLElement>('.krainy .on')?.focus(); }
       if (r) { this.trudnosc = Number(r.dataset.rywal); this.el.querySelectorAll('[data-rywal]').forEach((q) => { q.classList.toggle('on', q === r); q.setAttribute('aria-pressed', String(q === r)); }); czyny.dzwiek('klik'); }
       if (b) { czyny.dzwiek('klik'); this.wybor(b.dataset.m!); }
     };
@@ -65,6 +69,7 @@ export class Menu {
     const wroc = s.trwa ? przycisk('wroc', 'Wróć do gry', '', 'glowna') : s.sam ? przycisk('wczytaj', 'Wróć do partii', oZapisie(s.sam), 'glowna') : '', zSieci = s.zSieci && !s.siec ? przycisk('wczytajSiec', 'Wróć do partii ze znajomym', oZapisie(s.zSieci)) : '';
     this.pokaz('start', 'Menu', `<h1>Przypływ Mgły</h1><p>Buduj osady, układaj się z ludami i zostań ostatni na mapie.</p>${wroc}${zSieci}
       ${s.nowicjusz && !wroc ? przycisk('samouczek', 'Samouczek', 'Pierwsza partia krok po kroku, potem grasz dalej.', 'glowna') : ''}
+      <h3>Kraina</h3><div class="wyborKrainy">${wyborKrainy(s.kraina)}</div>
       <h3>Zagraj sam</h3>${this.rywale()}<div class="dol">${przycisk('zacznij', 'Zacznij nową partię', '', wroc || s.nowicjusz ? '' : 'glowna')}${s.nowicjusz && !wroc ? '' : przycisk('samouczek', 'Samouczek')}</div>
       <h3>Zagraj ze znajomym przez internet</h3><div class="dol">${przycisk('zapros', 'Zaproś')}${przycisk('dolacz', 'Mam zaproszenie')}</div>
       ${s.film ? `<h3>Ostatnia skończona partia</h3>${przycisk('film', 'Obejrzyj powtórkę', `${oZapisie(s.film)}, ${s.film.wygral === s.film.ja ? 'wygrana' : 'przegrana'}`)}` : ''}`, 'startowe');

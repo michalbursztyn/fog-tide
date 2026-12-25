@@ -1,6 +1,6 @@
 // Pytania, które gra zadaje mapie: czy tu równo, ile drzew, gdzie skała, którędy dojść.
 import { atan2, cos, hypot, sin } from '../mapa/liczby';
-import { G, Kolejka, N, lin, pole, type Punkt, type Swiat } from '../mapa/swiat';
+import { G, Kolejka, N, lin, pole, wzdluz, type Punkt, type Swiat } from '../mapa/swiat';
 import type { Rozsyp } from '../mapa/rozsyp';
 import { noise } from '../mapa/szum';
 import { odObrysu, type Obrys } from './obrys';
@@ -231,7 +231,7 @@ export class Teren {
     let k = -1, d = 11;
     for (let i = 0; i < n; i++) { const l = hypot(nurt[i].x - x, nurt[i].z - z); if (l < d) { d = l; k = i; } }
     if (k < 0) return 'Most stawia się na rzece';
-    const s = nurt[k], a = nurt[Math.max(0, k - 4)], b = nurt[Math.min(n - 1, k + 4)], l = hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, lustro = lin(this.swiat.wodaH, s.x * 2, s.z * 2, G, 0);
+    const s = nurt[k], [a, b] = wzdluz(nurt, k, 4), l = hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, lustro = lin(this.swiat.wodaH, s.x * 2, s.z * 2, G, 0);
     if (lustro < -50) return 'Most stawia się na rzece';
     // Brzeg jest tam, gdzie da się już wyjść z wody i pójść dalej
     const brzeg = (w: number): (Punkt & { t: number }) | null => {

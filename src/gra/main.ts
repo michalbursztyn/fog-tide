@@ -3,7 +3,9 @@
 import './style.css';
 import { U } from '../mapa/material';
 import { PORY, Scena } from '../mapa/scena';
+import { KRAINY, krainaMapy, type Kraina } from '../mapa/krainy';
 import { N, NAZWY, UKLADY_GRY, stworz, type Punkt, type Swiat } from '../mapa/swiat';
+import { OPISY } from './panelKrain';
 import { Bot } from './bot';
 import { Dzwiek, type Otoczenie } from './dzwiek';
 import { MGLA, opis, oswoi, type Lokacja, type ZdarzenieTerenu } from './lokacje';
@@ -82,12 +84,25 @@ const mapka = new Minimapa($<HTMLCanvasElement>('#mapa'), scena), choragiewki = 
 /** Zaznaczone oddziały i rozkazy, które wydaje im gracz. */
 const dowodzi = new Dowodzenie({ get stan() { return stan; }, get widok() { return widok; }, get ja() { return JA; }, rozkaz: (r) => rozkaz(r), wiesc: (t, pilne) => wiesc(t, pilne), zmiana: () => odswiezPanele(true), pod: (x, y) => pod(x, y) }, scena, choragiewki);
 let trudnosc = czytaj<number>('rywal') ?? 1;
+/** Kraina następnych partii; null to za każdym razem inna. */
+let wybranaKraina: Kraina | null = KRAINY.find((k) => k === czytaj<string>('kraina')) ?? null;
 const ZERO = { zburzone: 0, stracone: 0, bossy: 0, polegli: 0, pokonani: 0, podpalone: 0, spalone: 0 };
 let wynik = { ...ZERO }, kronika = new Kronika();
 /** Obrót wybrany klawiszem; bez niego budynek sam równa do sąsiadów. Trzymany Ctrl wyłącza dosuwanie. */
 let wlasnyKat: number | null = null, bezDosuwania = false, mysz = { x: 0, y: 0, nad: false };
 
-const nastepna = () => UKLADY_GRY[(UKLADY_GRY.indexOf(uklad) + 1) % UKLADY_GRY.length];
+/** Następna mapa z wybranej krainy, a przy losowej z kolejnej. Dla każdej pamięta, która była ostatnio. */
+function nastepna(): number {
+  const kraina = wybranaKraina ?? KRAINY[(KRAINY.indexOf(krainaMapy(uklad)) + 1) % KRAINY.length], lista = UKLADY_GRY.filter((m) => krainaMapy(m) === kraina), byla = czytaj<Record<string, number>>('mapy')?.[kraina] ?? 0;
+  return lista[(lista.indexOf(byla) + 1) % lista.length];
+}
+const swieza = () => !(partia.tiki || partia.bot || partia.rozkazy.length) && (!wybranaKraina || krainaMapy(uklad) === wybranaKraina);
+/** Zapamiętuje mapę i mówi, w jakiej krainie zaczyna się partia. */
+function zaczeta(): void {
+  const k = krainaMapy(partia.mapa);
+  pisz('mapa', partia.mapa); pisz('mapy', { ...czytaj<Record<string, number>>('mapy'), [k]: partia.mapa });
+  if (partia.tiki < 40) wiesc(`${OPISY[k].nazwa}. ${OPISY[k].opis}`);
+}
 const noweId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (v) => v.toString(36)).join('');
 /** Stawia nową, pustą partię na podanej mapie. Świeża mapa, na której nikt jeszcze nie grał, zostaje, jak jest. */
 function otworz(nr: number, id: string, ja: number): void {
@@ -123,7 +138,7 @@ function graj(lot = false): void {
 function nowaGra(nr: number, id = noweId()): void {
   rozlacz(); otworz(nr, id, 0);
   partia.wpuscBota({ gracz: 1, od: 0, trudnosc });
-  pisz('mapa', nr); graj(true);
+  graj(true); zaczeta();
 }
 /** Oddaje na chwilę wątek, żeby napis się odświeżył. Zwykły zegar w ukrytej karcie zwalnia do jednego razu na sekundę, a to nie. */
 const oddech = (): Promise<void> => new Promise((ok) => { const k = new MessageChannel(); k.port1.onmessage = () => { k.port1.close(); ok(); }; k.port2.postMessage(0); });
@@ -197,7 +212,7 @@ function podepnij(l: Lacze, gospodarz: boolean): void {
   l.naOtwarcie = () => { if (gospodarz) { if (wspolna && stan.wygral === null) { wspolna.podlacz((t) => l.wyslij(t)); wspolna.witaj(); graj(); } else nowaWspolna(0, true); } };
 }
 /** Zegar gry we dwoje zawsze rusza od zwykłego tempa. */
-function nowyZegar(l: Lacze | null): void { wspolna = new Wspolna(partia, JA, (t) => l?.wyslij(t), zSieci); odbudowy = 0; predkosc = przedPauza = 1; chceRewanz = [false, false]; pisz('mapa', partia.mapa); }
+function nowyZegar(l: Lacze | null): void { wspolna = new Wspolna(partia, JA, (t) => l?.wyslij(t), zSieci); odbudowy = 0; predkosc = przedPauza = 1; chceRewanz = [false, false]; zaczeta(); }
 function nowaWspolna(ja: number, gospodarz: boolean, nr = nastepna(), id = noweId()): void {
   potem(() => { const l = lacze; otworz(nr, id, ja); nowyZegar(l); if (gospodarz) wspolna!.witaj(); graj(); });
 }
@@ -244,7 +259,8 @@ function odbuduj(): void {
   wspolna = wspolna.odNowa(partia); wynik = { ...ZERO }; kronika = new Kronika(JA); wybrane = null; tryb = null; reszta = 0;
 }
 const menu: Menu = new Menu({
-  sam: (t) => { trudnosc = t; pisz('rywal', t); potem(() => nowaGra(partia.tiki || partia.bot || partia.rozkazy.length ? nastepna() : uklad)); },
+  kraina: (k) => { wybranaKraina = k; pisz('kraina', k); },
+  sam: (t) => { trudnosc = t; pisz('rywal', t); potem(() => nowaGra(swieza() ? uklad : nastepna())); },
   samouczek: () => { trudnosc = 0; potem(() => { nowaGra(UKLADY_GRY[0]); trudnosc = czytaj<number>('rywal') ?? 1; samouczek = new Samouczek(); odswiezPanele(true); }); },
   wczytaj: (z) => potem(async () => { rozlacz(); await wczytaj(z); if (z.bot) { graj(); return; } nowyZegar(null); graj(); menu.zerwane('Partia ze znajomym', `Stanęła po ${minuty(stan.czas)}. Umówcie się i połączcie jeszcze raz.`); }),
   film: (z) => potem(() => ogladaj(z)),
@@ -256,7 +272,7 @@ const menu: Menu = new Menu({
   poddaj: () => { const zle = rozkaz({ typ: 'poddaj' }); wiesc(zle ?? 'Rywal dostał prośbę o pokój', !!zle); },
   wyjdz: () => { zapisz(); rozlacz(); wstep = true; document.body.classList.add('wstep'); menu.start(); },
   dzwiek: (n) => dzwiek.graj(n),
-}, () => ({ trwa: !wstep && !powtorka && stan.wygral === null, siec: !!wspolna, polaczeni: !!wspolna?.razem && !!lacze, sam: zapisana('sam'), zSieci: zapisana('siec'), film: zapisana('film'), nowicjusz: !czytaj('byl'), trudnosc }));
+}, () => ({ trwa: !wstep && !powtorka && stan.wygral === null, siec: !!wspolna, polaczeni: !!wspolna?.razem && !!lacze, sam: zapisana('sam'), zSieci: zapisana('siec'), film: zapisana('film'), nowicjusz: !czytaj('byl'), trudnosc, kraina: wybranaKraina }));
 
 // ───────── Napisy ─────────
 /** Zmienia element tylko wtedy, gdy treść jest inna, żeby nie gubić kliknięć i zaznaczenia klawiaturą. */

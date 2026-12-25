@@ -187,7 +187,9 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 @media (max-width:620px){#ekran .koniec .rywale{grid-template-columns:1fr;gap:0}#ekran .koniec dl{grid-template-columns:1fr auto}}
 
 #ekran h1{font:600 54px/.95 Corm,serif;color:#f1e6cc}#ekran>div.startowe{width:min(560px,100%)}
-#ekran .startowe .rywale{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#ekran .minus{color:var(--zle)}
+#ekran .startowe .rywale{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#ekran .krainy{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}#ekran .krainy .akcja{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px 7px;font-size:13.5px;text-align:center}#ekran .krainy svg{width:44px;height:30px;opacity:.8}#ekran .krainy .on svg,#ekran .krainy .akcja:hover svg{opacity:1}#ekran .oKrainie{margin-top:7px;min-height:2.8em;font-size:13.5px;line-height:1.4;color:var(--dim)}
+#ekran .minus{color:var(--zle)}
 #ekran textarea{width:100%;margin-top:6px;padding:8px 10px;resize:none;border:1px solid var(--line);border-radius:5px;background:#0d0f0f;color:var(--ink);font:600 12.5px/1.4 Nun,sans-serif;word-break:break-all;user-select:text}
 #ekran textarea:focus-visible{outline:2px solid var(--mark);outline-offset:1px}#ekran textarea:disabled{color:var(--dim)}#ekran textarea::placeholder{color:var(--dim)}
 /* Przed partią i pod powtórką znika to, czego nie da się użyć */
@@ -203,7 +205,7 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 @keyframes pokazuje{to{transform:translateY(-9px)}}
 @media (prefers-reduced-motion:reduce){#wskaznik::after{animation:none}}
 .czysto #tasma{display:none!important}
-@media (max-width:620px){#ekran .startowe .rywale{grid-template-columns:1fr;gap:0}#ekran h1{font-size:42px}}
+@media (max-width:620px){#ekran .krainy{grid-template-columns:repeat(3,1fr)}#ekran .startowe .rywale{grid-template-columns:1fr;gap:0}#ekran h1{font-size:42px}}
 #ekran .glowna small{color:#4a3710}
 #ekran .rywale .akcja{display:flex;flex-direction:column;justify-content:flex-start}
 

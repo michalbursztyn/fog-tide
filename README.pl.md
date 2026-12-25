@@ -13,6 +13,7 @@
 ## O grze
 
 - **Jedna zasada zwycięstwa:** wygrywa ostatni gracz, który ma osadę. Partie rozgrywane przez boty trwają około 45 minut.
+- **Pięć krain.** Dolina jednej rzeki, widły dwóch rzek, przełęcz przez góry, jezioro z wyspą i wielkie bagno. W każdej coś innego dzieli graczy, więc inaczej się broni i inaczej atakuje. Krainę wybiera się w menu.
 - **Miasta dopasowane do terenu.** Mapa ma osiem biomów na pięciu poziomach. Osada może zająć kilka tarasów połączonych schodami. Pola dają więcej poniżej głównego budynku, a wieże biją mocniej powyżej niego.
 - **Równe osady bez mozołu.** Budynki same równają do sąsiadów, a przeciągnięcie myszą stawia od razu cały rząd. Pola, które stykają się bokami, zrastają się w łan ze wspólnym płotem i dają więcej. Podświetlona ziemia pokazuje, gdzie budynek stanie i gdzie najlepiej, a przy zakładaniu osady świeci cała mapa.
 - **Mur, który dopasowuje się do osady.** Palisada nie jest kołem: otacza domy, warsztaty i wieże, trzyma się tarasów, pola zostawia na zewnątrz i odsuwa się, gdy osada rośnie. Składa się z osobnych odcinków, a na drogach ma bramy. Oblężenie toczy się o ten jeden odcinek, który wskażesz: gdy padnie, przez wyłom wchodzi się do środka, dopóki ktoś go nie naprawi.

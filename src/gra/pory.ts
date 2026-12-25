@@ -1,6 +1,7 @@
 // Pory roku: jak zmieniają rzekę, pola, ogień i to, co widać. Pora wynika z samego czasu gry, więc wszyscy znają ją
 // z góry, a na mapie zawsze widać, która jest teraz.
 import type { Punkt } from '../mapa/swiat';
+import type { Brod } from '../mapa/krainy';
 import { hypot } from '../mapa/liczby';
 import { N, pole, wDolinie } from '../mapa/swiat';
 import type { Stan } from './stan';
@@ -10,7 +11,7 @@ export interface ZdarzeniePory { typ: 'pora'; pora: Pora; /** Ta pora dopiero na
 
 export class Pory {
   /** Brody, których co roku nie widać spod wiosennej wody. */
-  readonly zalewane: Punkt[];
+  readonly zalewane: Brod[];
   private readonly podWoda: Uint8Array;
   /** Ile żywności na minutę dawałyby teraz pola każdego gracza w zwykłej porze i ile dają naprawdę. */
   private pola: { zwykle: number; teraz: number }[] = [];
@@ -68,7 +69,7 @@ export class Pory {
   wZalewanym(p: Punkt, r = POWODZ.promien): Punkt | undefined { return this.zalewane.find((b) => hypot(b.x - p.x, b.z - p.z) <= r); }
   /** Co drugi bród, ale tylko taki, bez którego nadal wszędzie da się dojść. */
   private wybierzBrody(): Punkt[] {
-    const { teren } = this.s, { brody, starty, osady, miejsca, znaki } = teren.swiat, out: Punkt[] = [];
+    const { teren } = this.s, { brody, starty, osady, miejsca, znaki } = teren.swiat, out: Brod[] = [];
     const cele = [...osady, ...miejsca, ...znaki.map((p) => ({ x: p.x, z: p.z + 6 }))].filter((p) => teren.polaczone(starty[0].x, starty[0].z, p.x, p.z));
     const kolej = [...brody.filter((_, i) => i % 2 === 1), ...brody.filter((_, i) => i % 2 === 0)];
     for (const b of kolej) {
