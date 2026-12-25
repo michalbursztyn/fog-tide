@@ -15,18 +15,21 @@ import { modelDworu } from './modele';
 import './modeleOdnog';
 import './modeleTrofeow';
 import './modeleGrodow';
+import './modelePory';
 import { BARWA_LUDU } from './modeleLudow';
 import { akcja, liczba, mala, minuty, odmiana, opisLupu, osob, pasekPracy, proc, sklad, zolnierzy } from './napisy';
 import { Dowodzenie } from './panelDowodzenia';
 import { NIC, cele, panelLokacji, rozkazDo, skad, straznicy, type Wybor } from './panelLokacji';
 import { oCoProsza, panelLudu, pomocLudow, posel, skadPosel } from './panelLudu';
 import { panelOddzialow } from './panelOddzialow';
+import { kalendarz, opisPola, radaPory, spichlerz, wiescPory } from './panelPory';
 import { nazwaBudynku, radaUlepszen, ulepszenie, wLesie } from './panelUlepszen';
 import { budynekGrodu, budynekOdnogi, podOstrzalem, radaGrodu, rzedyGrodu, wiescGrodu } from './panelOdnog';
 import type { ZdarzenieGrodu } from './grody';
 import { nazwaTrofeum, nagrodyKierunku, oferty, panelTrofeum, radaTrofeow, rzedyNagrody, trofeaOsady, trofeaRywala, wiescTrofeum, wpisTrofeum, znakTrofeum } from './panelTrofeow';
 import { atak, ilu, jakIdzie, obrona, szkolenie, umocnienia, widoczni, zagrozenie } from './panelWojny';
 import { czytaj, pisz, zapisana } from './pamiec';
+import type { ZdarzeniePory } from './pory';
 import { Partia, Powtorka, WERSJA, odcisk, type Zapis } from './partia';
 import { Samouczek, bezRak, type Widziane } from './samouczek';
 import { obrys, rzedy, styk, type Miejsce } from './obrys';
@@ -45,7 +48,7 @@ import { MiejscaOsad } from './widokStawiania';
 import type { ZdarzenieWojny } from './wojna';
 import { Wspolna, ZLA_WERSJA, powitanie, type Wiesc } from './wspolna';
 import {
-  BALISTA, BOKOW_LANU, BUDYNKI, DRZEW_NA_DRWALA, GLEBSZY_WYKOP, JEDNOSTKI, KARCZMA, KIERUNKI, KIERUNKOW, KOMPANIA, KURS, MOCE, ODNOG, ODNOGI, OGIEN, PASTWISKO, PLON_ZYWNOSCI, SPICHLERZ, STUDNIA_SIEGA, WYKOP, odnogi, POZIOMY_OSADY, PREMIA_LANU, PREMIA_MLYNA, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, RODZAJE,
+  BALISTA, BOKOW_LANU, BUDYNKI, DRZEW_NA_DRWALA, GLEBSZY_WYKOP, JEDNOSTKI, KARCZMA, POWODZ, KIERUNKI, KIERUNKOW, KOMPANIA, KURS, MOCE, ODNOG, ODNOGI, OGIEN, PASTWISKO, PLON_ZYWNOSCI, SPICHLERZ, STUDNIA_SIEGA, WYKOP, odnogi, POZIOMY_OSADY, PREMIA_LANU, PREMIA_MLYNA, PREMIA_MLYNA_WYZEJ, PREMIA_POLA_NIZEJ, RODZAJE,
   SKARBOW, SKARBY, SZLAKOW, TARTAK, TIK, TROFEA, TROJPOLOWKA, ULEPSZENIA, WIELKIE, WIEZA_BIJE, WIEZA_WYZEJ, WIEZ, ZIEMIA, ZIEMIA_Z_POPIOLEM, ZOSTAJE, type Gablota, type Jednostka, type Kierunek, type Odnoga, type Oferta, type Rodzaj, type Ulepszenie,
 } from './zasady';
 
@@ -95,6 +98,7 @@ function otworz(nr: number, id: string, ja: number): void {
     swiat = stworz(nr);
     scena.ustaw(swiat);
     partia = new Partia(id, nr, new Teren(swiat, scena.rozsypane.sztuki));
+    scena.zalewane(partia.stan.pory.zalewane, POWODZ.promien);
     widok = new Widok(scena, partia.stan);
   } else partia = Object.assign(partia, { id });
   stan = partia.stan; mapka.ustaw(stan);
@@ -274,13 +278,15 @@ function wiesc(tekst: string, pilne = false): void {
 function zasoby(): void {
   const g = stan.gracze[JA], os = stan.osadyGracza(JA), suma = (f: (o: Osada) => number) => os.reduce((s, o) => s + f(o), 0);
   const wojska = stan.wojna.rotyGracza(JA).filter((q) => q.kto !== 'pies'), woj = ilu(wojska), { poza: wPolu } = stan.wojna.jedzacy(JA), miejsc = suma((o) => stan.miejscWojownikow(o)), wolni = suma((o) => o.wolni), poza = suma((o) => stan.kraina.poza(o.id).ludzie), skarby = SKARBOW.filter((k) => stan.kraina.ma(JA, k)), moce = WIELKIE.filter((k) => stan.kraina.ma(JA, k));
-  wpisz($('#zasoby'), `<div title="Każdy mieszkaniec zjada 1 na minutę"><span>Żywność</span><b>${Math.floor(g.zywnosc)}</b>${znak(g.bilans.zywnosc)}</div>
+  wpisz($('#zasoby'), `<div title="Każdy mieszkaniec zjada 1 na minutę"><span>Żywność</span><b>${Math.floor(g.zywnosc)}</b>${znak(g.bilans.zywnosc)}${spichlerz(stan, JA)}</div>
     <div title="Na budynki, ulepszenia i osadników"><span>Materiały</span><b>${Math.floor(g.material)}</b>${znak(g.bilans.material)}</div>
     <div title="Wolni budują i zbierają chrust"><span>Mieszkańcy</span><b>${suma((o) => stan.mieszkancy(o))} z ${suma((o) => stan.miejsc(o))}</b><small>${odmiana(wolni, 'wolny', 'wolnych', 'wolnych')}${poza ? `, ${poza} poza osadą` : ''}</small></div>${woj || miejsc ? `<div title="${sklad(stan.wojna.sklad(wojska)) || 'Nie masz jeszcze żołnierzy'}. Klawisz Z zaznacza wszystkich wolnych."><span>Wojsko</span><b>${woj}${miejsc ? ` z ${miejsc}` : ''}</b>${wPolu ? `<small>${wPolu} w polu</small>` : ''}</div>` : ''}`);
   wpisz($('#skarby'), skarby.map((k) => `<em title="${SKARBY[k].daje}">${SKARBY[k].nazwa}</em>`).join('') + moce.map((k) => `<em class="moc" title="${MOCE[k]}">${opis(stan.kraina.lokacje.find((l) => l.typ === k)!).nazwa}</em>`).join('') + g.trofea.map((k) => `<em class="moc" title="${TROFEA[k].daje}">${TROFEA[k].nazwa}</em>`).join('')
     + stan.ludy.lista.filter((l) => stan.ludy.umowa(JA, l) || l.miejsce.zaloga?.gracz === JA).map((l) => `<em class="${l.sojusznik === JA ? 'moc' : ''}" title="Na minutę: ${opisLupu(l.miejsce.zaloga ? opisLudu(l).hold : { [opisLudu(l).daje]: stan.ludy.handel(JA, l) })}">${opisLudu(l).nazwa[0]}: ${l.miejsce.zaloga ? 'hołd' : l.sojusznik === JA ? 'sojusz' : 'umowa'}</em>`).join(''));
   alarmy();
   $('#czas').textContent = minuty(stan.czas);
+  const { html, tytul, pora } = kalendarz(stan), rok = $('#rok');
+  wpisz(rok, html); rok.className = pora; rok.title = tytul;
 }
 
 /** Gdzie naprawdę się biją: bitwa przesuwa się razem z oddziałami. */
@@ -350,7 +356,10 @@ function rada(): string {
   if (tryb?.typ === 'osadnicy') return 'Osadę założysz wszędzie, gdzie ziemia świeci na zielono; widać to też na małej mapie. Obręcze podpowiadają dobre miejsca.';
   if (tryb?.typ === 'buduj') return tryb.rodzaj === 'most' ? 'Kliknij rzekę tam, gdzie świeci na zielono. Najjaśniej jest tam, gdzie i tak przeprawiają się Twoje wozy.' : tryb.rodzaj === 'wrota' ? 'Wrota mogą stanąć daleko od osady. Najjaśniej świeci miejsce pod bokiem rywala, z którego jeszcze nie usłyszy wojska.' : tryb.rodzaj === 'schody' ? 'Kliknij krawędź między poziomami. Schody otwierają przejście na taras, na którym da się budować.' : `Na zielonej ziemi stanie od razu, a im jaśniejsza, tym lepsza. Na pomarańczowej najpierw trzeba schodów.${RZEDAMI(tryb.rodzaj) ? ' Przeciągnij, a stanie cały rząd.' : ''}`;
   const g = stan.gracze[JA], os = stan.osadyGracza(JA), o = os[0], b = stan.budynki.filter((q) => stan.osada(q.osada).gracz === JA), ma = (r: Rodzaj) => b.filter((q) => q.rodzaj === r).length;
-  if (g.bilans.zywnosc < 0 && g.zywnosc < 45) return g.zywnosc <= 0 ? 'Głód: ludzie odchodzą. Postaw pola albo wstrzymaj inną pracę, żeby ktoś mógł je obsadzić.' : 'Żywności ubywa. Postaw kolejne pole i zostaw na nie 3 wolnych ludzi.';
+  const naPore = radaPory(stan, JA);
+  if (g.bilans.zywnosc < 0 && g.zywnosc < 45 && !stan.pory.odlogiem) return g.zywnosc <= 0 ? 'Głód: ludzie odchodzą. Postaw pola albo wstrzymaj inną pracę, żeby ktoś mógł je obsadzić.' : 'Żywności ubywa. Postaw kolejne pole i zostaw na nie 3 wolnych ludzi.';
+  if (naPore) return naPore;
+  if (g.zywnosc <= 0 && stan.pory.odlogiem) return 'Głód: ludzie odchodzą. Pola ruszą dopiero na wiosnę, więc kup żywność u kupców, poluj albo wyślij ludzi po znaleziska.';
   const rece = bezRak(stan, JA);
   if (rece) return rece;
   if (ma('pole') < 2) return 'Postaw dwa pola. W niecce, niżej niż główny budynek, dają o 20% więcej.';
@@ -358,7 +367,7 @@ function rada(): string {
   const byloCos = stan.kraina.lokacje.some((l) => l.pusta && opis(l).rodzaj === 'znalezisko') || stan.kraina.oddzialy.some((q) => q.gracz === JA), blisko = wPoblizu((l) => l.typ === 'tulacze' && !l.pusta);
   if (!byloCos && blisko && o.wolni) return `W pobliżu koczują tułacze. Wyślij po nich 1 osobę, a do osady dołączą 3 nowe.${pokaz(blisko)}`;
   // Ludzi przybywa, a jedzenia nie: lepiej ostrzec, zanim zapasy zaczną topnieć
-  if (g.bilans.zywnosc < 4 && g.zywnosc < 150 && ma('drwal') + ma('kamieniolom') && !b.some((q) => q.rodzaj === 'pole' && (q.budowa || q.pracuje < stan.rak(JA, 'pole'))) && os.some((q) => q.wolni >= stan.rak(JA, 'pole'))) return 'Nowi ludzie zjedzą całą nadwyżkę żywności. Postaw kolejne pole, masz do niego wolne ręce.';
+  if (stan.pory.naRok(JA) < 4 && g.zywnosc < 150 && !stan.pory.odlogiem && ma('drwal') + ma('kamieniolom') && !b.some((q) => q.rodzaj === 'pole' && (q.budowa || q.pracuje < stan.rak(JA, 'pole'))) && os.some((q) => q.wolni >= stan.rak(JA, 'pole'))) return 'Nowi ludzie zjedzą całą nadwyżkę żywności. Postaw kolejne pole, masz do niego wolne ręce.';
   if (!ma('drwal') && !ma('kamieniolom')) return 'Postaw drwala tam, gdzie sięgnie dużo drzew, albo kamieniołom pod skalną ścianą.';
   // Zwiad: wojsko, które stoi bezczynnie, a wokół mgła
   const wolne = dowodzi.wolne(), nieIda = wolne.length > 0 && wolne.every((q) => q.faza === 'stoi');
@@ -547,7 +556,8 @@ function panelBudynku(b: Budynek): string {
   else if (op.ludzie) {
     const q = stan.ocena(o, b.rodzaj, b.x, b.z, b.obrot, b.id, b.ulepszenie), ile = Stan.zMinuty(b.rodzaj);
     h += `<dl><dt>Pracuje</dt><dd>${b.pracuje} z ${stan.rakDo(b)}</dd>${ile ? `<dt>Daje na minutę</dt><dd>${(ile * b.wydajnosc).toFixed(1).replace('.', ',')}</dd>` : ''}${powody(o, b.rodzaj, b, q)}</dl>`;
-    if (!b.wstrzymany && b.pracuje < stan.rakDo(b)) h += '<p class="minus">Brakuje ludzi do pracy.</p>';
+    if (b.rodzaj === 'pole') h += opisPola(stan);
+    if (!b.wstrzymany && !stan.spi(b) && b.pracuje < stan.rakDo(b)) h += '<p class="minus">Brakuje ludzi do pracy.</p>';
   } else { const w = powody(o, b.rodzaj, b, stan.ocena(o, b.rodzaj, b.x, b.z, b.obrot, b.id)); if (w) h += `<dl>${w}</dl>`; }
   if (moj && b.ulepszenie === 'tartak' && !b.budowa && wLesie(stan, b) < DRZEW_NA_DRWALA) h += '<p class="minus">Las się kończy. Leśniczówka w pobliżu posadzi nowe drzewa.</p>';
   if (moj && b.rodzaj === 'jarmark' && !b.budowa) h += oferty(stan, o);
@@ -1173,6 +1183,11 @@ function zGrodow(z: ZdarzenieGrodu): void {
   const { tekst, pilne } = wiescGrodu(stan, JA, z);
   if (tekst) wiesc(tekst, pilne);
 }
+function zPory(z: ZdarzeniePory): void {
+  const { tekst, pilne } = wiescPory(stan, z);
+  if (stan.wygral === null) wiesc(tekst, pilne);
+  if (!cicho && !z.wkrotce) dzwiek.pora(z.pora);
+}
 function zOgnia(z: ZdarzenieOgnia): void {
   const o = stan.osady.find((q) => q.id === z.osada), nam = z.gracz === JA;
   if (!o) return;
@@ -1269,6 +1284,7 @@ function zdarzenia(): void {
     if (z.typ === 'teren') { zTerenu(z); continue; }
     if (z.typ === 'trofeum') { zTrofeow(z); continue; }
     if (z.typ === 'grod') { zGrodow(z); continue; }
+    if (z.typ === 'pora') { zPory(z); continue; }
     if (z.typ === 'wyszli') { const w = stan.wyprawy.find((q) => q.id === z.wyprawa); if (w?.gracz === JA) wiesc(`Osadnicy ruszyli: ${odmiana(w.ludzie, 'osoba', 'osoby', 'osób')}`); continue; }
     const o = stan.osady.find((q) => q.id === z.osada);
     if (!o || !stan.czas) continue;
@@ -1304,7 +1320,7 @@ function uplynelo(dt: number): void {
 }
 const stoi = () => stan.wygral !== null || wstep || (!wspolna && menu.otwarte);
 /** Co słychać w miejscu, na które patrzy kamera. */
-const wokol: Otoczenie = { biom: 0, blisko: 0, woda: 0, osada: 0, bitwa: 0, pozar: 0, noc: false };
+const wokol: Otoczenie = { biom: 0, blisko: 0, woda: 0, osada: 0, bitwa: 0, pozar: 0, noc: false, pora: [1, 0, 0, 0] };
 let odUcha = 0;
 function nasluchuj(dt: number): void {
   if ((odUcha -= dt) <= 0) {
@@ -1312,7 +1328,7 @@ function nasluchuj(dt: number): void {
     const { x, z, widok: w } = scena.jest, o = stan.osady.reduce((n, q) => Math.max(n, 1 - Math.hypot(q.x - x, q.z - z) / 26), 0);
     let woda = 0;
     for (let a = 0; a < 8; a++) for (const d of [4, 12, 20]) if (stan.teren.woda(x + Math.cos(a * 0.785) * d, z + Math.sin(a * 0.785) * d) > 0.2) woda += 0.12;
-    Object.assign(wokol, { pozar: Math.min(1, stan.budynki.reduce((n, b) => n + (b.ogien && widok.widzi(b) ? slychac(b) * b.ogien : 0), 0)), biom: swiat.biomAt(Math.min(N - 1, Math.max(0, x)), Math.min(N - 1, Math.max(0, z))), blisko: Math.min(1, Math.max(0.12, 1.25 - w / 130)), woda: Math.min(1, woda), osada: Math.max(0, o), noc: scena.pora >= PORY.length - 1, bitwa: stan.wygral !== null ? 0 : Math.min(1, stan.wojna.bitwy.reduce((n, b) => n + (widok.widzi(b) ? slychac(b) : 0), 0)) });
+    Object.assign(wokol, { pora: stan.pory.wObrazie(), pozar: Math.min(1, stan.budynki.reduce((n, b) => n + (b.ogien && widok.widzi(b) ? slychac(b) * b.ogien : 0), 0)), biom: swiat.biomAt(Math.min(N - 1, Math.max(0, x)), Math.min(N - 1, Math.max(0, z))), blisko: Math.min(1, Math.max(0.12, 1.25 - w / 130)), woda: Math.min(1, woda), osada: Math.max(0, o), noc: scena.pora >= PORY.length - 1, bitwa: stan.wygral !== null ? 0 : Math.min(1, stan.wojna.bitwy.reduce((n, b) => n + (widok.widzi(b) ? slychac(b) : 0), 0)) });
   }
   dzwiek.klatka(dt, wokol);
 }
@@ -1361,6 +1377,7 @@ function petla(t: number): void {
   }
   if (wspolna && (odPingu -= minelo) <= 0) { odPingu = 2; wspolna.pinguj(); }
   if ((odZapisu -= minelo) <= 0) { odZapisu = 8; zapisz(); }
+  scena.poraRoku(stan.pory.wObrazie());
   scena.klatka(dt);
 }
 function tasma(): void {

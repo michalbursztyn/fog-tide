@@ -12,6 +12,7 @@ import { obrys, obrysBudynku, odObrysu, odstep, przerwa, styk, type Obrys } from
 import { W_MURZE, ksztalt, odCudzego, odMuru, odcinekPrzy, pola, styka, wSrodku, wytycz, type Obwod } from './palisada';
 import { dlugosc, odSchodow, schodyObok, type Dojscia, type Schody, type Teren } from './teren';
 import { Trofea, rozkazTrofeum, type RozkazTrofeum, type TrofeaOsady, type Zegary, type ZdarzenieTrofeum } from './trofea';
+import { Pory, type ZdarzeniePory } from './pory';
 import { ile } from './walka';
 import { Wojna, rozkazWojska, type RozkazWojska, type ZdarzenieWojny } from './wojna';
 import {
@@ -92,7 +93,7 @@ export type Zdarzenie =
   | { typ: 'wykopane'; osada: number; lup?: Lup; uzbrojeni?: number } | { typ: 'poddaje'; gracz: number } | { typ: 'odmowa'; gracz: number }
   /** Podróżni opowiedzieli w karczmie o lokacji albo o osadzie rywala. */
   | { typ: 'plotka'; osada: number; miejsce: number }
-  | { typ: 'koniec'; wygral: number } | ZdarzenieOgnia | ZdarzenieGrodu | ZdarzenieTrofeum | ZdarzenieTerenu | ZdarzenieWojny | ZdarzenieLudu;
+  | { typ: 'koniec'; wygral: number } | ZdarzenieOgnia | ZdarzenieGrodu | ZdarzenieTrofeum | ZdarzenieTerenu | ZdarzenieWojny | ZdarzenieLudu | ZdarzeniePory;
 
 export type Rozkaz =
   | { typ: 'buduj'; osada: number; rodzaj: Rodzaj; x: number; z: number; obrot: number }
@@ -151,6 +152,8 @@ export class Stan {
   readonly trofea: Trofea;
   /** Budynki odnóg: zagroda, szyb, trebusz i wrota we mgle. */
   readonly grody: Grody;
+  /** Pora roku i to, co ze sobą przynosi. */
+  readonly pory: Pory;
   /** Kto co widzi i co już odkrył. */
   readonly mgla: Mgla;
   /** Zgliszcza zburzonych osad. */
@@ -176,6 +179,7 @@ export class Stan {
 
   constructor(readonly teren: Teren, nazwy: string[]) {
     this.wyciete = new Uint8Array(teren.drzewa.length);
+    this.pory = new Pory(this);
     nazwy.forEach((nazwa, id) => {
       this.gracze.push({ id, nazwa, zywnosc: NA_START.zywnosc, material: NA_START.material, bilans: { zywnosc: 0, material: 0 }, trofea: [], pokonal: false, zbiera: 1, podda: KAPITULACJA.od });
       const p = teren.swiat.starty[id];
@@ -264,6 +268,10 @@ export class Stan {
   }
   /** Ilu ludzi potrzebuje do pełnej pracy ten budynek. */
   rakDo(b: Budynek): number { return b.ulepszenie === 'pastwisko' ? PASTWISKO.ludzie : this.rak(this.osada(b.osada).gracz, b.rodzaj); }
+  /** Pole, na którym zimą nie ma nic do roboty. */
+  spi(b: Pick<Budynek, 'rodzaj'>): boolean { return b.rodzaj === 'pole' && this.pory.odlogiem; }
+  /** Ilu z tych, którzy są teraz wolni, wróci na wiosnę na pola. */
+  wrocaNaPola(o: Osada): number { return this.pory.odlogiem ? Math.min(o.wolni, this.budynkiOsady(o.id).reduce((n, b) => n + (this.spi(b) && !b.budowa && !b.wstrzymany ? this.rakDo(b) : 0), 0)) : 0; }
   /** Żołnierze tej osady, także ci w drodze i na służbie w lokacjach. */
   wojskaOsady(o: Osada): number { return this.wojna.zDomu(o.id) + this.kraina.poza(o.id).wojownicy; }
   miejscWojownikow(o: Osada): number { return Math.round(STRAZ[o.poziom] * ((o.kierunek && WIECEJ_WOJSKA[o.kierunek]) || 1)) + this.gotowe(o.id, 'koszary').reduce((n, b) => n + W_KOSZARACH + (b.ulepszenie === 'izby' ? DLUGIE_IZBY : 0), 0); }
@@ -820,8 +828,10 @@ export class Stan {
   // ───────── Upływ czasu ─────────
   krok(): void {
     this.czas += TIK;
+    this.pory.krok();
     const min = TIK / 60, tik = Math.round(this.czas / TIK);
     for (const g of this.gracze) g.bilans = { zywnosc: 0, material: 0 };
+    this.pory.zeruj();
     for (const o of this.osady) {
       this.obsadz(o);
       this.gracze[o.gracz].bilans.material += o.wolni * Z_CHRUSTU;
@@ -833,6 +843,8 @@ export class Stan {
       if (!Stan.zMinuty(b.rodzaj)) { b.wydajnosc = rak ? b.pracuje / rak : 1; continue; }
       if (b.jakosc < 0 || (tik + b.id) % 4 === 0) b.jakosc = this.ocena(this.osada(b.osada), b.rodzaj, b.x, b.z, b.obrot, b.id, b.ulepszenie).ile;
       b.wydajnosc = b.jakosc * (b.pracuje / rak) * (this.trofea.dozynki(dom) ? DOZYNKI.razy : 1);
+      // Zimą nikt tu nie pracuje, więc liczy się to, co pole da, gdy ludzie wrócą
+      if (b.rodzaj === 'pole') { const zwykle = this.pory.odlogiem ? (b.wstrzymany ? 0 : b.jakosc) : b.wydajnosc; b.wydajnosc *= this.pory.plon; this.pory.zPola(g.id, Z_POLA * zwykle, Z_POLA * b.wydajnosc); }
       g.bilans[b.rodzaj === 'pole' || b.rodzaj === 'przystan' ? 'zywnosc' : 'material'] += Stan.zMinuty(b.rodzaj) * b.wydajnosc;
     }
     for (const s of this.szlaki) {
@@ -869,7 +881,7 @@ export class Stan {
     const zywi = (b: Budynek) => (b.rodzaj === 'pole' || b.rodzaj === 'przystan' ? 2 : BUDYNKI[b.rodzaj].trofeum || BUDYNKI[b.rodzaj].odnoga ? 1 : 0);
     const praca = this.budynkiOsady(o.id).filter((b) => !b.budowa && !b.ogien).sort((a, b) => zywi(b) - zywi(a) || a.id - b.id);
     let wolni = o.ludzie;
-    for (const b of praca) { b.pracuje = b.wstrzymany ? 0 : Math.min(wolni, this.rakDo(b)); wolni -= b.pracuje; }
+    for (const b of praca) { b.pracuje = b.wstrzymany || this.spi(b) ? 0 : Math.min(wolni, this.rakDo(b)); wolni -= b.pracuje; }
     o.wolni = wolni;
   }
   private ludnosc(o: Osada): void {
@@ -883,7 +895,7 @@ export class Stan {
     } else {
       o.odejdzie = ODCHODZI;
       if (this.mieszkancy(o) >= this.miejsc(o)) o.przybedzie = this.tempo(o);
-      else if ((o.przybedzie = Math.max(0, o.przybedzie - TIK)) === 0 && g.zywnosc >= NA_NOWEGO) {
+      else if ((o.przybedzie = Math.max(0, o.przybedzie - TIK)) === 0 && g.zywnosc >= NA_NOWEGO + (this.pory.odlogiem ? this.pory.naZime(g.id) : 0)) {
         o.ludzie++; g.zywnosc -= NA_NOWEGO; o.przybedzie = this.tempo(o);
       }
     }

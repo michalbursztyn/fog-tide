@@ -39,6 +39,25 @@ export interface OpisBudynku {
   opis: string;
 }
 
+// ───────── Pory roku ─────────
+export type Pora = 'wiosna' | 'lato' | 'jesien' | 'zima';
+/** Kolejność pór; partia zaczyna się pierwszą z nich. */
+export const PORY: Pora[] = ['wiosna', 'lato', 'jesien', 'zima'];
+/** Ile sekund trwa każda pora i na ile przed końcem gra zapowiada następną. */
+export const ROK = { pora: 240, zapowiedz: 45 };
+/** Ile razy więcej niż zwykle dają pola: żniwa oddają to, czego zabraknie zimą. */
+export const PLON: Record<Pora, number> = { wiosna: 1, lato: 1, jesien: 2, zima: 0 };
+/** Boty odkładają na zimę tyle razy więcej, niż wychodzi z rachunku, bo przez ten czas ludzi jeszcze przybędzie. */
+export const ZAPAS_NA_ZIME = 1.3;
+/** Latem wszystko jest suche: tyle razy szybciej podkłada się ogień i tyle razy dalej przeskakuje. */
+export const SUSZA = { szybciej: 2, dalej: 2 };
+/** Kogo kryje jesienna mgła, tego widać dopiero z tylu metrów. */
+export const OPARY = { zdradza: 14 };
+/** Wiosenna woda: jaką część brodów zalewa i jak szeroko. */
+export const POWODZ = { brodow: 0.5, promien: 8 };
+/** Od tej głębokości bród po wiosennych roztopach jest nie do przejścia. */
+export const GLEBOKO_W_BRODZIE = 0.02;
+
 // ───────── Ogień, zapasy i goście ─────────
 /** Kto podpala, jak długo się pali i jak szybko gasną pożary. */
 export const OGIEN = {

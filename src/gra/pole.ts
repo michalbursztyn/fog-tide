@@ -2,7 +2,7 @@
 // Kto wygra, zależy więc od tego, gdzie stoją i skąd przyszli. Wszystko liczy się z obrazu pola z początku
 // kroku, a rany zadają obie strony naraz, dlatego nikt nie ma przewagi z tego, że liczy się pierwszy.
 import { atan2, cos, hypot, sin } from '../mapa/liczby';
-import type { Punkt } from '../mapa/swiat';
+import { N, type Punkt } from '../mapa/swiat';
 import type { Przejscie } from './grody';
 import { odObrysu, type Obrys } from './obrys';
 import { PRZEJAZD, doSzturmu, naMurze, odMuru, odcinekPrzy, odcinekW, przed, srodekOdcinka, wSrodku, wylomy, wzdluz, wzgledem, type Obwod, type Odcinek } from './palisada';
@@ -59,6 +59,8 @@ export interface Rota extends Punkt {
   zbiorka: boolean;
   /** Stoją w lesie swojej leśniczówki i wróg o nich nie wie; liczone co sekundę razem z tym, co widać. */
   ukryta: boolean;
+  /** Kryje ich jesienna mgła w dolinie; także w marszu. */
+  wMgle: boolean;
   /** Od ilu sekund się biją i od ilu nikt ich nie tknął. */
   wWalce: number; spokoj: number;
   /** Oswojone ghule: ilu poległych już zjadły. */
@@ -127,7 +129,7 @@ export const zycie = (k: Ktokolwiek): number => JEDNOSTKI[k].zycie;
 /** Czy ten oddział umie podpalać i z ilu metrów. */
 export const umiePalic = (k: Ktokolwiek): boolean => !BEZ_OGNIA.includes(k);
 /** Czy ten oddział kryje się teraz w lesie: kto rusza albo zaczyna się bić, ten już się nie kryje. */
-export const ukryty = (q: Rota): boolean => q.ukryta && q.faza === 'stoi';
+export const ukryty = (q: Rota): boolean => (q.faza === 'stoi' && (q.ukryta || q.wMgle)) || (q.faza === 'idzie' && q.wMgle);
 /** Machiny i wielkie bestie: w nie najpierw mierzy balista. */
 export const wielki = (k: Ktokolwiek): boolean => DUZE.includes(k);
 const siegaOgniem = (k: Ktokolwiek): number => (k === 'katapulta' ? POLE.katapulta.zasieg * 0.8 : OGIEN.siega);
@@ -161,7 +163,7 @@ export class Pole {
   rota(id: number): Rota | undefined { return this.roty.find((q) => q.id === id); }
   /** Stawia nowy oddział. `skad` to miejsce, z którego wychodzą, jeśli inne niż posterunek. */
   postaw(gracz: number, kto: Ktokolwiek, ile: number, dom: number, post: Punkt & { kat: number }, straz = 0, moc = 1, skad: Punkt = post): Rota {
-    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, skok: null, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, ukryta: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0, niesie: 0, proporzec: 0, naMurze: false };
+    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, skok: null, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, ukryta: false, wMgle: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0, niesie: 0, proporzec: 0, naMurze: false };
     for (let i = 0; i < ile; i++) this.dolacz(q, dom, skad === post ? this.naMiejsce(q, i, ile, post) : skad);
     this.roty.push(q);
     return q;
@@ -289,6 +291,22 @@ export class Pole {
     q.przeszla = Math.min(q.dlugosc, 1.2); q.bok = 0; q.faza = 'idzie'; q.x = trasa[0].x; q.z = trasa[0].z;
   }
 
+  /** Lód puścił, a część brodów zalało: kto stał na wodzie, wychodzi na najbliższy brzeg, a kto miał przez nią iść, szuka innej drogi. */
+  naBrzeg(): void {
+    const { teren } = this.o, suchy = (p: Punkt): Punkt | null => { const i = teren.brzeg(p.x, p.z, 0) >= 0 ? -1 : teren.brzeg(p.x, p.z, 16); return i < 0 ? null : { x: (i % N) + 0.5, z: ((i / N) | 0) + 0.5 }; };
+    for (const q of this.roty) {
+      for (const u of q.ludzie) { const p = suchy({ x: u.x, z: u.z }); if (p) { u.x = u.px = p.x; u.z = u.pz = p.z; } }
+      const p = suchy(q), m = suchy(q.post);
+      if (p) { q.x = p.x; q.z = p.z; }
+      if (m) q.post = { ...q.post, ...m };
+      if (q.dawny) { const d = suchy(q.dawny); if (d) q.dawny = { ...q.dawny, ...d }; }
+      if (q.faza !== 'idzie' || !q.ludzie.length) continue;
+      const dalej = [naDrodze(q.droga, q.przeszla), ...q.droga.filter((_, i) => i && dlugosc(q.droga.slice(0, i + 1)) > q.przeszla)];
+      if (dalej.every((w, i) => !i || teren.prosto(dalej[i - 1].x, dalej[i - 1].z, w.x, w.z))) continue;
+      const cel = q.skok ? q.skok.potem[q.skok.potem.length - 1] : q.droga[q.droga.length - 1], t = this.trasa(srodek(q), suchy(cel) ?? cel, q.gracz);
+      if (t.length) this.wDroge(q, t); else this.stoj(q);
+    }
+  }
   /** Czy przez wrota Latarników jest wyraźnie bliżej: droga do nich i druga, którą pójdą po wyjściu z mgły. */
   private przezMgle(q: Rota, wprost: Punkt[]): { droga: Punkt[]; do: Punkt; potem: Punkt[] } | null {
     if (q.gracz < 0 || q.straz || q.do) return null;

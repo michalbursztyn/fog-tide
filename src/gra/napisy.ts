@@ -7,6 +7,7 @@ export const minuty = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(
 export const liczba = (v: number) => (Math.round(v * 10) / 10).toString().replace('.', ',');
 /** Polska odmiana: 1 osoba, 2 osoby, 5 osób. */
 export const odmiana = (n: number, a: string, b: string, c: string) => `${n} ${n === 1 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c}`;
+export const razy = (n: number) => `${liczba(n)} razy`;
 export const osob = (n: number) => odmiana(n, 'osoba', 'osoby', 'osób');
 export const zolnierzy = (n: number) => odmiana(n, 'żołnierz', 'żołnierze', 'żołnierzy');
 /** Po „z”: padnie 1 z 3 wrogów. */

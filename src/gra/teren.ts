@@ -41,6 +41,16 @@ export class Teren {
   private readonly naSchodach = new Map<number, Schody>();
   /** Trud pól pod mostami, zanim ktoś je przerzucił przez rzekę. */
   private readonly podMostem = new Map<number, number>();
+  /**
+   * Po czym chodzi wojsko: po tym samym, co wszyscy, a zimą także po lodzie; wiosną nie wejdzie w zalany bród. Drogi
+   * ludzi i wozów o porze roku nie wiedzą, bo lód by je co chwilę zmieniał: na nich woda to sprawa przewoźników.
+   */
+  private readonly wojsku = { chodliwe: new Uint8Array(N * N), stopy: new Float64Array(N * N), trud: new Float32Array(N * N) };
+  private lod = false;
+  private zalane: Uint8Array | null = null;
+  /** Pola, na których zimą jest lód, i te, na które da się wtedy wejść. */
+  private readonly mokre: number[] = [];
+  private zamarza: Uint8Array | null = null;
   /** Bruk gościńców każdego gracza: jego wojsko chętnie nadkłada nim drogi. */
   private readonly bruk: (Uint8Array | null)[] = [];
 
@@ -53,8 +63,35 @@ export class Teren {
         const i = z * N + x;
         this.stopy[i] = this.wysokosc[i] = swiat.wys(x + 0.5, z + 0.5);
         this.trud[i] = 1 + noise(x / 6, z / 6, swiat.seed + 99) * 0.4 + (this.woda(x + 0.5, z + 0.5) > 0 ? 1.6 : 0) + (swiat.krawedz[i] < 2.5 ? 0.3 : 0) - Math.min(0.3, swiat.szlak[i] * 0.3);
+        if (this.woda(x + 0.5, z + 0.5) > 0) this.mokre.push(i);
       }
     }
+    this.dlaWojska();
+  }
+  /** Lustro wody w tym miejscu; bez wody dużo poniżej ziemi. */
+  lustro(x: number, z: number): number { return lin(this.swiat.wodaH, x * 2, z * 2, G, 0); }
+  /** Zmiana pory roku: zamarznięta rzeka i zalane brody. */
+  ustawWode(lod: boolean, zalane: Uint8Array | null): void { this.lod = lod; this.zalane = zalane; this.dlaWojska(); }
+  get zamarznieta(): boolean { return this.lod; }
+  private dlaWojska(): void {
+    const { wojsku, lod, zalane, naSchodach } = this;
+    wojsku.chodliwe.set(this.chodliwe); wojsku.stopy.set(this.stopy); wojsku.trud.set(this.trud); this.krainyStare = true;
+    if (lod) {
+      this.zamarza ??= this.gdzieLod();
+      for (let i = 0; i < N * N; i++) if (this.zamarza[i]) wojsku.chodliwe[i] = 1;
+      for (const i of this.mokre) if (!naSchodach.has(i)) { wojsku.stopy[i] = Math.max(this.wysokosc[i], this.lustro((i % N) + 0.5, ((i / N) | 0) + 0.5)); wojsku.trud[i] = Math.max(1, this.trud[i] - 1.6); }
+    }
+    if (zalane) for (let i = 0; i < N * N; i++) if (zalane[i] && !naSchodach.has(i)) wojsku.chodliwe[i] = 0;
+  }
+  /** Gdzie da się wejść dopiero zimą: lód jest równy, tylko wodospadu i skały nadal nikt nie przejdzie. */
+  private gdzieLod(): Uint8Array {
+    const out = new Uint8Array(N * N), y = (x: number, z: number) => Math.max(this.swiat.wys(x, z), this.lustro(x, z)), rusz = (i: number) => {
+      const x = i % N, z = (i / N) | 0;
+      if (out[i] || this.swiat.chodliwe[i] || x < 2 || z < 2 || x > N - 3 || z > N - 3) return;
+      if (Math.max(Math.abs(y(x + 1.2, z + 0.5) - y(x - 0.2, z + 0.5)), Math.abs(y(x + 0.5, z + 1.2) - y(x + 0.5, z - 0.2))) / 1.4 < 0.92) out[i] = 1;
+    };
+    for (const i of this.mokre) for (const j of [i, i - 1, i + 1, i - N, i + N]) if (j >= 0 && j < N * N) rusz(j);
+    return out;
   }
 
   poziom(x: number, z: number): number { return this.swiat.poziom[pole(x, z)]; }
@@ -118,37 +155,38 @@ export class Teren {
   }
 
   /** Najbliższe pole, po którym da się iść. */
-  najblizsze(x: number, z: number, max = 9): number {
+  najblizsze(x: number, z: number, max = 9): number { return this.szukajPola(this.chodliwe, x, z, max); }
+  /** Najbliższe pole, na którym o tej porze roku może stanąć żołnierz. */
+  brzeg(x: number, z: number, max = 9): number { return this.szukajPola(this.wojsku.chodliwe, x, z, max); }
+  private szukajPola(gdzie: Uint8Array, x: number, z: number, max: number): number {
     let best = -1, d0 = 1e9;
     for (let b = -max; b <= max; b++) {
       for (let a = -max; a <= max; a++) {
         const d = a * a + b * b, i = pole(x + a, z + b);
-        if (d < d0 && this.chodliwe[i]) { d0 = d; best = i; }
+        if (d < d0 && gdzie[i]) { d0 = d; best = i; }
       }
     }
     return best;
   }
 
-  /** Wysokość, na której stoi się na danym polu: na schodach ich stopień, dalej ziemia. */
-  private wys(i: number): number { return this.stopy[i]; }
   /** Czy z jednego miejsca da się w ogóle dojść do drugiego. */
   polaczone(x0: number, z0: number, x1: number, z1: number): boolean {
-    const a = this.najblizsze(x0, z0), b = this.najblizsze(x1, z1);
+    const a = this.brzeg(x0, z0), b = this.brzeg(x1, z1);
     return a >= 0 && b >= 0 && this.wKrainie(a) === this.wKrainie(b);
   }
   private wKrainie(i: number): number {
     if (this.krainyStare) {
       this.krainyStare = false; this.kraina.fill(0);
-      const stos: number[] = [];
+      const stos: number[] = [], { chodliwe, stopy } = this.wojsku;
       let nr = 0;
       for (let s = 0; s < N * N; s++) {
-        if (this.kraina[s] || !this.chodliwe[s]) continue;
+        if (this.kraina[s] || !chodliwe[s]) continue;
         this.kraina[s] = ++nr; stos.push(s);
         while (stos.length) {
-          const p = stos.pop()!, px = p % N, pz = (p / N) | 0, h = this.stopy[p];
+          const p = stos.pop()!, px = p % N, pz = (p / N) | 0, h = stopy[p];
           for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
             const X = px + a, Z = pz + b, j = Z * N + X;
-            if (X < 2 || Z < 2 || X > N - 3 || Z > N - 3 || this.kraina[j] || !this.chodliwe[j] || Math.abs(this.stopy[j] - h) > 1.7) continue;
+            if (X < 2 || Z < 2 || X > N - 3 || Z > N - 3 || this.kraina[j] || !chodliwe[j] || Math.abs(stopy[j] - h) > 1.7) continue;
             this.kraina[j] = nr; stos.push(j);
           }
         }
@@ -158,7 +196,7 @@ export class Teren {
   }
   /** Wysokość pod stopami idącego człowieka. */
   podNogami(x: number, z: number): number {
-    const s = this.naSchodach.get(pole(x, z)), y = this.swiat.wys(x, z);
+    const s = this.naSchodach.get(pole(x, z)), y = this.lod ? Math.max(this.swiat.wys(x, z), this.lustro(x, z)) : this.swiat.wys(x, z);
     return s ? Math.max(y, stopien(s, x, z)) : y;
   }
 
@@ -211,8 +249,8 @@ export class Teren {
     if (yGora - yDol > 2.6 || yDol - wys(dol.x, dol.z) > 1.5) return 'Brzegi są tu na różnej wysokości';
     return { dol: { x: dol.x, z: dol.z }, gora: { x: gora.x, z: gora.z }, yDol, yGora, dlugosc: hypot(gora.x - dol.x, gora.z - dol.z), kat: atan2(gora.z - dol.z, gora.x - dol.x), most: true };
   }
-  /** Czy idzie się tu przez wodę: po moście suchą nogą. */
-  wBrod(x: number, z: number): boolean { return this.woda(x, z) > 0.15 && !this.naSchodach.has(pole(x, z)); }
+  /** Czy idzie się tu przez wodę: po moście i po lodzie suchą nogą. */
+  wBrod(x: number, z: number): boolean { return !this.lod && this.woda(x, z) > 0.15 && !this.naSchodach.has(pole(x, z)); }
   wybrukuj(g: number, m: Uint8Array | null): void { this.bruk[g] = m; }
   naBruku(g: number, x: number, z: number): boolean { const m = this.bruk[g]; return !!m && m[pole(x, z)] === 1; }
   /** Ustawia przejścia na nowo: teren mapy i wszystkie gotowe schody. */
@@ -231,6 +269,7 @@ export class Teren {
         }
       }
     }
+    this.dlaWojska();
   }
 
   /** Koszt dojścia stąd do każdego pola; z `dokad` tylko do pól, które są najwyżej tak daleko. */
@@ -280,18 +319,18 @@ export class Teren {
   /** Mury osad na mapie: 0 nic, 1 mur, a 2 i więcej brama gracza o numerze mniejszym o dwa. */
   private readonly plot = new Uint8Array(N * N);
   ogrodz(mury: { i: number; co: number }[]): void { this.plot.fill(0); for (const m of mury) this.plot[m.i] = m.co; }
-  /** Czy da się zrobić krok z jednego punktu do drugiego: bez skakania z tarasu na taras. */
-  przejdzie(x0: number, z0: number, x1: number, z1: number): boolean {
-    const i = pole(x0, z0), j = pole(x1, z1);
-    return i === j || (this.chodliwe[j] === 1 && Math.abs(this.wys(j) - this.wys(i)) <= 1.7);
+  /** Czy da się zrobić krok z jednego punktu do drugiego: bez skakania z tarasu na taras. Z `ladem` pora roku się nie liczy. */
+  przejdzie(x0: number, z0: number, x1: number, z1: number, ladem = false): boolean {
+    const i = pole(x0, z0), j = pole(x1, z1), gdzie = ladem ? this.chodliwe : this.wojsku.chodliwe, y = ladem ? this.stopy : this.wojsku.stopy;
+    return i === j || (gdzie[j] === 1 && Math.abs(y[j] - y[i]) <= 1.7);
   }
   /** Czy da się dojść w linii prostej. */
-  prosto(x0: number, z0: number, x1: number, z1: number): boolean {
+  prosto(x0: number, z0: number, x1: number, z1: number, ladem = false): boolean {
     const d = hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / 0.7));
     let x = x0, z = z0;
     for (let k = 1; k <= n; k++) {
       const a = x0 + ((x1 - x0) * k) / n, b = z0 + ((z1 - z0) * k) / n;
-      if (!this.przejdzie(x, z, a, b)) return false;
+      if (!this.przejdzie(x, z, a, b, ladem)) return false;
       x = a; z = b;
     }
     return true;
@@ -307,7 +346,7 @@ export class Teren {
    * nie iść przez cudzą osadę ani tuż pod jej murem.
    */
   trasa(x0: number, z0: number, x1: number, z1: number, gracz = -1, omijaj = 1): Punkt[] {
-    const start = this.najblizsze(x0, z0), cel = this.najblizsze(x1, z1), { kosztT, skadT, znakT, stopy, chodliwe, trud, dom, plot } = this, nr = ++this.nrT, brama = gracz + 2, bruk = this.bruk[gracz] ?? null;
+    const start = this.brzeg(x0, z0), cel = this.brzeg(x1, z1), { kosztT, skadT, znakT, dom, plot } = this, { stopy, chodliwe, trud } = this.wojsku, nr = ++this.nrT, brama = gracz + 2, bruk = this.bruk[gracz] ?? null;
     // Najpierw pytanie, czy w ogóle da się dojść: bez niego trzeba by przejrzeć całą krainę, żeby się dowiedzieć, że nie
     if (start < 0 || cel < 0 || this.wKrainie(start) !== this.wKrainie(cel)) return [];
     if (start === cel) return [{ x: x0, z: z0 }, { x: x1, z: z1 }];
@@ -338,7 +377,7 @@ export class Teren {
     for (let i = cel; i >= 0; i = skadT[i]) surowa.push({ x: (i % N) + 0.5, z: ((i / N) | 0) + 0.5 });
     const out = wygladz(surowa.reverse());
     out[0] = { x: x0, z: z0 };
-    if (this.chodliwe[pole(x1, z1)]) out[out.length - 1] = { x: x1, z: z1 };
+    if (chodliwe[pole(x1, z1)]) out[out.length - 1] = { x: x1, z: z1 };
     return out;
   }
 

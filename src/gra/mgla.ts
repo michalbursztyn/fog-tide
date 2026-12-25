@@ -4,8 +4,8 @@ import { hypot } from '../mapa/liczby';
 import { N, type Punkt } from '../mapa/swiat';
 import { opis } from './lokacje';
 import { srodek, ukryty, type Rota } from './pole';
-import type { Stan } from './stan';
-import { LATARNIA, LESNICZOWKA, MACHINY, WZROK, type Jednostka } from './zasady';
+import { granica, type Stan } from './stan';
+import { LATARNIA, LESNICZOWKA, MACHINY, OPARY, WZROK, type Jednostka } from './zasady';
 
 /** Pole siatki ma cztery metry. */
 export const OKO = 4;
@@ -56,12 +56,23 @@ export class Mgla {
     if (s.wojna.pole.roty.some((r) => r.gracz !== q.gracz && s.wojna.wrogie(q, r) && hypot(r.x - c.x, r.z - c.z) < 40 && r.ludzie.some((u) => q.ludzie.some((v) => hypot(u.x - v.x, u.z - v.z) < LESNICZOWKA.zdradza)))) return false;
     return !s.budynki.some((b) => b.ulepszenie === 'latarnia' && b.pracuje > 0 && !b.budowa && s.osada(b.osada).gracz !== q.gracz && hypot(b.x - c.x, b.z - c.z) < LATARNIA.widzi);
   }
+  /** Kogo kryje jesienna mgła w dolinie: stojących i idących, dopóki nikt obcy nie stanie blisko albo nie poświeci na nich latarnia. */
+  private wOparach(q: Rota): boolean {
+    const { s } = this;
+    if (q.gracz < 0 || q.straz || !q.ludzie.length || (q.faza !== 'stoi' && q.faza !== 'idzie')) return false;
+    const c = srodek(q);
+    if (!s.pory.wDolinie(c)) return false;
+    if (s.osady.some((o) => o.gracz !== q.gracz && hypot(o.x - c.x, o.z - c.z) < granica(o.poziom) + OPARY.zdradza)) return false;
+    if (s.wojna.pole.roty.some((r) => r.gracz !== q.gracz && r.ludzie.length && s.wojna.wrogie(q, r) && hypot(r.x - c.x, r.z - c.z) < 40 && r.ludzie.some((u) => hypot(u.x - c.x, u.z - c.z) < OPARY.zdradza))) return false;
+    return !s.budynki.some((b) => !b.budowa && s.osada(b.osada).gracz !== q.gracz && hypot(b.x - c.x, b.z - c.z) < (b.ulepszenie === 'latarnia' && b.pracuje ? LATARNIA.widzi : OPARY.zdradza));
+  }
   /** Przelicza, co widać. Wyższy taras widzi dalej. */
   przelicz(): void {
     const { s } = this;
     this.wersja++;
     const maLesniczego = s.gracze.map((g) => s.budynki.some((b) => b.ulepszenie === 'lesniczowka' && s.osada(b.osada).gracz === g.id));
-    for (const q of s.wojna.pole.roty) q.ukryta = !!maLesniczego[q.gracz] && this.kryje(q);
+    const { opary } = s.pory;
+    for (const q of s.wojna.pole.roty) { q.ukryta = !!maLesniczego[q.gracz] && this.kryje(q); q.wMgle = opary && this.wOparach(q); }
     for (const { id: g } of s.gracze) {
       const w = this.widac[g].fill(0), patrz = (p: Punkt, r: number) => this.kolo(w, p, r * (1 + WZROK.wyzej * s.teren.poziom(p.x, p.z)));
       for (const o of s.osadyGracza(g)) patrz(o, WZROK.osada[o.poziom]);

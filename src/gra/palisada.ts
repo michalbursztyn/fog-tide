@@ -199,7 +199,7 @@ function strony(s: Stan, w: Obwod): { zewn(p: Punkt): boolean; wewn(p: Punkt): b
     for (const i of start) if (!stan[i] && wolne(i) && sr(i) === w_) { stan[i] = nr; stos.push(i); }
     while (stos.length) {
       const i = stos.pop()!, a = i % B, b = (i / B) | 0, p = { x: x0 + a + 0.5, z: z0 + b + 0.5 };
-      for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const A = a + da, C = b + db, j = C * B + A; if (A < 0 || C < 0 || A >= B || C >= B || stan[j] || !wolne(j) || sr(j) !== w_ || !teren.przejdzie(p.x, p.z, p.x + da, p.z + db)) continue; stan[j] = nr; stos.push(j); }
+      for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const A = a + da, C = b + db, j = C * B + A; if (A < 0 || C < 0 || A >= B || C >= B || stan[j] || !wolne(j) || sr(j) !== w_ || !teren.przejdzie(p.x, p.z, p.x + da, p.z + db, true)) continue; stan[j] = nr; stos.push(j); }
     }
   };
   const brzeg: number[] = [], srodek: number[] = [];
@@ -214,7 +214,7 @@ const skret = (w: Obwod, s: number): number => { const a = naMurze(w, s - 2.4).k
 /** Stawia bramy na drogach, które wychodzą z osady, i dzieli resztę muru na odcinki. `stary` oddaje swoje bramy i to, co już zniszczono. */
 export function wytycz(s: Stan, o: Osada, r: number[], stary?: Obwod | null): Obwod {
   const w = zPromieni(o, r), { swiat } = s.teren, { zewn, wewn } = strony(s, w), bramy: number[] = [];
-  const przejscie = (p: number): boolean => { const m = naMurze(w, p), a = przed(m, 1.7), b = przed(m, -1.7); return zewn(a) && wewn(b) && s.teren.prosto(a.x, a.z, b.x, b.z); };
+  const przejscie = (p: number): boolean => { const m = naMurze(w, p), a = przed(m, 1.7), b = przed(m, -1.7); return zewn(a) && wewn(b) && s.teren.prosto(a.x, a.z, b.x, b.z, true); };
   /** Najbliższe miejsce, w którym mur biegnie prosto i da się przejść na drugą stronę. */
   const dopasuj = (p: number): number | null => { let best: number | null = null, naj = 1.2; for (let d = 0; d <= 5; d += 0.5) for (const e of d ? [d, -d] : [0]) { const k = skret(w, p + e) + d * 0.06; if (k < naj && przejscie(p + e)) { naj = k; best = p + e; } } return best; };
   const dodaj = (p: number | null) => { if (p !== null && bramy.length < 4 && !bramy.some((b) => poMurze(w, b, p) < 13)) bramy.push(((p % w.dl) + w.dl) % w.dl); };

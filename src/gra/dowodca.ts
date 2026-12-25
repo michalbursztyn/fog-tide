@@ -9,8 +9,10 @@ import { srodek, umiePalic, type Rota } from './pole';
 import { granica, type Budynek, type Osada, type Stan } from './stan';
 import { konnica, strzelec } from './szyk';
 import { dodaj, ile, przewidz, type Prognoza, type Wojsko } from './walka';
-import { BITWA, BUDYNKI, JEDNOSTKI, MACHINY, MURY, NAGRODY, OGIEN, POLE, SOJUSZ_DO, SZKOLENIE, UMOWA, type Jednostka } from './zasady';
+import { BITWA, BUDYNKI, JEDNOSTKI, MACHINY, MURY, NAGRODY, OGIEN, POLE, SOJUSZ_DO, SZKOLENIE, UMOWA, ZAPAS_NA_ZIME, type Jednostka, type Pora } from './zasady';
 
+/** Ile jest warte spalone pole: najwięcej w żniwa, a zimą prawie nic. */
+const POLE_WARTE: Record<Pora, number> = { wiosna: 30, lato: 30, jesien: 45, zima: 12 };
 /** Od tylu materiałów bot nie liczy się już z kosztem nowych żołnierzy. */
 const BOGATY = 1200;
 /** Co ile metrów bot sprawdza, czy ma już dość dobry obraz mapy. */
@@ -201,11 +203,11 @@ export class Dowodca {
     for (const o of [...osady].sort((a, b) => Number(s.wojna.zagrozona(b.id)) - Number(s.wojna.zagrozona(a.id)))) {
       const pilne = s.wojna.zagrozona(o.id), wolnych = s.miejscWojownikow(o) - s.wojskaOsady(o) - o.szkoli.kolejka.length;
       if (wolnych <= 0 || o.szkoli.kolejka.length > 1) continue;
-      if (!pilne && g.bilans.zywnosc < 2 && g.zywnosc < 120) continue;
+      if (!pilne && s.pory.naRok(this.gracz) < 2 && g.zywnosc < 120) continue;
       const kto = this.kogo(s, o, armia), k = s.kosztJednostki(o, kto);
       // Pół załogi musi być zawsze, choćby od pracy; Wojna żyje z wojska, więc zapełnia koszary przed wszystkim innym
       const wojna = o.kierunek === 'wojna', malo = s.czas > 480 && o.ludzie >= 20 && s.wojskaOsady(o) + o.szkoli.kolejka.length < s.miejscWojownikow(o) * (wojna ? 1 : 0.5);
-      if (o.wolni < 2 && o.kierunek !== 'szlaki' && !SZKOLENIE[kto].bezLudzi && !pilne && !malo) continue;
+      if (o.wolni - s.wrocaNaPola(o) < 2 && o.kierunek !== 'szlaki' && !SZKOLENIE[kto].bezLudzi && !pilne && !malo) continue;
       if (!pilne && k.material && (malo && wojna ? g.material : wolno - odloz) < k.material + (o.poziom < 2 && s.czas < 600 ? 40 : 0)) continue;
       if (!s.rozkaz(this.gracz, { typ: 'szkol', osada: o.id, jednostka: kto })) { odloz += k.material; dodaj(armia, { [kto]: 1 }); }
     }
@@ -213,7 +215,7 @@ export class Dowodca {
   }
   /** Tarcze z przodu, strzelcy za nimi, konni na skrzydła, kilku łowców na bestie i kilka machin na mury. */
   private kogo(s: Stan, o: Osada, armia: Wojsko): Jednostka {
-    const umie = (j: Jednostka) => s.umie(o, j), n = (j: Jednostka) => armia[j] ?? 0, razem = ile(armia), { zywnosc } = s.gracze[this.gracz];
+    const umie = (j: Jednostka) => s.umie(o, j), n = (j: Jednostka) => armia[j] ?? 0, razem = ile(armia), zywnosc = s.gracze[this.gracz].zywnosc - s.pory.naZime(this.gracz) * ZAPAS_NA_ZIME;
     // Zwierzęta i bestie kosztują tylko żywność, więc bierze je, gdy ma jej zapas
     const zwierz = (['turBojowy', 'wilkOswojony', 'utopiecOswojony', 'ghulOswojony'] as const).filter(umie).sort((a, b) => n(a) - n(b))[0];
     if (zwierz && zywnosc > s.kosztJednostki(o, zwierz).zywnosc + 70 && n(zwierz) < Math.max(6, razem * 0.6)) return zwierz;
@@ -458,7 +460,7 @@ export class Dowodca {
         const razem = Math.min(zaloga && ile(zaloga.wojsko) > n ? 2 : 4, pola.filter((p) => p.osada === o.id && (p.rodzaj === 'pole') === (b.rodzaj === 'pole') && odl(p, b) < OGIEN.dalej).length), { sila } = s.wojna.ogien(o, b);
         // Im więcej podpali, tym dłużej stoi pod strzałami, więc czasem lepiej uciec po pierwszym polu
         for (let k = 1; k <= razem; k++) {
-          const strata = (sila * (30 / tempo + k * (s.ogien.trzeba(b) / n + 2.5))) / zycie, warto = k * (b.rodzaj === 'pole' ? 30 : b.rodzaj === 'wrota' ? 70 : 24) - strata * 13 - odl(b, c) * 0.05;
+          const strata = (sila * (30 / tempo + k * (s.ogien.trzeba(b) / n + 2.5))) / zycie, warto = k * (b.rodzaj === 'pole' ? POLE_WARTE[s.pory.teraz] : b.rodzaj === 'wrota' ? 70 : 24) - strata * 13 - odl(b, c) * 0.05;
           if (strata <= n * 0.6 && warto > 0) pomysly.push({ b, ida, warto });
         }
       }
@@ -473,7 +475,7 @@ export class Dowodca {
   private obozPod(s: Stan, cel: Osada, skad: Punkt): Punkt | null {
     const o = this.najblizsza(s, cel), daleko = granica(cel.poziom) + BITWA.alarm + PRZED_ALARMEM;
     if (!o || odl(skad, cel) < daleko + 25) return null;
-    const droga = s.drogaZ(o, cel.x, cel.z);
+    const droga = this.podejscie(s, o, cel);
     for (let i = droga.length - 1; i > 0; i--) if (odl(droga[i], cel) >= daleko) return { x: droga[i].x, z: droga[i].z };
     return null;
   }
@@ -560,9 +562,11 @@ export class Dowodca {
     if (obok > idzie) w.wojownik = (w.wojownik ?? 0) + Math.round(obok - idzie);
     return w;
   }
+  /** Którędy pójdzie wojsko: zimą prosto przez zamarzniętą rzekę. */
+  private podejscie(s: Stan, o: Osada, cel: Punkt): Punkt[] { return s.pory.lod ? s.teren.trasa(o.x, o.z + 7, cel.x, cel.z, this.gracz) : s.drogaZ(o, cel.x, cel.z); }
   /** Czy droga do tej osady prowadzi pod murem innej. */
   private poDrodze(s: Stan, cel: Osada, obce: Osada[], stad: Punkt, zPola: boolean): boolean {
-    const o = this.najblizsza(s, zPola ? stad : cel), droga = o ? s.drogaZ(o, cel.x, cel.z) : [];
+    const o = this.najblizsza(s, zPola ? stad : cel), droga = o ? this.podejscie(s, o, cel) : [];
     const obok = obce.filter((q) => q !== cel);
     return droga.some((p) => obok.some((q) => odl(p, q) < granica(q.poziom) + 8));
   }

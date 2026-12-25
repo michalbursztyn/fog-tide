@@ -9,11 +9,13 @@ import { ZNAK, zdrowie } from './panelOddzialow';
 import { ukryty, type Rota } from './pole';
 import type { Stan } from './stan';
 import { BARWY, type Widok } from './widok';
-import { BOSSY, POLE, TIK, type Ktokolwiek } from './zasady';
+import { BOSSY, POLE, TIK, type Ktokolwiek, type Pora } from './zasady';
 
 type RGB = [number, number, number];
 const ZIEMIA: Record<number, RGB> = { [LEGI]: [112, 128, 66], [BOR]: [58, 80, 48], [TOPIEL]: [84, 92, 62], [WRZOS]: [126, 92, 112], [TURNIE]: [134, 134, 132], [POPIEL]: [82, 72, 68], [KOSCI]: [160, 148, 120], [POLANA]: [134, 142, 76] };
-const WODA: RGB = [66, 104, 122];
+const WODA: RGB = [66, 104, 122], LOD: RGB = [150, 186, 204];
+/** Jaki odcień ma ziemia w każdej porze i jak mocno go widać. */
+const ODCIEN: Record<Pora, [RGB, number]> = { wiosna: [[96, 132, 66], 0.12], lato: [[158, 140, 78], 0.16], jesien: [[158, 98, 48], 0.28], zima: [[212, 216, 222], 0.62] };
 /** Kłęby nieodkrytej mgły: miękkie, ciemne plamy, żeby odkryty teren był na małej mapie najjaśniejszy. */
 const kleb = (i: number): RGB => { const x = i % OCZEK, z = Math.floor(i / OCZEK), v = Math.sin(x * 0.31 + Math.sin(z * 0.23) * 2.1) * Math.sin(z * 0.37 + Math.sin(x * 0.19) * 1.7) * 0.5 + Math.sin(x * 0.83 + z * 0.57) * Math.sin(z * 0.71 - x * 0.45) * 0.28; return [66 + v * 17, 78 + v * 18, 88 + v * 18]; };
 const BESTIE_KOLOR = '#d98a5c', LUD_KOLOR = '#d9d2c0';
@@ -23,17 +25,18 @@ export const barwaRoty = (g: number): string => (g === MGLA ? BESTIE_KOLOR : g =
 export class Minimapa {
   private readonly teren = document.createElement('canvas'); private readonly mgla = document.createElement('canvas');
   private wersja = -1; private oczy: number | null = -9 as number | null;
-  private skala = 1; private kat = 0;
+  private skala = 1; private kat = 0; private pora: Pora | null = null;
   /** Obrazek kładziony na mapę, na przykład miejsca, w których można założyć osadę. */
   nakladka: HTMLCanvasElement | null = null;
   constructor(readonly plotno: HTMLCanvasElement, private readonly scena: Scena) { this.mgla.width = this.mgla.height = OCZEK; }
 
   /** Rysuje teren nowej mapy: krainy, tarasy ze światłem od północnego zachodu i wodę. */
   ustaw(s: Stan): void {
-    const { swiat } = s.teren, M = N / 2, c = this.teren; c.width = c.height = M;
+    const { swiat } = s.teren, M = N / 2, c = this.teren; c.width = c.height = M; this.pora = s.pory.teraz;
+    const [odcien, ile] = ODCIEN[this.pora];
     const k = c.getContext('2d')!, d = k.createImageData(M, M);
     for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) {
-      const X = x * 2 + 1, Z = z * 2 + 1, mokro = s.teren.woda(X, Z) > 0.12, p = s.teren.poziom(X, Z), obok = s.teren.poziom(Math.max(0, X - 2), Math.max(0, Z - 2)), q = mokro ? WODA : ZIEMIA[swiat.biomAt(X, Z)];
+      const X = x * 2 + 1, Z = z * 2 + 1, mokro = s.teren.woda(X, Z) > 0.12, p = s.teren.poziom(X, Z), obok = s.teren.poziom(Math.max(0, X - 2), Math.max(0, Z - 2)), z0 = ZIEMIA[swiat.biomAt(X, Z)], q = mokro ? (s.pory.lod ? LOD : WODA) : z0.map((v, i) => v + (odcien[i] - v) * ile);
       const j = mokro ? 1 : (0.74 + p * 0.105) * (p > obok ? 1.32 : p < obok ? 0.56 : 1) + swiat.szlak[Z * N + X] * 0.16;
       for (let i = 0; i < 3; i++) d.data[(z * M + x) * 4 + i] = Math.min(255, q[i] * j);
       d.data[(z * M + x) * 4 + 3] = 255;
@@ -55,6 +58,7 @@ export class Minimapa {
   rysuj(s: Stan, widok: Widok, ja: number, zaznaczone: ReadonlySet<number>, czas: number): void {
     const c = this.plotno, bok = c.clientWidth, gest = Math.min(2, devicePixelRatio || 1);
     if (!bok) return;
+    if (this.pora !== s.pory.teraz) this.ustaw(s);
     if (c.width !== Math.round(bok * gest)) c.width = c.height = Math.round(bok * gest);
     const k = c.getContext('2d')!, { jest } = this.scena, co = Math.cos(jest.obrot), si = Math.sin(jest.obrot), sk = (bok - 6) / (N * (Math.abs(co) + Math.abs(si)));
     this.kat = jest.obrot; this.skala = sk;
@@ -66,6 +70,8 @@ export class Minimapa {
     if (this.nakladka) k.drawImage(this.nakladka, 0, 0, N, N);
     k.lineWidth = 1.2 / sk; k.strokeStyle = 'rgba(233,226,208,.4)'; k.strokeRect(0, 0, N, N); k.restore();
     const kropka = (p: Punkt, r: number, kol: string, obwodka = 'rgba(12,13,12,.85)') => { const [x, y] = na(p); k.beginPath(); k.arc(x, y, r, 0, 6.2832); k.fillStyle = kol; k.fill(); k.lineWidth = 1; k.strokeStyle = obwodka; k.stroke(); };
+    // Zalane brody: czerwone krzyżyki w poprzek rzeki
+    if (s.pory.powodz) for (const b of s.pory.zalewane) if (widok.zna(b)) { const [x, y] = na(b); for (const [kol, gr] of [['#10181c', 4], ['#f0a08c', 2]] as const) { k.strokeStyle = kol; k.lineWidth = gr; k.beginPath(); k.moveTo(x - 3, y - 3); k.lineTo(x + 3, y + 3); k.moveTo(x + 3, y - 3); k.lineTo(x - 3, y + 3); k.stroke(); } }
     for (const l of s.kraina.lokacje) if (widok.zna(l) && (!l.pusta || opis(l).rodzaj === 'lud') && (opis(l).rodzaj !== 'stado' || l.sztuk)) this.lokacja(kropka, l, s);
     for (const o of s.osady) {
       if (!widok.znana(o.gracz, o)) continue;

@@ -72,6 +72,8 @@ export const PROBKI = {
   ryk: () => gotowa(razem(2.1, [tony(2.1, (t) => (72 - t * 14) * (1 + 0.05 * Math.sin(t * 170)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((h) => [h, (h > 3 && h < 8 ? 1.3 : 0.7) / h ** 0.7, 99]), (t) => Math.min(1, t / 0.2) * Math.min(1, (2.1 - t) / 0.9) * (0.72 + 0.28 * Math.sin(t * 178))), 0], [rezonans(2.1, (t) => 520 - t * 130, 1.6, (t) => Math.min(1, t / 0.15) * Math.min(1, (2.1 - t) / 0.9), 22), 0, 1.5]), 0.6),
   zwyciestwo: () => gotowa(razem(5.2, [rog(nuta(50), 1.1), 0, 0.8], [rog(nuta(57), 1.1), 0.7, 0.8], [rog(nuta(62), 2.6), 1.4, 0.8], [rog(nuta(66), 2.6), 1.4, 0.55], [arpeggio([62, 66, 69, 74, 78, 81], 0.12, 3.2), 1.9, 1.2], [beben(62), 0], [beben(62), 0.7], [beben(56), 1.4, 1.2]), 0.6),
   porazka: () => gotowa(razem(5, [rog(nuta(57), 1.3), 0, 0.7], [rog(nuta(53), 1.3), 1, 0.7], [rog(nuta(50), 2.6), 2, 0.8], [beben(50), 0], [beben(50), 1], [beben(44), 2, 1.3]), 0.55),
+  /** Pękający lód: kilka suchych trzasków, a za każdym długi, opadający jęk całej tafli. */
+  lod: () => gotowa(razem(2.4, ...[[0, 1], [0.34, 0.7], [0.5, 0.5], [1.05, 0.85]].flatMap(([od, g], i): [Fala, number, number][] => [[rezonans(0.05, () => 2600 - i * 300, 1.4, gasnie(0.012), 90 + i), od, g], [tony(1.1, (t) => (980 - i * 130) * Math.exp(-t * 3.2) + 95, [[1, 0.5, 0.35], [1.7, 0.25, 0.2]]), od, g * 0.8]])), 0.42),
   ptak1: () => gotowa(ptak(3100, 4, 0.12, 0.25), 0.2),
   ptak2: () => gotowa(ptak(2500, 2, 0.24, -0.18), 0.2),
   ptak3: () => gotowa(ptak(3900, 7, 0.065, 0.1), 0.15),

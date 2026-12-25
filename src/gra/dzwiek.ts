@@ -1,15 +1,18 @@
 // Odtwarza dźwięki: zdarzenia, tło zależne od miejsca i pory, bitwę słyszaną z daleka i cichą muzykę.
 import { BOR, KOSCI, LEGI, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS } from '../mapa/swiat';
 import { czytaj, pisz } from './pamiec';
+import type { Pora } from './zasady';
 import { F, PROBKI, nutaHarfy, type Probka } from './syntezator';
 
 /** Co słychać tam, gdzie patrzy kamera. Wszystko od 0 do 1. */
-export interface Otoczenie { biom: number; blisko: number; woda: number; osada: number; bitwa: number; /** Pożary w pobliżu. */ pozar: number; noc: boolean }
+export interface Otoczenie { biom: number; blisko: number; woda: number; osada: number; bitwa: number; /** Pożary w pobliżu. */ pozar: number; noc: boolean; /** Ile teraz wiosny, lata, jesieni i zimy. */ pora: number[] }
 /** Wiatr w krainie: siła i jasność. */
 const WIATR: Record<number, [number, number]> = { [LEGI]: [0.4, 500], [BOR]: [0.5, 420], [TOPIEL]: [0.35, 330], [WRZOS]: [0.8, 700], [TURNIE]: [1, 950], [POPIEL]: [0.65, 380], [KOSCI]: [0.8, 560], [POLANA]: [0.4, 500] };
 const PTAKI: Record<number, number> = { [LEGI]: 1, [BOR]: 0.9, [TOPIEL]: 0.25, [WRZOS]: 0.5, [TURNIE]: 0.2, [POPIEL]: 0, [KOSCI]: 0.1, [POLANA]: 1 };
 /** Skala muzyki: d-moll bez dźwięków, które mogłyby zgrzytać z podkładem. */
 const SKALA = [50, 53, 55, 57, 60, 62, 65, 67, 69, 72, 74];
+/** Czym odzywa się każda pora: wiosna i lato idą w górę, jesień i zima w dół. */
+const FRAZA: Record<Pora, number[]> = { wiosna: [62, 65, 69, 74], lato: [65, 69, 72, 77], jesien: [69, 65, 64, 62], zima: [74, 69, 65, 62] };
 
 export class Dzwiek {
   private ctx: AudioContext | null = null;
@@ -52,6 +55,12 @@ export class Dzwiek {
     this.ostatnio.set(co, t);
     this.zagraj(this.bufor(co, PROBKI[co]), this.efekty, glosno, 1, strona);
   }
+  /** Nadeszła nowa pora: krótka fraza harfy, a gdy rzeka zamarza albo puszcza, także trzask lodu. */
+  pora(p: Pora): void {
+    if (!this.ctx || !this.ustaw.dzwieki || this.ctx.state !== 'running') return;
+    FRAZA[p].forEach((n, i) => this.zagraj(this.bufor(`h${n}`, () => nutaHarfy(n)), this.efekty, 0.55, 1, (i - 1.5) * 0.2, i * 0.17));
+    if (p === 'zima' || p === 'wiosna') this.graj('lod', 0.9);
+  }
   private petla(co: Probka, glosno: number, jasno?: number): void {
     const c = this.ctx!;
     let p = this.petle[co];
@@ -73,14 +82,15 @@ export class Dzwiek {
     if (!this.ctx || this.ctx.state !== 'running') return;
     this.czas += dt;
     if (this.ustaw.dzwieki) {
-      const [sila, jasno] = WIATR[o.biom] ?? [0.5, 500], podmuch = 0.65 + 0.35 * Math.sin(this.czas * 0.23) * Math.sin(this.czas * 0.081 + 2);
-      this.petla('wiatr', sila * podmuch * (0.45 + 0.55 * (1 - o.blisko)), jasno * (0.7 + 0.6 * podmuch));
-      this.petla('woda', o.woda * o.blisko * 0.5); this.petla('ogien', Math.max(o.osada * o.blisko * 0.32, o.pozar));
+      const [, lato, jesien, zima] = o.pora, [sila, jasno] = WIATR[o.biom] ?? [0.5, 500], podmuch = 0.65 + 0.35 * Math.sin(this.czas * 0.23) * Math.sin(this.czas * 0.081 + 2);
+      this.petla('wiatr', (sila + zima * 0.35) * podmuch * (0.45 + 0.55 * (1 - o.blisko)), jasno * (0.7 + 0.6 * podmuch) * (1 + zima * 0.35));
+      this.petla('woda', o.woda * o.blisko * 0.5 * (1 - zima * 0.88)); this.petla('ogien', Math.max(o.osada * o.blisko * 0.32, o.pozar));
       if ((this.doGlosu -= dt) <= 0) {
         this.doGlosu = 1.5 + this.los() * 6;
-        const g = o.blisko * (0.4 + this.los() * 0.6), strona = this.los() * 1.6 - 0.8, chce = this.los();
+        const g = o.blisko * (0.4 + this.los() * 0.6), strona = this.los() * 1.6 - 0.8, chce = this.los() + jesien * 0.35 + zima * 0.72;
         if (o.biom === TOPIEL && chce < 0.6) this.zagraj(this.bufor('zaba', PROBKI.zaba), this.tlo, g, 0.85 + this.los() * 0.4, strona);
         else if (o.noc) { if (chce < 0.12) this.zagraj(this.bufor('sowa', PROBKI.sowa), this.tlo, g, 0.95 + this.los() * 0.1, strona); else if (PTAKI[o.biom] > 0.2) this.zagraj(this.bufor('swierszcz', PROBKI.swierszcz), this.tlo, g, 0.94 + this.los() * 0.12, strona); }
+        else if (lato && PTAKI[o.biom] > 0.2 && this.los() < lato * 0.4) this.zagraj(this.bufor('swierszcz', PROBKI.swierszcz), this.tlo, g * 0.8, 0.94 + this.los() * 0.12, strona);
         else if (chce < (PTAKI[o.biom] ?? 0)) { const k = (['ptak1', 'ptak2', 'ptak3'] as const)[Math.floor(this.los() * 3)]; this.zagraj(this.bufor(k, PROBKI[k]), this.tlo, g * 0.8, 0.88 + this.los() * 0.3, strona); }
       }
       // Bitwa brzęczy nierówno; im jest bliżej i im większe zbliżenie, tym głośniej

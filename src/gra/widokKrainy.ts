@@ -69,7 +69,7 @@ export class WidokKrainy {
   /** Gdzie mgła ma się podnieść w tej klatce: tam, gdzie są bossy. */
   opary: { x: number; z: number; r: number; h: number }[] = [];
 
-  constructor(private readonly s: Stan, private readonly rysuj: Rysuj, private readonly barwy: string[], /** Na jakiej wysokości stoi budynek: na pochyłości pole leży na podmurówce. */ private readonly poziom: (b: Punkt & { id: number }) => number) {
+  constructor(private readonly s: Stan, private readonly rysuj: Rysuj, private readonly barwy: string[], /** Na jakiej wysokości stoi budynek: na pochyłości pole leży na podmurówce. */ private readonly poziom: (b: Punkt & { id: number }) => number, /** Na czym stoi wóz: na ziemi albo na tratwie. */ private readonly podWozem: (p: Punkt & { kat: number }) => number) {
     const { swiat, chodliwe } = s.teren;
     for (let i = 0; i < 900 && this.ptaki.length < 46; i++) {
       const p = { x: 8 + hash(i, 1, swiat.seed + 77) * (N - 16), z: 8 + hash(i, 2, swiat.seed + 77) * (N - 16) };
@@ -154,8 +154,8 @@ export class WidokKrainy {
     }
   }
   private kolumna(q: Oddzial, ile: number, czolo: ReturnType<typeof naDrodze>): void {
-    const konno = this.s.kraina.ma(q.gracz, 'konie'), { podNogami } = this.s.teren, towar = q.cel === 'lup' || q.lup.material || q.lup.zywnosc || q.wiezie || q.towar;
-    if (towar) this.rysuj('woz', czolo.x, podNogami.call(this.s.teren, czolo.x, czolo.z), czolo.z, czolo.kat, 1.05, this.barwy[q.gracz], 1, 0, { faza: krokow('woz', 1.05, ile), chod: 0.5, poza: ile / 1.05 });
+    const konno = this.s.kraina.ma(q.gracz, 'konie'), towar = q.cel === 'lup' || q.lup.material || q.lup.zywnosc || q.wiezie || q.towar;
+    if (towar) this.rysuj('woz', czolo.x, this.podWozem(czolo), czolo.z, czolo.kat, 1.05, this.barwy[q.gracz], 1, 0, { faza: krokow('woz', 1.05, ile), chod: 0.5, poza: ile / 1.05 });
     const zolnierze = lista(q.wojsko), woj = zolnierze.length, razem = woj + q.ludzie + (q.lup.ludzie ?? 0);
     for (let i = 0; i < razem; i++) {
       const p = naDrodze(q.droga, Math.max(0, ile - (towar ? 3.2 : 0) - Math.floor(i / 2) * (konno ? 2.4 : 1.3))), b = (i % 2 ? 0.6 : -0.6) * (razem > 1 ? 1 : 0) + (hash(i, q.id, 4) - 0.5) * 0.4;

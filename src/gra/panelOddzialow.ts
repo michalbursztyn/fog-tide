@@ -1,7 +1,7 @@
 // Pasek zaznaczonych oddziałów: kto to, w jakim jest stanie, na co się nadaje i co można mu kazać.
 import { duza, odmiana, proc, zolnierzy } from './napisy';
-import { zycie, type Rota } from './pole';
-import { JEDNOSTKI, LESNICZOWKA, PLATNERZ, POLE, PROPORZEC, TROFEUM, WALKA, WETERAN, type Jednostka, type Ktokolwiek } from './zasady';
+import { ukryty, zycie, type Rota } from './pole';
+import { JEDNOSTKI, LESNICZOWKA, OPARY, PLATNERZ, POLE, PROPORZEC, TROFEUM, WALKA, WETERAN, type Jednostka, type Ktokolwiek } from './zasady';
 
 /** Znaki rodzajów wojska: te same na pasku, na chorągiewkach i przy szkoleniu. */
 export const ZNAK: Record<Ktokolwiek, string> = {
@@ -44,7 +44,7 @@ export const JAK: Record<Jednostka, string> = {
 };
 /** Jaka część zdrowia została oddziałowi. */
 export const zdrowie = (roty: Rota[]): number => { let ma = 0, moze = 0; for (const q of roty) for (const u of q.ludzie) { ma += u.hp; moze += zycie(q.kto); } return moze ? Math.min(1, ma / moze) : 0; };
-const co = (q: Rota): string => (q.faza === 'walczy' ? 'walczy' : q.odwrot ? 'wycofuje się' : q.faza === 'idzie' ? (q.cel?.co === 'budynek' ? 'idzie z ogniem' : q.cel ? 'idzie do ataku' : 'idzie') : q.straz ? 'na straży' : q.cel?.co === 'budynek' ? 'podkłada ogień' : q.ukryta ? 'ukryty w lesie' : 'stoi');
+const co = (q: Rota): string => (q.faza === 'walczy' ? 'walczy' : q.odwrot ? 'wycofuje się' : q.faza === 'idzie' ? (q.cel?.co === 'budynek' ? 'idzie z ogniem' : q.cel ? 'idzie do ataku' : q.wMgle ? 'idzie we mgle' : 'idzie') : q.straz ? 'na straży' : q.cel?.co === 'budynek' ? 'podkłada ogień' : q.ukryta ? 'ukryty w lesie' : q.wMgle ? 'ukryty we mgle' : 'stoi');
 const PRZYCISKI: [string, string, string, string][] = [
   ['stoj', 'Stój', 'F', 'Zatrzymuje oddziały tam, gdzie są'],
   ['polowa', 'Połowa', 'X', 'Zostawia zaznaczoną połowę wojska, a samotny oddział dzieli na dwa'],
@@ -62,7 +62,7 @@ export function panelOddzialow(roty: Rota[], naCzas: (q: Rota) => string, niesie
   const oddzial = (q: Rota) => { const z = zdrowie([q]); return `<button data-rota="${q.id}" title="${duza(JEDNOSTKI[q.kto].nazwa[1])}: ${q.ludzie.length}, zdrowie ${proc(z)}, ${co(q)}${niesie(q) ? `, niesie: ${niesie(q)}` : ''}${naCzas(q)}" class="${q.faza === 'walczy' ? 'walczy' : ''} ${niesie(q) ? 'niesie' : ''}">${ikona(q.kto)}<b>${q.ludzie.length}</b><i style="width:${Math.round(z * 100)}%" class="${z < 0.4 ? 'zle' : ''}"></i></button>`; };
   const tytul = jeden && roty.length === 1 ? duza(odmiana(n, ...JEDNOSTKI[jeden].nazwa)) : `${odmiana(roty.length, 'oddział', 'oddziały', 'oddziałów')}, ${zolnierzy(n)}`;
   const nosi = roty.map(niesie).find(Boolean), nowe = wyposazenie(roty);
-  const rada = nosi ? `Niesie: ${nosi}. Idzie o ${proc(1 - TROFEUM.wolniej)} wolniej, a gdy przegra, trofeum weźmie zwycięzca. Reszta niech idzie razem z nim.` : roty.every((q) => q.ukryta) ? `Rywal nie widzi tu nikogo, dopóki sam nie podejdzie na ${LESNICZOWKA.zdradza} m. Sami z siebie nie ruszą: czekają na Twój rozkaz albo na wroga tuż obok.` : jeden && JAK[jeden] ? JAK[jeden] : 'Przeciągnij prawym przyciskiem, a staną w linii: piechota z przodu, strzelcy za nią, konni na skrzydłach.';
+  const rada = nosi ? `Niesie: ${nosi}. Idzie o ${proc(1 - TROFEUM.wolniej)} wolniej, a gdy przegra, trofeum weźmie zwycięzca. Reszta niech idzie razem z nim.` : roty.every((q) => q.ukryta) ? `Rywal nie widzi tu nikogo, dopóki sam nie podejdzie na ${LESNICZOWKA.zdradza} m. Sami z siebie nie ruszą: czekają na Twój rozkaz albo na wroga tuż obok.` : roty.every(ukryty) ? `Jesienna mgła w dolinie ukrywa ten oddział, także w marszu. Zdradzi go obcy żołnierz albo budynek bliżej niż ${OPARY.zdradza} m i światło latarni.` : jeden && JAK[jeden] ? JAK[jeden] : 'Przeciągnij prawym przyciskiem, a staną w linii: piechota z przodu, strzelcy za nią, konni na skrzydłach.';
   return `<div class="kto"><b>${tytul}</b><small>${robi.join(', ')}, zdrowie ${proc(zdrowie(roty))}</small>${nowe.length ? `<small class="nowe" title="Zbroja: +${proc(PLATNERZ.zycie - 1)} wytrzymałości. Weteran: +${proc(WETERAN.atak - 1)} siły ciosu. Proporzec: +${proc(PROPORZEC.razy - 1)} siły ciosu wszystkich w pobliżu.">${nowe.join(', ')}</small>` : ''}</div><div class="roty">${roty.map(oddzial).join('')}</div><div class="rozkazy">${PRZYCISKI.map(([a, t, k, o]) => `<button data-w="${a}" title="${o} (${k})">${t}<kbd>${k}</kbd></button>`).join('')}</div><p>${rada}</p>`;
 }
 /** Krótko o oddziale pod kursorem. */

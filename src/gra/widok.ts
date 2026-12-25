@@ -78,9 +78,10 @@ export class Widok {
   constructor(private readonly scena: Scena, private readonly s: Stan) {
     this.podglad.userData.bezCienia = true;
     scena.scene.add(this.grupa, this.podglad);
-    this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY, (b) => this.stoi.get(`b${b.id}`)?.y ?? s.teren.podNogami(b.x, b.z));
+    this.tyczki = this.zrobTyczki();
+    this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY, (b) => this.stoi.get(`b${b.id}`)?.y ?? s.teren.podNogami(b.x, b.z), (p) => this.naTratwie(p));
     this.pozary = new WidokOgnia(s, this.rysuj.bind(this));
-    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'belt', 'pocisk', 'smola', 'glaz', 'trebuszRamie', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...NOSZONE, ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
+    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'belt', 'pocisk', 'smola', 'glaz', 'trebuszRamie', 'tyczka', 'tratwa', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...NOSZONE, ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
       const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, this.material(g), NAJWIECEJ);
       m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
       this.grupa.add(m); this.tlum.set(f, { m, ile: 0, ruch: g.hasAttribute('aStaw') ? (g.getAttribute('aCap') as THREE.InstancedBufferAttribute) : null });
@@ -112,6 +113,7 @@ export class Widok {
   get oczy(): number | null { return this.kraina.oczy; }
   set oczy(g: number | null) { if (this.kraina.oczy === g) return; this.kraina.oczy = g; this.wersjaMgly = -1; this.wersja = -1; }
   /** Czy to miejsce teraz widać i czy gracz już tam był. */
+  private readonly tyczki: { x: number; y: number; z: number; kat: number }[];
   widzi(p: Punkt): boolean { return this.kraina.widzi(p); }
   zna(p: Punkt): boolean { return this.kraina.zna(p); }
   /** Czy gracz wie, że stoi tu ta osada albo ten budynek. Swoje zna zawsze. */
@@ -549,6 +551,27 @@ export class Widok {
     for (let i = 1; i < n; i++) if (!this.wolno({ x: a.x + ((b.x - a.x) * i) / n, z: a.z + ((b.z - a.z) * i) / n })) return false;
     return true;
   }
+  /** Na czym stoi wóz: przez bród zalany wiosną przeprawia go tratwa. */
+  naTratwie(p: Punkt & { kat: number }): number {
+    const { teren, pory } = this.s;
+    if (!pory.powodz || teren.woda(p.x, p.z) < 0.05 || !pory.wZalewanym(p)) return teren.podNogami(p.x, p.z);
+    const y = teren.lustro(p.x, p.z) + 0.24; this.rysuj('tratwa', p.x, y, p.z, p.kat, 1); return y + 0.2;
+  }
+  /** Tyczki z wiechą po obu stronach każdego brodu, który zalewa wiosna. */
+  private zrobTyczki(): { x: number; y: number; z: number; kat: number }[] {
+    const { teren, pory } = this.s, { nurt } = teren.swiat;
+    // Bród ma być widać: trzciny rosną obok, a nie na samym przejściu
+    for (const b of teren.swiat.brody) this.scena.wykos(b.x, b.z, 6.5);
+    return pory.zalewane.flatMap((b) => {
+      const i = nurt.reduce((n, q, k) => (Math.hypot(q.x - b.x, q.z - b.z) < Math.hypot(nurt[n].x - b.x, nurt[n].z - b.z) ? k : n), 0), a = nurt[Math.max(0, i - 2)], c = nurt[Math.min(nurt.length - 1, i + 2)], kat = Math.atan2(c.z - a.z, c.x - a.x), out: { x: number; y: number; z: number; kat: number }[] = [];
+      for (const strona of [-1, 1]) for (const bok of [-3.4, 3.4]) for (let d = 1; d < 16; d += 0.4) {
+        const x = b.x + Math.cos(kat) * bok - Math.sin(kat) * strona * d, z = b.z + Math.sin(kat) * bok + Math.cos(kat) * strona * d;
+        if (teren.woda(x, z) > 0) continue;
+        this.scena.oczysc(x, z, 1.6); out.push({ x, y: teren.swiat.wys(x, z), z, kat: kat + (strona * Math.PI) / 2 }); break;
+      }
+      return out;
+    });
+  }
   private rysuj(co: string, x: number, y: number, z: number, kat: number, skala = 1, barwa?: string, jasnosc = 1, wznosi = 0, ruch?: Ruch): void {
     const t = this.tlum.get(co)!;
     if (t.ile >= NAJWIECEJ) return;
@@ -589,7 +612,7 @@ export class Widok {
     for (const w of s.wyprawy) {
       const ile = w.przeszla + s.kraina.predkosc(w.gracz) * reszta, woz = naDrodze(w.droga, ile);
       if (!this.widzi(woz)) continue;
-      this.rysuj('woz', woz.x, s.teren.podNogami(woz.x, woz.z), woz.z, woz.kat, 1.1, BARWY[w.gracz], 1, 0, { faza: krokow('woz', 1.1, ile), chod: 0.5, poza: ile / 1.1 });
+      this.rysuj('woz', woz.x, this.naTratwie(woz), woz.z, woz.kat, 1.1, BARWY[w.gracz], 1, 0, { faza: krokow('woz', 1.1, ile), chod: 0.5, poza: ile / 1.1 });
       for (let i = 0; i < w.ludzie; i++) {
         const p = naDrodze(w.droga, Math.max(0, ile - 3.4 - Math.floor(i / 2) * 1.3)), b = (i % 2 ? 0.6 : -0.6) + (hash(i, w.id, 4) - 0.5) * 0.5, x = p.x - Math.sin(p.kat) * b, z = p.z + Math.cos(p.kat) * b, ruch: Ruch = { faza: krokow('osadnik', 1.15, ile) + i * 1.3, chod: 1 };
         this.rysuj('osadnik', x, s.teren.podNogami(x, z) - bieg('osadnik', 1.15, ruch), z, p.kat, 1.15, BARWY[w.gracz], 1, 0, ruch);
@@ -601,8 +624,9 @@ export class Widok {
       if (sz.dlugosc < 4) continue;
       const t = ((s.czas + reszta) * 3 + (i * sz.dlugosc * 2) / n) % (sz.dlugosc * 2), tam = t < sz.dlugosc, p = naDrodze(sz.droga, tam ? t : sz.dlugosc * 2 - t);
       if (!this.widzi(p)) continue;
-      this.rysuj('woz', p.x, s.teren.podNogami(p.x, p.z), p.z, p.kat + (tam ? 0 : Math.PI), 1, BARWY[s.osada(sz.z).gracz], 1, 0, { faza: krokow('woz', 1, t), chod: 0.5, poza: t });
+      this.rysuj('woz', p.x, this.naTratwie(p), p.z, p.kat + (tam ? 0 : Math.PI), 1, BARWY[s.osada(sz.z).gracz], 1, 0, { faza: krokow('woz', 1, t), chod: 0.5, poza: t });
     }
+    for (const q of this.tyczki) if (this.zna(q)) this.rysuj('tyczka', q.x, q.y, q.z, q.kat, 1.2);
     this.las(dt, zmiana || odkryto);
     this.kraina.klatka(dt, reszta, blisko);
     this.pokazKregi();

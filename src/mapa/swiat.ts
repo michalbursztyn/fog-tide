@@ -9,6 +9,9 @@ export const POZIOMY = [0, 4.5, 10, 16.5, 24];
 export const WODA = -0.4;
 
 export const LEGI = 0, BOR = 1, TOPIEL = 2, WRZOS = 3, TURNIE = 4, POPIEL = 5, KOSCI = 6, POLANA = 7, BIOMOW = 8;
+/** Dolina: najniższy taras i ziemia bliżej rzeki niż tyle metrów. Jesienią leży w niej mgła. */
+export const NAD_RZEKA = 30;
+export const wDolinie = (w: Pick<Swiat, 'poziom' | 'rzeka'>, i: number): boolean => w.poziom[i] === 0 || w.rzeka[i] < NAD_RZEKA;
 export const NAZWY = ['Łęgi', 'Stary Bór', 'Topielisko', 'Wrzosowiska', 'Turnie', 'Popielisko', 'Kościska', 'Polana'];
 
 export interface Punkt { x: number; z: number }

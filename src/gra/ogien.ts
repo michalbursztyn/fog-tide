@@ -28,7 +28,7 @@ export class Ogien {
   /** Czy da się to teraz podpalić. */
   palny(b: Budynek): boolean { return !b.budowa && !b.ogien && !this.s.niepalny(b); }
   /** Ile osobosekund trwa podłożenie ognia pod ten budynek. */
-  trzeba(b: Budynek): number { return OGIEN.podklada * (this.s.dachowki(b) ? DACHOWKI : 1); }
+  trzeba(b: Budynek): number { return (OGIEN.podklada * (this.s.dachowki(b) ? DACHOWKI : 1)) / this.s.pory.susza.szybciej; }
   /** Studnia, która pilnuje tego miejsca. */
   studnia(g: number, p: Punkt): Budynek | undefined { return this.s.budynki.find((b) => b.rodzaj === 'studnia' && !b.budowa && odl(b, p) <= STUDNIA_SIEGA && this.s.osada(b.osada).gracz === g); }
   /** Czy pod budynkiem kręci się wróg: wtedy nikt nie wyjdzie gasić ani odbudowywać. */
@@ -43,8 +43,8 @@ export class Ogien {
   }
   /** Palne sąsiedztwo: na co przeskoczy ogień z tego budynku, jeśli nikt go nie ugasi. */
   obok(b: Budynek): Budynek[] {
-    const o = obrysBudynku(b);
-    return this.s.budynki.filter((q) => q !== b && this.palny(q) && Math.abs(q.x - b.x) + Math.abs(q.z - b.z) < 16 && odstep(o, obrysBudynku(q)) <= OGIEN.przeskok && !this.s.dachowki(q) && !this.studnia(this.s.osada(q.osada).gracz, q));
+    const o = obrysBudynku(b), siega = OGIEN.przeskok * this.s.pory.susza.dalej;
+    return this.s.budynki.filter((q) => q !== b && this.palny(q) && Math.abs(q.x - b.x) + Math.abs(q.z - b.z) < 20 && odstep(o, obrysBudynku(q)) <= siega && !this.s.dachowki(q) && !this.studnia(this.s.osada(q.osada).gracz, q));
   }
   /** Miejsce, na którym staje podpalacz: na polu, a przy domu tuż pod ścianą, po tej stronie, z której przyszedł. */
   przy(b: Budynek, z: Punkt): Punkt {

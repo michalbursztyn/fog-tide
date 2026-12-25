@@ -3,7 +3,7 @@ import { BRYLY } from './bryly';
 import { atlas } from './duszki';
 import { MALUNEK, U, WODA, cienRzeczy, drobiny, malowanie, mgla, naEkran, obraz, rzecz, teren, trawa, woda } from './material';
 import { rozsyp } from './rozsyp';
-import { G, N, lin, type Swiat } from './swiat';
+import { G, N, lin, wDolinie, type Swiat } from './swiat';
 import { hash, ramp } from './szum';
 
 const half = THREE.DataUtils.toHalfFloat, DALEKO = 920, ODSUN = 450, BLISKO = 1;
@@ -15,6 +15,11 @@ export const PORY: Pora[] = [
   { nazwa: 'Noc', kat: [0.55, 0.66, -0.12], slonce: [0.40, 0.56, 0.84], niebo: [0.115, 0.165, 0.27], dol: [0.05, 0.06, 0.09], chmury: 0.5, swiec: 1.25, haze: [0.022, 0.034, 0.055], hz: 0.017, mgSl: [0.09, 0.125, 0.18], mgCi: [0.032, 0.046, 0.072], mgGl: [0.010, 0.014, 0.024], cienie: [0.92, 1.0, 1.12], swiatla: [0.98, 1.0, 1.04], eksp: 1.25, nas: 0.76 },
 ];
 const v3 = (a: RGB) => new THREE.Vector3(...a);
+/** Gdzie jesienią leży mgła, z miękkim brzegiem. */
+function doliny(w: Swiat): Float32Array {
+  let a = new Float32Array(N * N); for (let i = 0; i < N * N; i++) a[i] = wDolinie(w, i) ? 1 : 0;
+  const R = 3; for (const [dx, dz] of [[1, 0], [0, 1]]) { const b = new Float32Array(N * N); for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -R; k <= R; k++) s += a[Math.min(N - 1, Math.max(0, z + dz * k)) * N + Math.min(N - 1, Math.max(0, x + dx * k))]; b[z * N + x] = s / (2 * R + 1); } a = b; } return a;
+}
 
 export class Scena {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera = new THREE.OrthographicCamera(-1, 1, 1, -1, BLISKO, DALEKO);
@@ -51,13 +56,13 @@ export class Scena {
     const R = (this.rozsypane = rozsyp(w)); this.tekstury(w, R); this.ziemia(w); this.wody(w); this.rzeczy(R); this.trawnik(R); this.oznacz(w); this.mMal?.dispose(); this.mMal = malowanie(new THREE.Vector3(w.znaki[5].x, w.znaki[5].z, 0)); this.quadPass(this.mMal, this.gRT); this.ustawPore(this.pora);
   }
   private tekstury(w: Swiat, R: ReturnType<typeof rozsyp>): void {
-    const S = N * 2, H = new Uint16Array(S * S * 2), hf = new Float32Array(S * S), M = new Uint8Array(S * S * 4), li = new Float32Array(S * S); for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const h = w.wys((x + 0.5) / 2, (z + 0.5) / 2); hf[z * S + x] = h; H[(z * S + x) * 2] = half(h); H[(z * S + x) * 2 + 1] = half(Math.max(h, w.wodaH[z * G + x])); }
+    const S = N * 2, H = new Uint16Array(S * S * 4), dol = doliny(w), hf = new Float32Array(S * S), M = new Uint8Array(S * S * 4), li = new Float32Array(S * S); for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const h = w.wys((x + 0.5) / 2, (z + 0.5) / 2); hf[z * S + x] = h; const i = (z * S + x) * 4; H[i] = half(h); H[i + 1] = half(Math.max(h, w.wodaH[z * G + x])); H[i + 2] = half(dol[(z >> 1) * N + (x >> 1)]); }
     for (const q of R.sciolka) { const r = q.r * 2; for (let z = Math.max(0, (q.z * 2 - r) | 0); z < Math.min(S, q.z * 2 + r); z++) for (let x = Math.max(0, (q.x * 2 - r) | 0); x < Math.min(S, q.x * 2 + r); x++) { const d = Math.hypot(x + 0.5 - q.x * 2, z + 0.5 - q.z * 2) / r; if (d < 1) li[z * S + x] += q.sila * (1 - d * d) * 0.85; } }
     const B = 7, sat = new Float64Array((S + 1) * (S + 1)); for (let z = 0; z < S; z++) { let s = 0; for (let x = 0; x < S; x++) { s += hf[z * S + x]; sat[(z + 1) * (S + 1) + x + 1] = sat[z * (S + 1) + x + 1] + s; } }
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const i = z * S + x, a = Math.max(0, x - B), b = Math.min(S, x + B + 1), c = Math.max(0, z - B), d = Math.min(S, z + B + 1), sr = (sat[d * (S + 1) + b] - sat[c * (S + 1) + b] - sat[d * (S + 1) + a] + sat[c * (S + 1) + a]) / ((b - a) * (d - c)), wd = w.wodaH[z * G + x], sc = Math.min(1, li[i]); M[i * 4] = sc * 255; M[i * 4 + 1] = Math.min(1, lin(w.szlak, (x + 0.5) / 2, (z + 0.5) / 2) * 1.5) * 255; M[i * 4 + 2] = wd > -50 ? ramp(0.75, 0.05, hf[i] - wd) * 255 : 0; M[i * 4 + 3] = Math.max(0.42, 1 - Math.max(0, sr - hf[i]) * 0.2) * (1 - sc * 0.22) * 255; }
     const gl = new Uint16Array(N * N * 4), gf = new Float32Array(N * N * 4); for (const q of R.swiatla) for (let z = Math.max(0, (q.z - q.r) | 0); z < Math.min(N, q.z + q.r); z++) for (let x = Math.max(0, (q.x - q.r) | 0); x < Math.min(N, q.x + q.r); x++) { const d = Math.hypot(x + 0.5 - q.x, z + 0.5 - q.z) / q.r; if (d < 1) { const v = (1 - d * d) ** 2, i = (z * N + x) * 4; for (let c = 0; c < 3; c++) gf[i + c] += q.kol[c] * v; gf[i + 3] = q.y / 40; } } for (let i = 0; i < gl.length; i++) gl[i] = half(gf[i]); this.maska = M; this.blask = { baza: gf, gl };
     const T = (u: { value: THREE.Texture | null }, d: BufferSource, n: number, f: THREE.PixelFormat, t: THREE.TextureDataType, flt: THREE.MagnificationTextureFilter) => { u.value?.dispose(); const x = new THREE.DataTexture(d as never, n, n, f, t); x.minFilter = x.magFilter = flt; x.unpackAlignment = 1; x.needsUpdate = true; u.value = x; };
-    const bi = new Uint8Array(N * N * 4); w.biom.forEach((b, i) => (bi[i * 4] = b)); T(U.tBiom, bi, N, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.NearestFilter); T(U.tH, H, S, THREE.RGFormat, THREE.HalfFloatType, THREE.LinearFilter); T(U.tMask, M, S, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter); T(U.tGlow, gl, N, THREE.RGBAFormat, THREE.HalfFloatType, THREE.LinearFilter);
+    const bi = new Uint8Array(N * N * 4); w.biom.forEach((b, i) => (bi[i * 4] = b)); T(U.tBiom, bi, N, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.NearestFilter); T(U.tH, H, S, THREE.RGBAFormat, THREE.HalfFloatType, THREE.LinearFilter); T(U.tMask, M, S, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter); T(U.tGlow, gl, N, THREE.RGBAFormat, THREE.HalfFloatType, THREE.LinearFilter);
   }
   private ziemia(w: Swiat): void {
     const h = w.h, H = (x: number, z: number) => h[Math.min(G - 1, Math.max(0, z)) * G + Math.min(G - 1, Math.max(0, x))], Q = 64;
@@ -102,6 +107,14 @@ export class Scena {
     for (const p of w.podejscia) { const g = new THREE.BufferGeometry(), v: number[] = [], n = 8; for (let i = 0; i < n; i++) for (const [t, s] of [[i, -1], [i, 1], [i + 1, -1], [i + 1, -1], [i, 1], [i + 1, 1]]) { const l = (t / n - 0.5) * p.dl, x = p.x + p.nx * l - p.nz * s * 0.8, z = p.z + p.nz * l + p.nx * s * 0.8; v.push(x, w.wys(x, z) + 0.3, z); } g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); this.znaczniki.add(new THREE.Mesh(g, a)); }
     this.znaczniki.traverse((o) => (o.userData.bezCienia = true));
   }
+
+  /** Pora roku w obrazie: ile w nim wiosny, lata, jesieni i zimy. Cienie zmieniają się dopiero, gdy pora już nadeszła, bo wtedy drzewa są gołe albo znów w liściach. */
+  poraRoku(p: readonly number[]): void {
+    const u = U.uPory.value; if (u.x === p[0] && u.y === p[1] && u.z === p[2] && u.w === p[3]) return;
+    const lisci = u.w; u.set(p[0], p[1], p[2], p[3]); if (lisci !== p[3] && (p[3] === 0 || p[3] === 1)) this.ustawPore(this.pora);
+  }
+  /** Brody, które zalewa wiosenna woda. */
+  zalewane(l: { x: number; z: number }[], r: number): void { U.uZalane.value.forEach((v, i) => (l[i] ? v.set(l[i].x, l[i].z, r, 1) : v.set(0, 0, 1, 0))); }
 
   ustawPore(i: number): void {
     this.pora = i; const p = PORY[i], d = v3(p.kat).normalize(); U.uSunDir.value.copy(d); U.uSunCol.value.set(...p.slonce); U.uSkyCol.value.set(...p.niebo); U.uGndCol.value.set(...p.dol); U.uChmury.value = p.chmury; U.uSwiec.value = p.swiec; this.O.uHaze.value.set(...p.haze); this.O.uHz.value = p.hz; this.O.uCienie.value.set(...p.cienie); this.O.uSwiatla.value.set(...p.swiatla); this.O.uEksp.value = p.eksp; this.O.uNas.value = p.nas; this.F.uMgSl.value.set(...p.mgSl); this.F.uMgCi.value.set(...p.mgCi); this.F.uMgGl.value.set(...p.mgGl); this.cienie(d);
@@ -153,8 +166,9 @@ export class Scena {
     });
   }
   /** Usuwa drzewa, głazy i trawę w kole. */
-  oczysc(x: number, z: number, r: number): void {
-    this.przerzedz(x, z, r + 1);
+  oczysc(x: number, z: number, r: number): void { this.przerzedz(x, z, r + 1); this.wykos(x, z, r); }
+  /** Usuwa w kole samą trawę i trzciny. */
+  wykos(x: number, z: number, r: number): void {
     this.wKole(this.kepy, x, z, r, (q) => { const a = q.g.getAttribute('aD') as THREE.InstancedBufferAttribute; a.setXY(q.i, 0, 0); a.needsUpdate = true; });
   }
   /** Wydeptana ziemia wzdłuż odcinka; siła 0,6 to goła ścieżka. */

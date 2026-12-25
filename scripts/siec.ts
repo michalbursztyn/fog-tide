@@ -7,6 +7,7 @@ import { hash } from '../src/mapa/szum';
 import { Bot } from '../src/gra/bot';
 import { budynekGrodu, podOstrzalem, radaGrodu, rzedyGrodu } from '../src/gra/panelOdnog';
 import { oferty, panelTrofeum, radaTrofeow, rzedyNagrody, trofeaOsady, trofeaRywala } from '../src/gra/panelTrofeow';
+import { kalendarz, opisPola, radaPory, spichlerz } from '../src/gra/panelPory';
 import { radaUlepszen, ulepszenie } from '../src/gra/panelUlepszen';
 import { Partia, Powtorka, odcisk, type Zapis } from '../src/gra/partia';
 import type { Rozkaz, Stan } from '../src/gra/stan';
@@ -44,6 +45,7 @@ function pytaj(s: Stan, n: number): void {
   s.grody.przejscia(g); s.grody.bezSkarbu(g); s.grody.wolnych(o); if (b) s.grody.cel(o, b);
   for (const t of s.trofea.lista) { panelTrofeum(s, g, t, moi.slice(0, 2)); s.czemuNie(g, { typ: 'przynies', trofeum: t.id, osada: o.id, roty: ids }); }
   if (b) { const p = s.osada(b.osada); rzedyNagrody(s, p, b.rodzaj, b); rzedyGrodu(s, p, b.rodzaj, b); }
+  kalendarz(s); spichlerz(s, g); radaPory(s, g); opisPola(s); s.pory.naZime(g); s.pory.naRok(g); s.pory.wObrazie(); s.wrocaNaPola(o);
   budynekGrodu(s, o); podOstrzalem(s, o); radaGrodu(s, g, os); for (const r of ['trebusz', 'wrota'] as Rodzaj[]) rzedyGrodu(s, o, r, { x, z });
   // Pytanie o rozebranie schodów na chwilę zamyka drogi i liczy je od nowa: najłatwiej tu o ślad w stanie gry
   if (b && n % 5 === 0) s.czemuNie(s.osada(b.osada).gracz, { typ: 'rozbierz', budynek: b.id });

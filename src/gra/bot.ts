@@ -10,7 +10,7 @@ import { wSrodku } from './palisada';
 import { DZIEDZINIEC, type Budynek, type Osada, type Stan } from './stan';
 import { samObrot } from './ukladanie';
 import { ile } from './walka';
-import { BUDYNEK_ODNOGI, BUDYNKI, DOZYNKI, GABLOTY, NAGRODY, PSIARNIA, DLUGI_DOM, DRZEW_NA_DRWALA, GLEBSZY_WYKOP, KAMIENIARZE, MURY, PIEKARNIA, PRZEWOZNICY, TROJPOLOWKA, STUDNIA_SIEGA, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, WIEZA_SIEGA, ZIEMIA, ZOSTAJE, odnogi, type Kierunek, type Odnoga, type Oferta, type Rodzaj, type Ulepszenie } from './zasady';
+import { BUDYNEK_ODNOGI, BUDYNKI, DOZYNKI, GABLOTY, NAGRODY, PSIARNIA, DLUGI_DOM, DRZEW_NA_DRWALA, GLEBSZY_WYKOP, KAMIENIARZE, MURY, PIEKARNIA, PRZEWOZNICY, TROJPOLOWKA, STUDNIA_SIEGA, KAPITULACJA, KIERUNKI, KOMPANIA, KURS, NAJMNIEJ_LUDZI, ODNOG, ODNOGI, PASTWISKA, POZIOMY_OSADY, WIEZ, WIEZA_SIEGA, ZIEMIA, ZOSTAJE, odnogi, ZAPAS_NA_ZIME, type Kierunek, type Odnoga, type Oferta, type Rodzaj, type Ulepszenie } from './zasady';
 
 export interface Plan {
   /** Kierunek kolejnych osad. Dalsze bot dobiera sam, a w stylu innym niż `rozwoj` powtarza ostatni. */
@@ -67,7 +67,7 @@ export class Bot {
     }
     // Materiałów w bród, a spiżarnia pusta: ludzie z jednego kamieniołomu idą na pola
     const kopie = s.budynki.filter((b) => (b.rodzaj === 'kamieniolom' || b.rodzaj === 'drwal') && !b.budowa && s.osada(b.osada).gracz === this.gracz);
-    const stoi = kopie.find((b) => b.wstrzymany), glodno = g.zywnosc < 40 && g.bilans.zywnosc < 4 && g.material > 250;
+    const stoi = kopie.find((b) => b.wstrzymany), glodno = g.zywnosc < 40 && s.pory.naRok(this.gracz) < 4 && g.material > 250;
     if (glodno && s.czas % 15 < 1) { const b = kopie.find((q) => !q.wstrzymany); if (b) s.rozkaz(this.gracz, { typ: 'wstrzymaj', budynek: b.id }); }
     else if (stoi && g.material < 120) s.rozkaz(this.gracz, { typ: 'wstrzymaj', budynek: stoi.id });
     if (wyprawy && !najpierw) odloz += this.wTeren(s, osady, g.material - odloz);
@@ -90,7 +90,7 @@ export class Bot {
   private kierunek(s: Stan, osady: Osada[], nr: number): Kierunek {
     const { kierunki } = this.plan, g = s.gracze[this.gracz], ile = (k: Kierunek) => osady.filter((o) => o.kierunek === k).length;
     if (nr < kierunki.length) return kierunki[nr];
-    if (this.plan.styl === 'rozwoj' && g.material > 250 && g.zywnosc < 220 && g.bilans.zywnosc < 45 && ile('zywnosc') < 3) return 'zywnosc';
+    if (this.plan.styl === 'rozwoj' && g.material > 250 && g.zywnosc < 220 && s.pory.naRok(this.gracz) < 45 && ile('zywnosc') < 3) return 'zywnosc';
     return this.plan.styl === 'rozwoj' ? [...kierunki].reverse().sort((a, b) => ile(a) - ile(b))[0] : kierunki[kierunki.length - 1];
   }
   /** Kim ma być ten gród: najpierw to, do czego nadaje się kraina, potem to, czego gracz jeszcze nie ma. */
@@ -101,7 +101,7 @@ export class Bot {
       if (s.czemuNieOdnoga(o, q)) return -9;
       // Odrobina losu, żeby rywal nie grał na każdej mapie tak samo
       const tu = ODNOGI[q].biomy.includes(o.biom) ? 1 : 0, nowa = (mam.has(q) ? 0 : 0.6) + hash(Math.round(o.x), Math.round(o.z), ODNOG.indexOf(q)) * 0.9;
-      if (q === 'rybacy') return Math.min(4, s.miejscNadWoda(o)) * 0.45 + tu * 0.5 + (ZIEMIA[o.biom].pole < 1 ? 0.8 : 0) + (g.bilans.zywnosc < 12 ? 0.6 : 0) + nowa;
+      if (q === 'rybacy') return Math.min(4, s.miejscNadWoda(o)) * 0.45 + tu * 0.5 + (ZIEMIA[o.biom].pole < 1 ? 0.8 : 0) + (s.pory.naRok(this.gracz) < 12 ? 0.6 : 0) + nowa;
       // Drugi mur najbardziej przydaje się wysoko i blisko rywala
       if (q === 'twierdza') return s.teren.poziom(o.x, o.z) * 0.35 + tu + (s.osady.some((r) => r.gracz !== o.gracz && hypot(r.x - o.x, r.z - o.z) < 150) ? 1.2 : 0.5) + nowa;
       if (q === 'latarnicy') return Math.min(4, s.osadyGracza(this.gracz).length + s.kraina.lokacje.filter((l) => l.zaloga?.gracz === this.gracz).length) * 0.35 + nowa;
@@ -117,9 +117,10 @@ export class Bot {
     const wrota = o.odnoga === 'latarnicy' && s.czas % 20 < 1 ? s.budynkiOsady(o.id).find((b) => b.rodzaj === 'wrota' && !b.ogien) : undefined;
     if (wrota && !s.osady.some((q) => q.gracz !== this.gracz && s.mgla.zna(this.gracz, q) && hypot(q.x - wrota.x, q.z - wrota.z) < 170) && s.grody.gdzieWrota(o)) s.rozkaz(this.gracz, { typ: 'rozbierz', budynek: wrota.id });
     if (o.odnoga !== 'kupcy') return;
+    const zbedna = g.zywnosc - s.pory.naZime(this.gracz) * ZAPAS_NA_ZIME;
     if (g.zywnosc < 70 && g.material > 260) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'zywnosc' });
-    else if (g.material < 160 && g.zywnosc > 260 + KURS.bierze) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'material' });
-    else if (g.material > KOMPANIA.material + 120 && g.zywnosc > KOMPANIA.zywnosc + 90) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'kompania' });
+    else if (g.material < 160 && zbedna > 260 + KURS.bierze) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'material' });
+    else if (g.material > KOMPANIA.material + 120 && zbedna > KOMPANIA.zywnosc + 90) s.rozkaz(this.gracz, { typ: 'handluj', osada: o.id, po: 'kompania' });
   }
 
   /** Z ofert na jarmarku bierze to, czego mu najbardziej brakuje. */
@@ -183,9 +184,9 @@ export class Bot {
     const moje = s.budynkiOsady(o.id), g = s.gracze[this.gracz];
     for (const b of moje) if (b.rodzaj === 'pole' && b.spalone > 0) this.plonely.add(b.id);
     if (!o.poziom || s.czas < 240 || o.wolni < 1 || wolno < 30 || s.wojna.bitwa(o.id) || moje.filter((b) => b.przerabia).length > (g.material > 300 ? 1 : 0)) return;
-    const front = this.naGranicy(s, o), ludzi = s.osadyGracza(this.gracz).reduce((n, q) => n + s.mieszkancy(q), 0), jesc = g.bilans.zywnosc < 6 + ludzi * 0.12 || g.zywnosc < 120 ? 1.4 : g.zywnosc > 500 ? 0.3 : 0.8;
+    const front = this.naGranicy(s, o), ludzi = s.osadyGracza(this.gracz).reduce((n, q) => n + s.mieszkancy(q), 0), jesc = s.pory.naRok(this.gracz) < 6 + ludzi * 0.12 || g.zywnosc < 120 ? 1.4 : g.zywnosc > 500 ? 0.3 : 0.8;
     // Gdy jedzenia jest dość, a brakuje rąk, pastwisko oddaje ludzi tam, gdzie są potrzebni
-    const brakRak = moje.filter((b) => !b.budowa && !b.wstrzymany && b.pracuje < s.rakDo(b)).length > 1 && s.mieszkancy(o) >= s.miejsc(o) - 1;
+    const brakRak = moje.filter((b) => !b.budowa && !b.wstrzymany && !s.spi(b) && b.pracuje < s.rakDo(b)).length > 1 && s.mieszkancy(o) >= s.miejsc(o) - 1;
     const ma = (u: Ulepszenie) => moje.filter((b) => b.ulepszenie === u || b.przerabia?.na === u).length, ile = (r: Rodzaj) => moje.filter((b) => b.rodzaj === r).length;
     let best: { b: Budynek; na: Ulepszenie; warto: number } | null = null;
     const moze = (b: Budynek, na: Ulepszenie, daje: number): void => { const warto = daje / s.kosztPrzerobki(o, b.rodzaj); if (warto > (best?.warto ?? 0.045) && s.kosztPrzerobki(o, b.rodzaj) <= wolno && !s.czemuNie(this.gracz, { typ: 'przerob', budynek: b.id, na })) best = { b, na, warto }; };
@@ -233,11 +234,11 @@ export class Bot {
     const g = s.gracze[this.gracz], moje = s.budynkiOsady(o.id), wBudowie = moje.filter((b) => b.budowa);
     if (wBudowie.length > 1) return 0;
     // Ręce, których nie zajmie to, co już się buduje
-    const rece = o.wolni - wBudowie.reduce((n, b) => n + s.rakDo(b), 0);
+    const rece = o.wolni - s.wrocaNaPola(o) - wBudowie.reduce((n, b) => n + s.rakDo(b), 0);
     const polaWDrodze = s.budynki.filter((b) => b.rodzaj === 'pole' && b.budowa && s.osada(b.osada).gracz === this.gracz).length;
     const ludzi = s.osadyGracza(this.gracz).reduce((n, q) => n + s.mieszkancy(q), 0);
     // Zapas musi starczyć na dotychczasowych i na tych, którzy dopiero przyjdą
-    const glod = g.zywnosc < 150 + ludzi && g.bilans.zywnosc + polaWDrodze * 7 < 6 + ludzi * 0.12;
+    const glod = g.zywnosc < 150 + ludzi + s.pory.naZime(this.gracz) * ZAPAS_NA_ZIME && s.pory.naRok(this.gracz) + polaWDrodze * 7 < 6 + ludzi * 0.12;
     const zMaterialow = moje.filter((b) => b.rodzaj === 'drwal' || b.rodzaj === 'kamieniolom').length;
     const nast = POZIOMY_OSADY[o.poziom + 1], ciasno = s.mieszkancy(o) >= s.miejsc(o) - 2 && !wBudowie.some((b) => b.rodzaj === 'chata');
     const kolej: Rodzaj[] = [];
