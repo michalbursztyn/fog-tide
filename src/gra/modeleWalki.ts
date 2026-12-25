@@ -3,13 +3,15 @@ import { hex, type Bryla } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { hash } from '../mapa/szum';
 import { Budowla, GRACZ, KOL, MODELE, OGIEN, ZAR, razy } from './modele';
+import type { V } from '../mapa/bryly';
 import { FIGURKI_LUDOW } from './modeleLudow';
 import { FIGURKI_WOJSKA, K, OKO, S, SWIECI, UPIORNE, oczy } from './modeleWojska';
 import { JEDNOSTEK, type Boss, type Jednostka, type Ktokolwiek } from './zasady';
 
 // ───────── Obrona osad ─────────
 /** Wieża łucznicza: z bali w Osadzie, z kamienia w Grodzie. */
-function wieza(p: 1 | 2): Budowla {
+/** Zwykła wieża ma na górze dach; ulepszona zamiast niego wielką kuszę albo oszkloną latarnię na dodatkowym piętrze. */
+export function wieza(p: 1 | 2, gora: 'dach' | 'balista' | 'latarnia' = 'dach'): Budowla {
   const b = new Budowla(20 + p), kam = p === 2, H = kam ? 6 : 5;
   if (kam) {
     b.blok(0, -0.4, 0, 3.1, 1.4, 3.1, KOL.ciemnyKamien, { zwez: 0.92 });
@@ -26,6 +28,29 @@ function wieza(p: 1 | 2): Budowla {
   // pomost z blankami i dach
   b.blok(0, H, 0, 3.3, 0.26, 3.3, KOL.belka);
   for (let s = 0; s < 4; s++) for (let i = -1; i < 2; i++) { const k = (s * Math.PI) / 2; b.blok(Math.cos(k) * 1.5 - Math.sin(k) * i * 1.05, H + 0.26, Math.sin(k) * 1.5 + Math.cos(k) * i * 1.05, 0.24, i ? 0.95 : 0.55, 0.78, kam ? razy(KOL.kamien, 1.1) : KOL.deska, { kat: k }); if (kam) b.kostka(Math.cos(k) * 1.5 - Math.sin(k) * i * 1.05, H + 1.04, Math.sin(k) * 1.5 + Math.cos(k) * i * 1.05, 0.34, 0.1, i ? 1.02 : 0.64, razy(KOL.kamien, 1.35), k); }
+  if (gora === 'balista') {
+    // Łoże na obrotnicy, łuk z rogu i ścięgien, cięciwa naciągnięta do końca i bełt gotowy do strzału
+    const y = H + 1.35, luk: V[] = [[0.35, y + 0.12, 0], [0.72, y + 0.14, 0.75], [0.42, y + 0.12, 1.45], [0.05, y + 0.1, 1.85]];
+    b.rura([[0, H + 0.26, 0], [0, H + 0.62, 0]], [0.85, 0.7], 8, () => KOL.belka, 0, true); b.slup(0, H + 0.6, 0, 0.75, 0.42, KOL.belka).drag([-0.75, H + 0.62, 0.35], [0, y, 0.1], 0.09, KOL.deska).drag([-0.75, H + 0.62, -0.35], [0, y, -0.1], 0.09, KOL.deska);
+    b.blok(-0.35, y - 0.06, 0, 3.1, 0.24, 0.4, KOL.jasna).blok(-0.35, y + 0.18, 0.17, 3, 0.08, 0.08, KOL.deska).blok(-0.35, y + 0.18, -0.17, 3, 0.08, 0.08, KOL.deska).blok(0.45, y - 0.12, 0, 0.5, 0.46, 0.75, KOL.zelazo);
+    for (const e of [1, -1]) { b.rura(luk.map((q) => [q[0], q[1], q[2] * e] as V), [0.15, 0.13, 0.1, 0.05], 6, (t) => razy(K.kosc, 1.05 - t * 0.4)); b.drag([0.05, y + 0.12, 1.83 * e], [-1.25, y + 0.24, 0], 0.03, KOL.plotno); }
+    b.drag([-1.2, y + 0.25, 0], [1.35, y + 0.25, 0], 0.055, KOL.deska).daszek(1.33, y + 0.13, 0, 0.12, 0.26, K.ostrze, 4, 0).blok(-1.05, y + 0.18, 0, 0.42, 0.2, 0.05, GRACZ, S);
+    b.kolo(-1.45, y + 0.02, 0.36, 0.34).drag([-1.45, y + 0.02, -0.4], [-1.45, y + 0.02, 0.4], 0.07, KOL.belka);
+    // Zapas bełtów i chorągiew z tyłu, żeby nie zasłaniały strzału
+    for (let i = 0; i < 4; i++) b.drag([-1.15 + i * 0.1, H + 0.3, 1.05], [-1.3 + i * 0.12, H + 1.55, 1.2], 0.04, KOL.jasna);
+    return b.proporzec(1.62, H + 0.1, 0, 0.8, 1.5, 0).flaga(-1.3, H + 0.3, -1.3, 1.9, 1.4, 0.8) as Budowla;
+  }
+  if (gora === 'latarnia') {
+    // Dodatkowe piętro, a na nim ogień za szybami, który widać z drugiego końca doliny
+    const y = H + 0.26, h = 1.7, t = y + h;
+    b.blok(0, y, 0, 1.9, h, 1.9, kam ? KOL.kamien : KOL.deska); if (kam) b.naroza(0, y, 0, 1.9, h); else for (const x of [-1, 1]) for (const z of [-1, 1]) b.slup(x * 0.92, y, z * 0.92, h, 0.24, KOL.belka);
+    for (const k of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) b.okno(Math.cos(k) * 0.96, y + 0.55, Math.sin(k) * 0.96, 0.3, 0.7, k);
+    b.blok(0, t, 0, 2.5, 0.2, 2.5, KOL.belka); for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; b.slup(Math.cos(a) * 1.2, t + 0.2, Math.sin(a) * 1.2, 0.45, 0.06, KOL.zelazo); const d = ((i + 1) / 12) * 6.283; b.drag([Math.cos(a) * 1.2, t + 0.62, Math.sin(a) * 1.2], [Math.cos(d) * 1.2, t + 0.62, Math.sin(d) * 1.2], 0.035, KOL.zelazo); }
+    b.rura([[0, t + 0.2, 0], [0, t + 1.5, 0]], [0.72, 0.72], 8, () => razy(OGIEN, 0.85), 2, true); b.daszek(0, t + 0.25, 0, 0.4, 1.1, [1.6, 0.75, 0.2], 6, 0.3, 2);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; b.slup(Math.cos(a) * 0.76, t + 0.2, Math.sin(a) * 0.76, 1.35, 0.09, KOL.zelazo); }
+    b.daszek(0, t + 1.55, 0, 1.3, 1.5, kam ? KOL.dachowka : KOL.gont, 8, 0);
+    return b.proporzec(1.62, H + 0.1, 0, 0.8, 1.5, 0).flaga(-1.25, H + 0.3, -1.25, 1.7, 1.2, 0.7) as Budowla;
+  }
   for (const x of [-1, 1]) for (const z of [-1, 1]) b.slup(x * 1.2, H + 0.26, z * 1.2, 1.9, 0.17, KOL.belka);
   b.daszek(0, H + 2.1, 0, 2.35, 1.7, kam ? KOL.dachowka : KOL.gont).blok(0.9, H + 0.3, 0, 0.3, 0.35, 0.3, OGIEN, SWIECI);
   return b.proporzec(1.62, H + 0.1, 0, 0.8, 1.5, 0).flaga(0, H + 3.4, 0, 0.9, 1.4, 0.8) as Budowla;
@@ -172,6 +197,8 @@ function zgliszcza(): Budowla {
 }
 /** Strzała leci wzdłuż +x. */
 const strzala = (): Budowla => new Budowla(95).drag([-0.45, 0, 0], [0.45, 0, 0], 0.035, KOL.jasna).blok(0.5, -0.05, 0, 0.18, 0.1, 0.1, K.ostrze).blok(-0.42, -0.07, 0, 0.2, 0.14, 0.03, K.kosc) as Budowla;
+/** Bełt balisty: dłuższy i grubszy, z pierzem w barwie gracza. */
+const belt = (): Budowla => new Budowla(97).drag([-0.9, 0, 0], [0.8, 0, 0], 0.075, KOL.deska).blok(0.95, -0.12, 0, 0.42, 0.24, 0.2, K.ostrze, { zwez: 0.5 }).blok(-0.75, -0.14, 0, 0.42, 0.28, 0.05, GRACZ, S).blok(-0.75, -0.025, 0, 0.42, 0.05, 0.28, GRACZ, S) as Budowla;
 /** Co zostaje po poległym: tarcza i złamana włócznia. */
 const slad = (): Budowla => new Budowla(96).blok(0, 0.02, 0, 0.62, 0.08, 0.55, GRACZ, { ...S, kat: 0.5 }).blok(0, 0.1, 0, 0.14, 0.05, 0.14, K.stal).drag([-0.6, 0.06, 0.45], [0.5, 0.09, 0.6], 0.04, KOL.jasna) as Budowla;
 
@@ -189,5 +216,5 @@ Object.assign(MODELE, {
   mur1_0: () => palisada(0), mur1_1: () => palisada(1), mur1_2: () => palisada(2), mur2_0: () => murowany(0), mur2_1: () => murowany(1), mur2_2: () => murowany(2),
   l_wilki0: () => wilki(false), l_wilki1: () => wilki(true), l_utopce0: () => utopce(false), l_utopce1: () => utopce(true), l_ghule0: () => ghule(false), l_ghule1: () => ghule(true),
   l_leszy0: () => ostoja(false), l_leszy1: () => ostoja(true), l_gryf0: () => gniazdo(false), l_gryf1: () => gniazdo(true), posterunek0: () => posterunek(false), posterunek1: () => posterunek(true),
-  calun, miecz, luska, zgliszcza, strzala, slad, pocisk,
+  calun, miecz, luska, zgliszcza, strzala, belt, slad, pocisk,
 } satisfies Record<string, () => Bryla>);

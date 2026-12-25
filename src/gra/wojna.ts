@@ -6,12 +6,12 @@ import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD, opisLudu } from './ludy';
 import { obrysBudynku, odObrysu, type Obrys } from './obrys';
 import { doSzturmu, odMuru, okrag, przed, wSrodku, wylomy, type Obwod, type Odcinek } from './palisada';
-import { Pole, srodek, umiePalic, zycie, type Forteca, type Otoczenie, type Premie, type Rota, type Zolnierz } from './pole';
+import { Pole, srodek, ukryty, umiePalic, zycie, type Forteca, type Otoczenie, type Premie, type Rota, type Zolnierz } from './pole';
 import { DZIEDZINIEC, PROMIEN_DWORU, granica, type Budynek, type Osada, type Stan } from './stan';
 import { W_ROCIE, strzelec } from './szyk';
 import { przewidz, rodzaje, strona, type Prognoza, type Starcie, type Strona, type Wojsko } from './walka';
 import {
-  LUP_WAROWNI, GRUZ, BITWA, BOSS, BOSSY, BRAMA_WOJSKU, BUDYNKI, DWOR, GHUL_Z, JEDNOSTEK, KONIE_WOJSKU, KRATER_ATAK, MACHINY, NAPRAWA, POCZATEK, POZIOMY_OSADY, PRADAB_ZYCIE, TIK, WIEZA_BIJE, WIEZA_SIEGA, WIEZA_WYZEJ,
+  LUP_WAROWNI, GRUZ, BITWA, BOSS, BOSSY, BRAMA_WOJSKU, DWOR, GHUL_Z, JEDNOSTEK, KONIE_WOJSKU, KAMIENIARZE, KRATER_ATAK, MACHINY, NAPRAWA, POCZATEK, POZIOMY_OSADY, PRADAB_ZYCIE, TIK, WIEZA_SIEGA,
   type Boss, type Jednostka, type Ktokolwiek, type Lup,
 } from './zasady';
 
@@ -74,8 +74,7 @@ export class Wojna implements Otoczenie {
   private spiszFortece(): Forteca[] {
     const { s } = this, out: Forteca[] = [];
     for (const o of s.osady) {
-      const r = granica(o.poziom), cicho = s.ludy.zaslona(o.id) > 0, strzelcy: Forteca['strzelcy'] = cicho ? [] : [{ id: o.id, x: o.x, z: o.z, wys: 6 + o.poziom * 2, zasieg: r + 3, sila: DWOR.atak[o.poziom] }];
-      if (!cicho) for (const b of s.gotowe(o.id, 'wieza')) if (b.pracuje >= BUDYNKI.wieza.ludzie) { const wyzej = s.wyzej(o, b.x, b.z) > 0; strzelcy.push({ id: b.id, x: b.x, z: b.z, wys: 7, zasieg: WIEZA_SIEGA + (wyzej ? 4 : 0), sila: WIEZA_BIJE * (wyzej ? WIEZA_WYZEJ : 1) }); }
+      const r = granica(o.poziom), strzelcy: Forteca['strzelcy'] = s.ludy.zaslona(o.id) > 0 ? [] : s.strzelcy(o);
       out.push({ id: o.id, gracz: o.gracz, x: o.x, z: o.z, r, obwod: s.murOsady(o), r2: PROMIEN_DWORU[o.poziom] + 5, drugiMur: o.drugiMur, dwor: o.dwor, rd: PROMIEN_DWORU[o.poziom], strzelcy });
     }
     for (const l of s.ludy.lista) if (s.ludy.wolny(l)) {
@@ -169,8 +168,8 @@ export class Wojna implements Otoczenie {
   rotyGracza(g: number): Rota[] { return this.pole.roty.filter((q) => q.gracz === g); }
   /** Wolne oddziały w tej osadzie: nikogo innego nie pilnują i stoją w jej obrębie. */
   wOsadzie(o: Osada): Rota[] { const r = granica(o.poziom) + 7; return this.pole.roty.filter((q) => q.gracz === o.gracz && !q.straz && !q.do && odl(srodek(q), o) < r); }
-  /** Kto z wojska jest teraz w osadzie. */
-  wojsko(o: Osada): Wojsko { return this.sklad(this.wOsadzie(o)); }
+  /** Kto z wojska jest teraz w osadzie. Obcy (`oczami`) nie wie o tych, którzy kryją się w lesie. */
+  wojsko(o: Osada, oczami = o.gracz): Wojsko { return this.sklad(this.wOsadzie(o).filter((q) => oczami === o.gracz || !ukryty(q))); }
   sklad(roty: Rota[]): Wojsko { const w: Wojsko = {}; for (const q of roty) w[q.kto] = (w[q.kto] ?? 0) + q.ludzie.length; return w; }
   /** Straż lokacji: żołnierze załogi, bestie albo wojsko ludu. */
   straz(l: Lokacja): Rota[] { const g = l.zaloga?.gracz; return this.pole.roty.filter((q) => q.straz === l.id && (g === undefined ? q.gracz < 0 : q.gracz === g)); }
@@ -187,13 +186,13 @@ export class Wojna implements Otoczenie {
   /** Wrogie oddziały, które mają zaatakować tę osadę albo już są blisko niej. */
   wrogowie(osada: number): Rota[] {
     const o = this.s.osada(osada), r = granica(o.poziom) + BITWA.alarm;
-    return this.pole.roty.filter((q) => q.gracz !== o.gracz && q.gracz !== LUD && !q.straz && ((q.gracz === MGLA && q.cel?.id === osada) || odl(srodek(q), o) < r));
+    return this.pole.roty.filter((q) => q.gracz !== o.gracz && q.gracz !== LUD && !q.straz && !ukryty(q) && ((q.gracz === MGLA && q.cel?.id === osada) || odl(srodek(q), o) < r));
   }
   zagrozona(osada: number): boolean { return !!this.bitwa(osada) || this.wrogowie(osada).length > 0; }
-  /** Wieże, które mają obsadę, i to, jak mocno strzelają razem z głównym budynkiem. */
+  /** Jak mocno strzelają razem główny budynek, wieże z obsadą i domy strażników; te ostatnie sięgają blisko, więc liczą się w połowie. */
   strzaly(o: Osada): number {
     if (this.s.ludy.zaslona(o.id)) return 0;
-    return DWOR.atak[o.poziom] + this.s.gotowe(o.id, 'wieza').filter((b) => b.pracuje >= BUDYNKI.wieza.ludzie).reduce((n, b) => n + WIEZA_BIJE * (this.s.wyzej(o, b.x, b.z) > 0 ? WIEZA_WYZEJ : 1), 0);
+    return this.s.strzelcy(o).reduce((n, q) => n + q.sila * (q.zasieg < WIEZA_SIEGA ? 0.5 : 1), 0);
   }
   private strona(g: number, grupy: Wojsko[], moc = 1): Strona {
     if (g < 0) return strona(grupy, { sila: moc, zycie: moc, bestie: g === MGLA });
@@ -201,9 +200,9 @@ export class Wojna implements Otoczenie {
     return strona(grupy, { ...reszta, sila: moc * atak, zycie: z * moc });
   }
   /** Szacunek walki o to miejsce: kto tam broni, jaki stoi mur i jak mocno strzelają. */
-  starcie(miejsce: number, atakuje: { gracz: number; wojsko: Wojsko; moc?: number }): Starcie | null {
+  starcie(miejsce: number, atakuje: { gracz: number; wojsko: Wojsko; moc?: number }, oczami = atakuje.gracz): Starcie | null {
     const { s } = this, o = s.osady.find((q) => q.id === miejsce), l = s.kraina.lokacja(miejsce), atak = this.strona(atakuje.gracz, [atakuje.wojsko], atakuje.moc);
-    if (o) return { atak, obrona: this.strona(o.gracz, [this.wojsko(o)]), mur: s.najslabszy(o), drugiMur: o.drugiMur, dwor: o.dwor, strzaly: this.strzaly(o), czas: 0 };
+    if (o) return { atak, obrona: this.strona(o.gracz, [this.wojsko(o, oczami)]), mur: s.najslabszy(o), drugiMur: o.drugiMur, dwor: o.dwor, strzaly: this.strzaly(o), czas: 0 };
     if (!l) return null;
     const lud = l.zaloga ? undefined : s.ludy.lud(l.id), roty = this.straz(l);
     return { atak, obrona: this.strona(l.zaloga?.gracz ?? (lud ? LUD : MGLA), [this.sklad(roty)], roty[0]?.moc ?? 1), mur: lud?.mur ?? 0, drugiMur: 0, dwor: lud?.dwor ?? 0, strzaly: lud ? opisLudu(lud).strzaly : 0, czas: 0 };
@@ -313,7 +312,7 @@ export class Wojna implements Otoczenie {
       if (!b) return 'Tego budynku już nie ma';
       if (s.osada(b.osada).gracz === g) return 'To Twój budynek';
       if (!s.mgla.zna(g, b)) return 'Tego miejsca jeszcze nie odkryłeś';
-      if (BUDYNKI[b.rodzaj].niepalny) return 'Tego nie da się podpalić';
+      if (s.niepalny(b)) return b.ulepszenie === 'pastwisko' ? 'Trawa na pastwisku się nie pali' : 'Tego nie da się podpalić';
       if (b.ogien) return 'To już płonie';
       if (b.budowa) return b.spalone ? 'To już spłonęło' : 'Nie ma tu jeszcze co palić';
       if (!roty.some((q) => umiePalic(q.kto))) return 'Zwierzęta i tarany nie podłożą ognia';
@@ -381,10 +380,11 @@ export class Wojna implements Otoczenie {
     for (const b of [...this.bitwy]) if (s.czas - b.ostatni > BITWA.cisza) this.koniec(b);
     for (const o of s.osady) if (!this.bitwa(o.id)) {
       let zamkniete = false;
-      if (o.mur) for (const q of o.obwod!.odcinki) { const bylo = q.zycie; q.zycie = Math.min(s.zycieOdcinka(o, q.brama), bylo + NAPRAWA * TIK); if (bylo <= 0 && q.zycie > 0) zamkniete = true; }
+      const naprawa = NAPRAWA * (s.dziala(o, 'kamieniarze') ? KAMIENIARZE.naprawa : 1);
+      if (o.mur) for (const q of o.obwod!.odcinki) { const bylo = q.zycie; q.zycie = Math.min(s.zycieOdcinka(o, q.brama), bylo + naprawa * TIK); if (bylo <= 0 && q.zycie > 0) zamkniete = true; }
       if (zamkniete) { s.ogrodz(); s.wersja++; }
       o.dwor = Math.min(DWOR.zycie[o.poziom], o.dwor + NAPRAWA * TIK);
-      o.drugiMur = Math.min(s.zycieDrugiegoMuru(o), o.drugiMur + NAPRAWA * TIK);
+      o.drugiMur = Math.min(s.zycieDrugiegoMuru(o), o.drugiMur + naprawa * TIK);
     }
     for (const l of s.kraina.lokacje) if (l.zbiera && !l.pusta && !this.bitwa(l.id) && (l.zbiera = Math.max(0, l.zbiera - TIK)) === 0) this.wyrusza(l);
     // Sojusznicy oddani pod komendę wracają do siebie, gdy minie ich czas i nikt ich nie trzyma
@@ -398,7 +398,7 @@ export class Wojna implements Otoczenie {
       const moje = [...s.osadyGracza(g).map((o) => ({ id: o.id, x: o.x, z: o.z, r: granica(o.poziom) + BITWA.alarm })), ...s.kraina.lokacje.filter((l) => l.zaloga?.gracz === g).map((l) => ({ id: l.id, x: l.x, z: l.z, r: opis(l).r + BITWA.alarm }))];
       for (const m of moje) {
         let ilu = 0, kto = 0, gdzie: Punkt | null = null;
-        for (const q of this.pole.roty) if (q.gracz !== g && q.gracz !== LUD && !q.straz && odl(q, m) < m.r && s.mgla.widzi(g, q)) { ilu += q.ludzie.length; kto = q.gracz; gdzie ??= { x: q.x, z: q.z }; }
+        for (const q of this.pole.roty) if (q.gracz !== g && q.gracz !== LUD && !q.straz && odl(q, m) < m.r && s.mgla.widziRote(g, q)) { ilu += q.ludzie.length; kto = q.gracz; gdzie ??= { x: q.x, z: q.z }; }
         const k = `${g}|${m.id}`;
         if (!ilu) continue;
         if (s.czas - (this.ostrzegl.get(k) ?? -999) > BITWA.znow) s.zdarzenia.push({ typ: 'wojna', co: 'idzie', kto, na: g, miejsce: m.id, ilu, gdzie: gdzie! });

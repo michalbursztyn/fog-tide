@@ -19,6 +19,7 @@
 - **Najazdy i ogień.** Mały oddział z pochodniami podpala pola i domy poza murem, zabiera, co się da, i ucieka, zanim załoga otworzy bramę. Wojsko, które wedrze się do osady, podpala wszystko, co mija, więc nawet nieudany szturm zostawia ślady. Ogień przeskakuje na budynki, które stoją blisko siebie. Ludzie rzucają pracę i biegną z wiadrami, a spalone budynki odbudowują się bez kosztów, ale potrzebują na to czasu. Studnia nie pozwala ogniowi się rozejść, spichlerz o połowę zmniejsza łup rabusiów, a do karczmy trafiają wieści o miejscach, których nikt jeszcze nie widział.
 - **Cztery kierunki:** Żywność, Rzemiosło, Wojna i Szlaki. Każdy zmienia główny budynek i to, co osada potrafi. Osad może być dowolnie dużo, ale każda następna kosztuje więcej i spowalnia rozwój wszystkich.
 - **Osiem odnóg.** Na ostatnim poziomie każdy kierunek dzieli się na dwie, a każda daje coś, czego nie ma nikt inny: przystanie rybackie, bojowe tury, wykopywanie starej broni, katapulty strzelające ponad murem, oswojone bestie, drugi mur, wymianę i najemną kompanię albo przejścia przez mgłę. Większość działa najlepiej w konkretnych krainach.
+- **Każdy budynek ulepszysz na jeden z dwóch sposobów.** Chata zostaje długim domem albo domem strażników, którzy strzelają z okien. Drwal zmienia się w tartak, który wycina las do ostatniego drzewa, albo w leśniczówkę, która go sadzi i ukrywa w nim Twoje wojsko. Wieża dostaje balistę na machiny i bossy albo latarnię, która wypatrzy nawet ukrytych. Wybór jest na stałe i widać go z daleka na samym budynku.
 - **Miejsca, dla których warto wyjść z domu:** ruiny do odbudowy, siedem skarbów zmieniających gospodarkę, stada do oswojenia i po jednym wielkim miejscu w każdym dzikim biomie.
 - **Wojskiem dowodzisz sam.** Zaznaczasz żołnierzy prostokątem i prawym przyciskiem pokazujesz, dokąd mają iść. Maszerują w oddziałach, dzielą się na pół jednym klawiszem, pamiętają grupy i stają wzdłuż narysowanej linii: tarcze z przodu, łucznicy za nimi, konni na skrzydłach. W otwartym polu szarża w bok, włócznie stojące w miejscu i wzgórze nad wrogiem znaczą tyle co liczba żołnierzy.
 - **Mgła wojny.** Widzisz tylko to, co widzą Twoje osady i żołnierze. Resztę mapy zakrywają chmury, dopóki ktoś tam nie pójdzie, a wojsko rywala widać tylko tam, gdzie ktoś od Ciebie patrzy. Rywal komputerowy gra na tych samych zasadach: wysyła zwiad, szuka Twoich osad i można go zaskoczyć.
@@ -30,6 +31,8 @@
 - **Nic nie ginie.** Partia zapisuje się sama, także po zerwaniu połączenia, i oboje mogą do niej wrócić. Skończoną można obejrzeć jeszcze raz, z dowolnej strony.
 - **Samouczek w prawdziwej partii.** Dwanaście krótkich kroków ze strzałką, w co kliknąć, a potem gra po prostu toczy się dalej.
 - **Bez ukrytych szans.** Przed każdą walką gra pokazuje szacunek policzony z tych samych liczb, które potem rozstrzygają bitwę. Dobrym ustawieniem oddziałów da się go jeszcze odwrócić.
+
+![Dziewięć budynków, a obok każdego dwa jego ulepszenia](docs/screenshots/upgrades.jpg)
 
 ![Nocny najazd: pochodnie między płonącymi polami pod osadą](docs/screenshots/raid.jpg)
 
@@ -49,7 +52,7 @@
 - **Jedno wejście.** Gracz, rywal i skrypty balansu wysyłają te same rozkazy. `czemuNie(rozkaz)` zwraca powód odmowy, a gra pokazuje dokładnie to zdanie.
 - **Wszystkie liczby w jednym pliku,** `src/gra/zasady.ts`, więc opis na ekranie nie rozjedzie się z obliczeniami.
 - **Balans jest mierzony.** `scripts/` rozgrywa całe partie botów bez grafiki, z obu stron każdej mapy.
-- **Partia to numer mapy i lista rozkazów.** Zasady nie losują, więc ta sama lista daje tę samą partię co do bitu. Na tym stoją zapis, powtórka i gra przez internet: cała partia waży około 15 kB i odtwarza się w niecałą sekundę.
+- **Partia to numer mapy i lista rozkazów.** Zasady nie losują, więc ta sama lista daje tę samą partię co do bitu. Na tym stoją zapis, powtórka i gra przez internet: cała partia waży od 60 do 340 kB, a trzy kwadranse gry odtwarzają się w kilkanaście sekund, z procentem na ekranie.
 - **Gra przez internet bez serwera gry.** Obie przeglądarki liczą tę samą partię i przez WebRTC wymieniają tylko rozkazy, cztery małe paczki na sekundę. Co dziesięć sekund porównują skrót całego stanu i umieją odbudować go z rozkazów. Sinusy i odległości liczy `src/mapa/liczby.ts`, bo wbudowane funkcje mogą się między przeglądarkami różnić na ostatnim miejscu.
 - **Wszystko powstaje w kodzie,** bez plików graficznych i dźwiękowych, a gotowa gra to jeden plik HTML, który z rywalem komputerowym działa też bez internetu.
 

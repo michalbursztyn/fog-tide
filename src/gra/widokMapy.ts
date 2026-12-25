@@ -6,7 +6,7 @@ import { MGLA, opis, type Lokacja } from './lokacje';
 import { LUD } from './ludy';
 import { OCZEK } from './mgla';
 import { ZNAK, zdrowie } from './panelOddzialow';
-import type { Rota } from './pole';
+import { ukryty, type Rota } from './pole';
 import type { Stan } from './stan';
 import { BARWY, type Widok } from './widok';
 import { BOSSY, POLE, TIK, type Ktokolwiek } from './zasady';
@@ -74,7 +74,7 @@ export class Minimapa {
       k.beginPath(); k.moveTo(x - r, y + r * 0.9); k.lineTo(x - r, y - r * 0.2); k.lineTo(x, y - r * 1.15); k.lineTo(x + r, y - r * 0.2); k.lineTo(x + r, y + r * 0.9); k.closePath(); k.fill(); k.stroke();
     }
     for (const q of s.wojna.pole.roty) {
-      if (!q.ludzie.length || (q.gracz < 0 && q.straz) || !(q.gracz === ja || widok.widzi(q.ludzie[0]))) continue;
+      if (!q.ludzie.length || (q.gracz < 0 && q.straz) || !(q.gracz === ja || (!ukryty(q) && widok.widzi(q.ludzie[0])))) continue;
       kropka(q.ludzie[0], zaznaczone.has(q.id) ? 3 : 2.3, zaznaczone.has(q.id) ? '#fff3d0' : barwaRoty(q.gracz), q.gracz === ja ? 'rgba(12,13,12,.9)' : '#2a0d08');
     }
     // Miejsce bitwy pulsuje, żeby nie trzeba było go szukać
@@ -111,7 +111,7 @@ export class Choragiewki {
       let x = 0, z = 0;
       for (const u of q.ludzie) { x += u.px + (u.x - u.px) * t; z += u.pz + (u.z - u.pz) * t; }
       x /= q.ludzie.length; z /= q.ludzie.length;
-      if (!moj && !widok.widzi({ x, z })) continue;
+      if (!moj && (ukryty(q) || !widok.widzi({ x, z }))) continue;
       const wys = (POLE[q.kto].r > 1 ? 4.6 : 2.7) + ((BOSSY as Ktokolwiek[]).includes(q.kto) ? 3 : 0), e = this.scena.naEkranie(x, s.teren.podNogami(x, z) + wys, z);
       if (e.x < -30 || e.y < -20 || e.x > W + 30 || e.y > H + 40) continue;
       const szer = daleko || !moj ? 40 : 24, juz = l.find((p) => p.gracz === q.gracz && zaznaczone.has(p.roty[0].id) === zaz && Math.abs(p.x - e.x) < szer && Math.abs(p.y - e.y) < szer * 0.65);
@@ -142,7 +142,7 @@ export class Choragiewki {
     q.w = 8 + rodzaje.length * 15 + k.measureText(tekst).width + 5; q.x -= q.w / 2; q.y -= q.h + 4;
     const { x, y, w, h } = q;
     k.beginPath(); k.roundRect(x, y, w, h, 3); k.fillStyle = zaz ? 'rgba(40,34,22,.95)' : 'rgba(17,18,17,.86)'; k.fill();
-    k.lineWidth = zaz ? 2 : 1.6; k.strokeStyle = zaz ? '#f1e6cc' : kol; k.stroke();
+    k.lineWidth = zaz ? 2 : 1.6; k.strokeStyle = zaz ? '#f1e6cc' : q.roty.every(ukryty) ? '#93b765' : kol; k.stroke();
     k.beginPath(); k.moveTo(x + w / 2 - 3.5, y + h + 0.5); k.lineTo(x + w / 2 + 3.5, y + h + 0.5); k.lineTo(x + w / 2, y + h + 4.5); k.fillStyle = zaz ? '#f1e6cc' : kol; k.fill();
     k.strokeStyle = zaz ? '#f1e6cc' : '#e9e2d0'; k.lineWidth = 1.35; k.lineJoin = k.lineCap = 'round';
     rodzaje.forEach((r, i) => { k.save(); k.translate(x + 5 + i * 15, y + 2); k.scale(0.98, 0.98); k.stroke(sciezka(r)); k.restore(); });

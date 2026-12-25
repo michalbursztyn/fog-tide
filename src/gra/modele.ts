@@ -3,7 +3,7 @@ import { Bryla, LICO, hex, type V } from '../mapa/bryly';
 import { T } from '../mapa/duszki';
 import { dice, hash } from '../mapa/szum';
 import type { Staw } from './modeleCialo';
-import type { Kierunek, Odnoga, Rodzaj } from './zasady';
+import type { Kierunek, Odnoga, Rodzaj, Ulepszenie } from './zasady';
 
 export const razy = (c: V, k: number): V => [c[0] * k, c[1] * k, c[2] * k];
 export const KOL = {
@@ -361,7 +361,7 @@ function zajazd(p: 1 | 2): Budowla {
   }
   return b.flaga(-0.4, 6.2, 0, p === 1 ? 2 : 2.8) as Budowla;
 }
-function kram(b: Budowla, x: number, z: number, kat: number, k: number): void {
+export function kram(b: Budowla, x: number, z: number, kat: number, k: number): void {
   const c = Math.cos(kat), s = Math.sin(kat), P = (u: number, y: number, w: number): V => [x + (u * c - w * s) * k, y * k, z + (u * s + w * c) * k];
   for (const u of [-0.7, 0.7]) for (const w of [-0.95, 0.95]) { const q = P(u, 0, w); b.slup(q[0], 0, q[2], (u > 0 ? 1.55 : 2) * k, 0.12, KOL.belka); }
   for (let i = 0; i < 5; i++) { const w0 = -1.15 + i * 0.46, w1 = w0 + 0.46, bialy = i % 2; b.czworo(P(1.05, 1.5, w1), P(1.05, 1.5, w0), P(-0.85, 2.15, w0), P(-0.85, 2.15, w1), bialy ? KOL.plotno : GRACZ, bialy ? 0 : 1); b.czworo(P(1.05, 1.22, w1), P(1.05, 1.22, w0), P(1.05, 1.5, w0), P(1.05, 1.5, w1), bialy ? razy(KOL.plotno, 0.85) : razy(GRACZ, 0.85), bialy ? 0 : 1); }
@@ -390,15 +390,24 @@ function chata(poziom: number, s: number, biala = false): Budowla {
   for (const e of [1, -1]) b.okno(0.8, 2.1, e * 1.68, 0.5, 0.6, (e * Math.PI) / 2).okno(-0.9, 2.1, e * 1.68, 0.5, 0.6, (e * Math.PI) / 2);
   return b.komin(-1, 3.8, -0.6, 2, 0.5);
 }
+const ZBOZA: [number, V, number, number][] = [[T.klosy, hex('#8e7a40'), 1.25, 1.35], [T.koniczyna, hex('#5d7038'), 1.15, 0.9], [T.chaber, hex('#5a6338'), 1.05, 1.05]];
 /** Pole z płotem tylko tam, gdzie nie styka się z następnym: `boki` to po jednym bicie na bok, jak w `styk`. */
-function pole(rodzaj: number, boki = 0, ozdoba = true): Budowla {
+export function pole(rodzaj: number, boki = 0, ozdoba = true, jak: 'trojpolowka' | 'pastwisko' | '' = ''): Budowla {
   const b = new Budowla(60 + rodzaj), r = dice(60 + rodzaj + boki * 3), W = 6.6, D = 5, X = W / 2 + 0.2, Z = D / 2 + 0.2, lan = (k: number) => !!(boki & (1 << k));
-  const uprawa = [[T.klosy, hex('#8e7a40'), 1.25, 1.35], [T.koniczyna, hex('#5d7038'), 1.15, 0.9], [T.chaber, hex('#5a6338'), 1.05, 1.05]][rodzaj] as [number, V, number, number];
   // Od strony sąsiedniego pola zagony kończą się wcześniej, żeby między łanami było widać miedzę
   const od = (k: number) => (lan(k) ? 0.38 : 0), x0 = -W / 2 + od(2), x1 = W / 2 - od(0), z0 = -D / 2 + od(3), z1 = D / 2 - od(1), sw = (x1 - x0) / 9, sd = (z1 - z0) / 6;
-  for (let i = 0; i < 6; i++) {
-    const z = z0 + (i + 0.5) * sd; b.blok((x0 + x1) / 2, -0.25, z, x1 - x0, 0.36, sd * 0.6, razy(KOL.ziemia, 0.8 + (i % 2) * 0.2), { zwez: 0.95 });
-    for (let k = 0; k < 9; k++) b.karta([x0 + 0.4 + (k + r(-0.2, 0.2)) * sw, 0.05, z + r(-0.1, 0.1)], uprawa[2], uprawa[3] * r(0.85, 1.15), uprawa[0], [0, 1, 0.1], razy(uprawa[1], r(0.85, 1.2)), 3, true);
+  if (jak === 'pastwisko') {
+    // Sama trawa z kępami i kwiatami, wydeptana przy korycie i paśniku
+    b.blok((x0 + x1) / 2, -0.25, (z0 + z1) / 2, x1 - x0, 0.32, z1 - z0, hex('#3d4a27'), { zwez: 0.98 });
+    // Trawa nierówna: jaśniejsze i ciemniejsze łaty, a przy wodzie i sianie goła ziemia
+    for (let i = 0; i < 26; i++) { const w = r(0.7, 1.7), d = r(0.5, 1.2), x = x0 + w / 2 + r(0, 1) * (x1 - x0 - w), z = z0 + d / 2 + r(0, 1) * (z1 - z0 - d); b.blok(x, 0.05, z, w, 0.022 + i * 0.0012, d, razy(hex('#465429'), r(0.8, 1.22)), { kat: r(-0.5, 0.5) }); }
+    for (const [x, z, w, d] of [[1.9, 1.3, 1.9, 0.9], [-2, -1.1, 1.5, 1], [-1.6, 1.5, 1, 0.8]]) b.blok(x, 0.06, z, w, 0.05, d, hex('#4d4029'), { kat: r(-0.2, 0.2) });
+    for (let i = 0; i < 150; i++) { const x = x0 + 0.25 + r(0, 1) * (x1 - x0 - 0.5), z = z0 + 0.25 + r(0, 1) * (z1 - z0 - 0.5), kwiat = r(0, 1) < 0.1; b.karta([x, 0.07, z], kwiat ? 0.5 : 0.7, r(0.24, 0.5), kwiat ? T.kwiatA : T.trawa, [0, 1, 0.1], kwiat ? hex('#a5a072') : razy(hex('#5c6d33'), r(0.75, 1.3)), 3, true); }
+  } else for (let i = 0; i < 6; i++) {
+    // Trójpolówka: dwa zagony zboża, dwa koniczyny i dwa zaoranego ugoru
+    const uprawa = ZBOZA[jak ? [0, 0, 1, 1, -1, -1][i] : rodzaj] as (typeof ZBOZA)[number] | undefined;
+    const z = z0 + (i + 0.5) * sd; b.blok((x0 + x1) / 2, -0.25, z, x1 - x0, 0.36, sd * 0.6, razy(KOL.ziemia, (uprawa ? 0.8 : 1.15) + (i % 2) * 0.2), { zwez: uprawa ? 0.95 : 0.8 });
+    if (uprawa) for (let k = 0; k < 9; k++) b.karta([x0 + 0.4 + (k + r(-0.2, 0.2)) * sw, 0.05, z + r(-0.1, 0.1)], uprawa[2], uprawa[3] * r(0.85, 1.15), uprawa[0], [0, 1, 0.1], razy(uprawa[1], r(0.85, 1.2)), 3, true);
   }
   const zPlotem = [3, 2, 1].map((k) => !lan(k)), rogi: [number, number][] = [[X, -Z], [-X, -Z], [-X, Z], [X, Z]];
   zPlotem.forEach((jest, i) => { if (jest) b.plot([rogi[i], rogi[i + 1]], 0.75); });
@@ -410,8 +419,16 @@ function pole(rodzaj: number, boki = 0, ozdoba = true): Budowla {
   };
   if (lan(0)) miedza(W / 2 + 0.1, -D / 2, W / 2 + 0.1, D / 2);
   if (lan(1)) miedza(-W / 2, D / 2 + 0.1, W / 2, D / 2 + 0.1);
+  if (jak === 'pastwisko') {
+    if (!ozdoba && boki) return b;
+    // Paśnik z sianem, koryto z wodą i budka pasterza
+    b.blok(-2.1, 0.35, -1.5, 1.2, 0.1, 0.6, KOL.deska).daszek(-2.1, 0.45, -1.5, 0.75, 0.7, hex('#8f7d45'), 6, 0.3); for (const e of [-1, 1]) b.drag([-2.1 + e * 0.6, 0, -1.8], [-2.1 + e * 0.35, 1.2, -1.2], 0.05, KOL.belka).drag([-2.1 + e * 0.6, 0, -1.2], [-2.1 + e * 0.35, 1.2, -1.8], 0.05, KOL.belka);
+    return b.blok(1.9, 0, 1.75, 1.5, 0.34, 0.55, KOL.deska).blok(1.9, 0.3, 1.75, 1.32, 0.06, 0.4, hex('#2f4a55')).bale(-2.3, 0.05, 1.5, 1.2, 1, 1.1, KOL.deska).dach(-2.3, 1.05, 1.5, 1.2, 0.8, 1.1, KOL.strzecha, { okap: 0.22, rzedy: 3, szczyt: KOL.belka });
+  }
+  // Pług na ugorze
+  if (jak) b.drag([0.2, 0.55, 1.35], [1.9, 0.35, 1.5], 0.07, KOL.belka).drag([0.2, 0.55, 1.35], [-0.35, 1.05, 1.15], 0.05, KOL.jasna).drag([0.2, 0.55, 1.35], [-0.35, 1.05, 1.6], 0.05, KOL.jasna).blok(0.45, 0.05, 1.38, 0.45, 0.4, 0.1, KOL.zelazo, { zwez: 0.4 });
   if (!ozdoba) return b;
-  if (rodzaj === 0) b.slup(-1.2, 0, 0.4, 2, 0.13, KOL.belka).drag([-1.2, 1.5, -0.4], [-1.2, 1.5, 1.2], 0.07, KOL.belka).blok(-1.2, 1, 0.4, 0.35, 0.7, 0.5, hex('#5b4a3a')).daszek(-1.2, 2, 0.4, 0.45, 0.4, KOL.strzecha);
+  if (rodzaj === 0 || jak) b.slup(-1.2, 0, 0.4, 2, 0.13, KOL.belka).drag([-1.2, 1.5, -0.4], [-1.2, 1.5, 1.2], 0.07, KOL.belka).blok(-1.2, 1, 0.4, 0.35, 0.7, 0.5, hex('#5b4a3a')).daszek(-1.2, 2, 0.4, 0.45, 0.4, KOL.strzecha);
   else b.beczka(W / 2 - 0.1, D / 2 - 0.3, 0.8);
   return b;
 }
@@ -436,11 +453,12 @@ function kamieniolom(poziom: number): Budowla {
   if (poziom) b.slup(-2.2, 0, -1.9, 3.3, 0.26, KOL.belka).drag([-2.2, 3.1, -1.9], [0.4, 3.9, -2.2], 0.12, KOL.deska).drag([0.2, 3.8, -2.2], [0.2, 1.6, -2.2], 0.04, KOL.jasna).blok(0.2, 1, -2.2, 0.7, 0.6, 0.6, KOL.kamien);
   return b;
 }
-function mlyn(): Budowla {
-  const b = new Budowla(91); b.blok(0, -0.3, 0, 2.9, 0.8, 2.9, KOL.kamien, { zwez: 0.85 });
-  for (const i of [-1, 1]) { b.drag([i * 1.4, 0.1, 0], [i * 0.3, 2.2, 0], 0.17, KOL.belka).drag([0, 0.1, i * 1.4], [0, 2.2, i * 0.3], 0.17, KOL.belka); }
-  b.slup(0, 0.4, 0, 2, 0.45, KOL.belka).bale(0, 2.1, 0, 2.3, 2.7, 2.1, KOL.deska).dach(0, 4.8, 0, 2.3, 1.4, 2.1, KOL.gont, { okap: 0.25, rzedy: 4, szczyt: KOL.belka }).okno(-1.16, 3.1, 0, 0.5, 0.6, Math.PI).okno(0, 3.1, 1.07, 0.5, 0.6, Math.PI / 2);
-  b.drag([-1.2, 2.2, 0.6], [-2.7, 0, 0.6], 0.1, KOL.deska).drag([-1.2, 2.2, -0.2], [-2.7, 0, -0.2], 0.1, KOL.deska).drag([1.1, 4.1, 0], [1.6, 4.1, 0], 0.17, KOL.belka);
+export function mlyn(y = 0): Budowla {
+  const b = new Budowla(91); if (!y) b.blok(0, -0.3, 0, 2.9, 0.8, 2.9, KOL.kamien, { zwez: 0.85 });
+  for (const i of [-1, 1]) { b.drag([i * 1.4, y + 0.1, 0], [i * 0.3, y + 2.2, 0], 0.17, KOL.belka).drag([0, y + 0.1, i * 1.4], [0, y + 2.2, i * 0.3], 0.17, KOL.belka); }
+  b.slup(0, y + 0.4, 0, 2, 0.45, KOL.belka).bale(0, y + 2.1, 0, 2.3, 2.7, 2.1, KOL.deska).dach(0, y + 4.8, 0, 2.3, 1.4, 2.1, KOL.gont, { okap: 0.25, rzedy: 4, szczyt: KOL.belka }).okno(-1.16, y + 3.1, 0, 0.5, 0.6, Math.PI).okno(0, y + 3.1, 1.07, 0.5, 0.6, Math.PI / 2);
+  b.drag([-1.2, y + 2.2, 0.6], [-2.7, 0, 0.6], 0.1, KOL.deska).drag([-1.2, y + 2.2, -0.2], [-2.7, 0, -0.2], 0.1, KOL.deska).drag([1.1, y + 4.1, 0], [1.6, y + 4.1, 0], 0.17, KOL.belka);
+  if (y) return b;
   for (const [x, z] of [[1.6, 1.7], [2.1, 1.1], [1.3, 2.2]]) b.blok(x, -0.05, z, 0.5, 0.55, 0.42, KOL.plotno, { kat: x, zwez: 0.75 });
   return b;
 }
@@ -514,7 +532,8 @@ export const FACHY: Fach[] = ['wolny', 'rolnik', 'drwal', 'kamieniarz', 'rzemies
 /** Nazwa modelu głównego budynku: obóz nie ma jeszcze kierunku, a każdy gród ma model swojej odnogi. */
 export const modelDworu = (k: Kierunek | null, poziom: number, odnoga: Odnoga | null = null, padlMur = false) => (odnoga ? (odnoga === 'twierdza' && padlMur ? 'twierdzaRuina' : odnoga) : poziom && k ? `${k}${poziom}` : 'oboz');
 /** Nazwa modelu zwykłego budynku: chaty, drwale i kamieniołomy zmieniają się z poziomem osady, a wapno bieli chaty. */
-export function modelBudynku(r: Rodzaj, poziom: number, id: number, wapno = false): string {
+export function modelBudynku(r: Rodzaj, poziom: number, id: number, wapno = false, ulepszenie: Ulepszenie | null = null): string {
+  if (ulepszenie) return `${modelBudynku(r, Math.max(1, poziom), id, wapno)}+${ulepszenie}`;
   if (r === 'chata') return `chata${poziom}/${id % 3}${wapno ? 'w' : ''}`;
   if (r === 'pole') return `pole/${id % 3}/0/1`;
   if (r === 'wieza') return `wieza${poziom === 2 ? 2 : 1}`;
@@ -522,7 +541,7 @@ export function modelBudynku(r: Rodzaj, poziom: number, id: number, wapno = fals
 }
 export const MODELE: Record<string, () => Bryla> = {
   oboz, zywnosc1: () => dwor(1), zywnosc2: () => dwor(2), rzemioslo1: () => kuznica(1), rzemioslo2: () => kuznica(2), wojna1: () => warownia(1), wojna2: () => warownia(2), szlaki1: () => zajazd(1), szlaki2: () => zajazd(2),
-  mlyn, smigla, warsztat, koszary, targ, podmurowka, pal, pomost, klab, rusztowanie: () => rusztowanie(1), rusztowanieDuze: () => rusztowanie(2.2),
+  mlyn: () => mlyn(), smigla, warsztat, koszary, targ, podmurowka, pal, pomost, klab, rusztowanie: () => rusztowanie(1), rusztowanieDuze: () => rusztowanie(2.2),
 };
 for (let p = 0; p < 3; p++) {
   for (let i = 0; i < 3; i++) { MODELE[`chata${p}/${i}`] = () => chata(p, 200 + p * 10 + i); MODELE[`chata${p}/${i}w`] = () => chata(p, 200 + p * 10 + i, true); }
@@ -530,7 +549,7 @@ for (let p = 0; p < 3; p++) {
 }
 for (let i = 0; i < 3; i++) for (let boki = 0; boki < 16; boki++) for (const o of [0, 1]) MODELE[`pole/${i}/${boki}/${o}`] = () => pole(i, boki, !!o);
 /** Model pola w łanie: `lan` wybiera uprawę, wspólną dla wszystkich pól, które się stykają, a strach na wróble stoi na co trzecim. */
-export const modelPola = (lan: number, boki: number, id: number): string => `pole/${lan % 3}/${boki}/${Number(!boki || id % 3 === 0)}`;
+export const modelPola = (lan: number, boki: number, id: number, ulepszenie: Ulepszenie | null = null): string => `pole/${lan % 3}/${boki}/${Number(!boki || id % 3 === 0)}${ulepszenie ? `+${ulepszenie}` : ''}`;
 
 /** Skąd leci dym, a skąd światło: przesunięcia względem środka budynku. */
 export const DYM: Record<string, V[]> = {

@@ -63,7 +63,7 @@ export function panelLokacji(s: Stan, g: number, l: Lokacja, w: Wybor, roty: Rot
   if (z && l.budowa && (moja || widac)) h += `${pasekPracy(1 - l.budowa / op.praca)}<p>${op.rodzaj === 'stado' ? 'Załoga oswaja zwierzęta i stawia zagrodę.' : 'Załoga odbudowuje.'}</p>`;
 
   const b = wojna.bitwa(l.id);
-  if (b && (b.kto === g || b.na === g)) { const p = jakIdzie(s, b), dobrze = p && p.wygrana === (b.kto === g); h += `<h3>Trwa walka</h3>${p ? `<p class="prognoza ${dobrze ? 'plus' : 'minus'}"><b>${dobrze ? 'Masz przewagę.' : 'Wróg ma przewagę.'}</b></p>` : ''}`; }
+  if (b && (b.kto === g || b.na === g)) { const p = jakIdzie(s, b, g), dobrze = p && p.wygrana === (b.kto === g); h += `<h3>Trwa walka</h3>${p ? `<p class="prognoza ${dobrze ? 'plus' : 'minus'}"><b>${dobrze ? 'Masz przewagę.' : 'Wróg ma przewagę.'}</b></p>` : ''}`; }
   const ida = kraina.idzie(g, l.id);
   if (ida) {
     const zostalo = ida.faza === 'praca' ? ida.praca : (ida.dlugosc - ida.przeszla) / kraina.predkosc(g);

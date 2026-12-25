@@ -172,6 +172,13 @@ button.on{color:var(--mark)!important;background:rgba(217,162,76,.14)}
 .wpisy time{display:inline-block;width:44px;font-variant-numeric:tabular-nums}.wpisy i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
 #ekran details{margin-top:8px;color:var(--dim);font-size:13px}#ekran summary{cursor:pointer}#ekran table{margin-top:4px;font-variant-numeric:tabular-nums}#ekran td,#ekran th{padding:1px 22px 1px 0;text-align:left}
 .akcja .tu{color:var(--ok)}
+.dwie{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
+.karta{display:flex;flex-direction:column;padding:10px 11px 11px;border-radius:5px;background:rgba(233,226,208,.07);box-shadow:inset 0 2px 0 var(--line)}
+.karta:hover{background:rgba(217,162,76,.13);box-shadow:inset 0 2px 0 var(--mark)}
+.karta b{font-size:15.5px}#panel .karta p{margin-top:5px;font-size:13px;line-height:1.38}#panel .karta .tu{color:var(--ok);margin-bottom:10px}
+.karta button{margin-top:auto;padding:7px 6px;border-radius:4px;font-weight:700;font-size:13.5px;background:var(--mark);color:#1a1409}.karta button:hover:not(:disabled){background:#e8b566}
+.karta button:disabled{background:rgba(233,226,208,.1);color:var(--dim)}.karta .wszystkie{margin-top:5px;background:rgba(217,162,76,.18);color:var(--ink)}.karta .wszystkie:hover:not(:disabled){background:rgba(217,162,76,.34)}
+.karta small{margin-top:6px;font-size:12.5px;line-height:1.3}
 #ekran .koniec .rywale{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-width:620px){#ekran .koniec .rywale{grid-template-columns:1fr;gap:0}#ekran .koniec dl{grid-template-columns:1fr auto}}
 

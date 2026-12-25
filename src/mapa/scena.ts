@@ -47,7 +47,7 @@ export class Scena {
 
   rozsypane!: ReturnType<typeof rozsyp>;
   ustaw(w: Swiat): void {
-    this.swiat = w; for (const gr of [this.grupa, this.znaczniki]) { gr.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); if (m instanceof THREE.InstancedMesh) m.dispose(); }); gr.clear(); } this.trawy = []; this.spis.clear(); this.kepy.clear();
+    this.swiat = w; for (const gr of [this.grupa, this.znaczniki]) { gr.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); if (m instanceof THREE.InstancedMesh) m.dispose(); }); gr.clear(); } this.trawy = []; this.spis.clear(); this.kepy.clear(); this.sadzone.clear(); this.padaja = [];
     const R = (this.rozsypane = rozsyp(w)); this.tekstury(w, R); this.ziemia(w); this.wody(w); this.rzeczy(R); this.trawnik(R); this.oznacz(w); this.mMal?.dispose(); this.mMal = malowanie(new THREE.Vector3(w.znaki[5].x, w.znaki[5].z, 0)); this.quadPass(this.mMal, this.gRT); this.ustawPore(this.pora);
   }
   private tekstury(w: Swiat, R: ReturnType<typeof rozsyp>): void {
@@ -110,6 +110,48 @@ export class Scena {
   private wKole<T extends { x: number; z: number }>(m: Map<number, T[]>, x: number, z: number, r: number, f: (q: T) => void): void { for (let b = ((z - r) / 8) | 0; b <= (((z + r) / 8) | 0); b++) for (let a = ((x - r) / 8) | 0; a <= (((x + r) / 8) | 0); a++) for (const q of m.get(b * 1000 + a) ?? []) if ((q.x - x) ** 2 + (q.z - z) ** 2 < r * r) f(q); }
   /** Usuwa z koła rośliny i głazy, wszystkie albo tylko podane rodzaje. */
   przerzedz(x: number, z: number, r: number, rodzaje?: Set<string>): void { const zero = new THREE.Matrix4().makeScale(0, 0, 0); this.wKole(this.spis, x, z, r, (q) => { if (rodzaje && !rodzaje.has(q.id)) return; q.m.setMatrixAt(q.i, zero); q.m.instanceMatrix.needsUpdate = true; }); }
+  /** Rośliny, które przybyły w trakcie gry: za każdym razem cała lista, bo rosną i bywają ścinane. */
+  sadz(l: { id: string; w: number; x: number; y: number; z: number; obr: number; s: number; tint: string }[]): void {
+    const kos = new Map<string, typeof l>(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    for (const s of l) { const k = `${s.id}/${s.w % BRYLY[s.id].length}`; (kos.get(k) ?? kos.set(k, []).get(k)!).push(s); }
+    for (const [k, m] of this.sadzone) if (!kos.has(k)) m.count = 0;
+    for (const [k, sz] of kos) {
+      let m = this.sadzone.get(k);
+      if (!m || m.instanceMatrix.count < sz.length) {
+        if (m) { this.grupa.remove(m); m.dispose(); }
+        const [id, w] = k.split('/'), ile = Math.ceil(sz.length / 32) * 32; let g0 = this.geo.get(k); if (!g0) { g0 = BRYLY[id][Number(w)]().geometria(); g0.computeBoundingSphere(); this.geo.set(k, g0); }
+        const g = new THREE.BufferGeometry(); for (const a of ['position', 'normal', 'aCol', 'aCard', 'aInfo']) g.setAttribute(a, g0.getAttribute(a));
+        g.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(ile * 3), 3)); g.setAttribute('aCap', new THREE.InstancedBufferAttribute(new Float32Array(ile * 4), 4));
+        m = new THREE.InstancedMesh(g, sz[0].tint !== '#ffffff' ? this.mat.kol : this.mat.stoi, ile); m.frustumCulled = false; m.userData.cien = this.mat.cien; this.sadzone.set(k, m); this.grupa.add(m);
+      }
+      const t = m.geometry.getAttribute('aTint') as THREE.InstancedBufferAttribute;
+      sz.forEach((s, i) => { q.setFromAxisAngle(up, -s.obr); m.setMatrixAt(i, m4.compose(new THREE.Vector3(s.x, s.y, s.z), q, new THREE.Vector3(s.s, s.s, s.s))); c.set(s.tint); t.setXYZ(i, c.r, c.g, c.b); });
+      m.count = sz.length; m.instanceMatrix.needsUpdate = true; t.needsUpdate = true;
+    }
+  }
+  private sadzone = new Map<string, THREE.InstancedMesh>();
+  /** Ścięte drzewo najpierw się przewraca, a dopiero potem znika. */
+  private padaja: { m: THREE.InstancedMesh; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3; os: THREE.Vector3; t: number }[] = [];
+  zetnij(x: number, z: number, rodzaje: Set<string>, widac: boolean): void {
+    this.wKole(this.spis, x, z, 0.4, (r) => {
+      if (!rodzaje.has(r.id)) return;
+      const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); r.m.getMatrixAt(r.i, m4); m4.decompose(p, q, s);
+      if (widac && s.x > 0.01) {
+        const g = new THREE.BufferGeometry(), a = hash(r.i, 3, 41) * 6.283; for (const [n, d] of Object.entries(r.m.geometry.attributes)) g.setAttribute(n, n === 'aTint' || n === 'aCap' ? new THREE.InstancedBufferAttribute((d.array as Float32Array).slice(r.i * d.itemSize, (r.i + 1) * d.itemSize), d.itemSize) : d);
+        const m = new THREE.InstancedMesh(g, r.m.material, 1); m.frustumCulled = false; m.userData.bezCienia = true; m.setMatrixAt(0, m4); this.grupa.add(m); this.padaja.push({ m, p, q, s, os: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), t: 0 });
+      }
+      r.m.setMatrixAt(r.i, new THREE.Matrix4().makeScale(0, 0, 0)); r.m.instanceMatrix.needsUpdate = true;
+    });
+  }
+  /** Przesuwa w czasie drzewa, które właśnie się przewracają. */
+  przewracaj(dt: number): void {
+    this.padaja = this.padaja.filter((d) => {
+      d.t += dt; if (d.t > 4) { this.grupa.remove(d.m); d.m.dispose(); return false; }
+      const k = Math.min(1, d.t / 1.5), q = new THREE.Quaternion().setFromAxisAngle(d.os, k * k * k * 1.5).multiply(d.q);
+      d.m.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(d.p.x, d.p.y - Math.max(0, d.t - 2.4) * 0.5, d.p.z), q, d.s)); d.m.instanceMatrix.needsUpdate = true;
+      return true;
+    });
+  }
   /** Usuwa drzewa, głazy i trawę w kole. */
   oczysc(x: number, z: number, r: number): void {
     this.przerzedz(x, z, r + 1);

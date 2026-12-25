@@ -182,7 +182,7 @@ const tur = (): Cialo => {
 };
 const kon = (): Cialo => { const g = razy(GRACZ, 0.32), b = zwierz(KON, (b, x, y) => grzywa(b, x, y, g, 1)); return konskie(b, -0.74, 1.4, g, 1); };
 /** Biodro nad ziemią: od niego zależy, ile kroków przypada na przebytą drogę. */
-export const NOGI_ZWIERZAT: Record<Zwierze, number> = { sarna: biodro({ ...SARNA, kol: GRACZ }), tur: biodro({ ...TUR, kol: GRACZ }), kon: biodro({ ...KON, kol: GRACZ }) };
+export const NOGI_ZWIERZAT: Partial<Record<Zwierze, number>> & { kon: number } = { sarna: biodro({ ...SARNA, kol: GRACZ }), tur: biodro({ ...TUR, kol: GRACZ }), kon: biodro({ ...KON, kol: GRACZ }) };
 /** Ptak w locie macha skrzydłami, ptak na ziemi schyla głowę po ziarno. */
 function ptak(siedzi: boolean): Cialo {
   const b = new Cialo(1), y = siedzi ? 0.24 : 0;
@@ -212,7 +212,7 @@ export function modelLokacji(typ: TypLokacji, gotowa: boolean): string {
   if (LOKACJE[typ].moc) return `posterunek${gotowa ? 1 : 0}`;
   return `l_${typ}${gotowa ? 1 : 0}`;
 }
-export const ZWIERZETA = ['sarna', 'tur', 'kon'] as const;
+export const ZWIERZETA = ['sarna', 'tur', 'kon', 'owca'] as const;
 export type Zwierze = (typeof ZWIERZETA)[number];
 Object.assign(MODELE, {
   // Dla znalezisk „gotowa” znaczy: jeszcze pełna

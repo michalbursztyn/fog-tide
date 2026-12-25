@@ -1,11 +1,12 @@
 // Pokazuje stan gry na mapie. Niczego nie rozstrzyga: czyta Stan i ustawia modele, ludzi, dym i światła.
 import * as THREE from 'three';
-import { pole, type Punkt } from '../mapa/swiat';
+import { BOR, KOSCI, LEGI, POLANA, POPIEL, TOPIEL, TURNIE, WRZOS, pole, type Punkt } from '../mapa/swiat';
 import { hash } from '../mapa/szum';
 import type { Scena } from '../mapa/scena';
 import { opis, przeswit, type Lokacja } from './lokacje';
 import { opisLudu, rozmiar, type Lud } from './ludy';
 import type { Ruch } from './modeleCialo';
+import { PODNIESIONY } from './modeleUlepszen';
 import { DYM, FACHY, modelBudynku, modelDworu, modelPola, schody as modelSchodow, type Fach } from './modele';
 import { TURKUS } from './modeleOdnog';
 import { zbuduj } from './modeleOgnia';
@@ -14,8 +15,8 @@ import { bieg, dogon, krokow, praca, skrec } from './widokRuchu';
 import { BARWA_LUDU, DYM_LUDOW, OSADA_LUDU } from './modeleLudow';
 import { TROFEUM, WALCZACY } from './modeleWalki';
 import { kluczMuru, ulozMur, type KawalekMuru } from './mury';
-import { naMurze, srodekOdcinka, type Obwod, type Odcinek } from './palisada';
-import { obrys, obrysBudynku, styk, type Miejsce, type Obrys } from './obrys';
+import { naMurze, odMuru, srodekOdcinka, type Obwod, type Odcinek } from './palisada';
+import { obrys, obrysBudynku, odObrysu, styk, type Miejsce, type Obrys } from './obrys';
 import { PROMIEN_DWORU, type Budynek, type Osada, type Stan } from './stan';
 import { DRZEWA, dlugosc, naDrodze, type Schody } from './teren';
 import { samObrot } from './ukladanie';
@@ -23,7 +24,7 @@ import { WidokKrainy } from './widokKrainy';
 import { WidokOgnia } from './widokOgnia';
 import { PO_SCHODACH, Podswietlenie, WOLNE } from './widokStawiania';
 import { OCZEK } from './mgla';
-import { BUDYNKI, OS_OSADY, SKARBOW, type Ktokolwiek, type Rodzaj } from './zasady';
+import { BALISTA, BUDYNKI, DLUGIE_SMIGI, LATARNIA, OS_OSADY, SKARBOW, STRAZNICY, WIEZA_SIEGA, type Ktokolwiek, type Rodzaj, type Ulepszenie } from './zasady';
 
 /** Barwy graczy na chorągwiach i ubraniach wojowników. */
 export const BARWY = ['#c2452b', '#4a82ad'];
@@ -73,9 +74,9 @@ export class Widok {
   constructor(private readonly scena: Scena, private readonly s: Stan) {
     this.podglad.userData.bezCienia = true;
     scena.scene.add(this.grupa, this.podglad);
-    this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY);
+    this.kraina = new WidokKrainy(s, this.rysuj.bind(this), BARWY, (b) => this.stoi.get(`b${b.id}`)?.y ?? s.teren.podNogami(b.x, b.z));
     this.pozary = new WidokOgnia(s, this.rysuj.bind(this));
-    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'pocisk', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
+    for (const f of [...FACHY, ...WALCZACY, 'strzala', 'belt', 'pocisk', 'slad', 'woz', 'klab', 'plomien', 'kopec', ...ZWIERZETA, 'ptak', 'ptakSiedzi']) {
       const g = this.zNazwa(f, NAJWIECEJ), m = new THREE.InstancedMesh(g, this.material(g), NAJWIECEJ);
       m.frustumCulled = false; m.count = 0; m.userData.bezCienia = true;
       this.grupa.add(m); this.tlum.set(f, { m, ile: 0, ruch: g.hasAttribute('aStaw') ? (g.getAttribute('aCap') as THREE.InstancedBufferAttribute) : null });
@@ -89,6 +90,7 @@ export class Widok {
     this.kregi = plaskie(new THREE.RingGeometry(0.8, 1, 18).rotateX(-Math.PI / 2), 0.95);
     const v = new THREE.BufferGeometry(); v.setAttribute('position', new THREE.Float32BufferAttribute([0.46, 0, 0, -0.32, 0, 0.3, -0.12, 0, 0, 0.46, 0, 0, -0.12, 0, 0, -0.32, 0, -0.3], 3));
     this.strzalki = plaskie(v, 0.92);
+    this.sciete = new Uint8Array(s.teren.drzewa.length);
     for (const l of s.kraina.lokacje) {
       const r = przeswit(l.typ) + 1;
       scena.przerzedz(l.x, l.z, r, DRZEWA);
@@ -260,17 +262,19 @@ export class Widok {
     const lany = this.lany();
     for (const b of s.budynki) {
       if (!this.znana(s.osada(b.osada).gracz, b)) continue;
-      const o = s.osada(b.osada), op = BUDYNKI[b.rodzaj], lan = lany.get(b.id), caly = b.schody ? 'schody' : lan ? modelPola(lan.nr, lan.boki, b.id) : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'));
+      const o = s.osada(b.osada), op = BUDYNKI[b.rodzaj], lan = lany.get(b.id), caly = b.schody ? 'schody' : lan ? modelPola(lan.nr, lan.boki, b.id, b.ulepszenie) : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'), b.ulepszenie);
       // Im więcej spłonęło, tym czarniejszy; w miarę odbudowy wraca do dawnego wyglądu
       const spalony = !b.spalone && !b.ogien ? 0 : b.budowa ? Math.min(3, Math.ceil(b.budowa / op.praca)) : Math.min(3, Math.round(b.spalone * 3)), model = spalony ? `${caly}~${spalony}` : caly;
-      const etap = b.budowa && !b.spalone ? 1 + Math.floor((1 - b.budowa / op.praca) * 3) : 4, klucz = `${model}|${etap}|${b.ogien ? 'o' : b.budowa ? 'b' : ''}`;
+      const etap = b.budowa && !b.spalone ? 1 + Math.floor((1 - b.budowa / op.praca) * 3) : 4, klucz = `${model}|${etap}|${b.ogien ? 'o' : b.budowa ? 'b' : b.przerabia ? 'u' : ''}`;
       wymien(`b${b.id}`, klucz, b.x, b.z, op.r, () => {
         if (b.schody) return { klucz, rzeczy: [this.schody(b.schody, etap / 4)], y: b.schody.yDol, dym: [] };
         // Pomost wychodzi poza obrys budynku, więc trzciny znikają też nad wodą
         if (b.rodzaj === 'przystan') { const c = Math.cos(b.obrot), k = Math.sin(b.obrot); for (const d of [2.5, 5]) scena.oczysc(b.x + c * d, b.z + k * d, 2); scena.przerzedz(b.x, b.z, 6); }
         const p = this.postaw(model, b.x, b.z, op.r, b.obrot, o.gracz, etap < 4 ? 0.12 + etap * 0.2 : spalony === 3 && !lan ? 0.6 : 1, undefined, b.rodzaj === 'przystan' ? 9 : undefined, undefined, lan ? obrysBudynku(b) : undefined), wynik: Postawiony = { klucz, ...p, dym: b.budowa || b.ogien ? [] : this.kominy(model, b.x, p.y, b.z, b.obrot) };
         if (b.budowa && b.rodzaj !== 'pole') { const m = this.jeden(this.zNazwa('rusztowanie')), k = op.r / 2.4; m.setMatrixAt(0, this.ustaw(b.x, p.y, b.z, b.obrot, k, 1, k)); m.computeBoundingSphere(); wynik.rzeczy.push(m); }
-        if (b.rodzaj === 'mlyn' && !b.budowa && spalony < 2) { wynik.smigla = this.jeden(this.zNazwa('smigla'), false); wynik.smigla.frustumCulled = false; wynik.rzeczy.push(wynik.smigla); }
+        // Ulepszany budynek dalej pracuje, a dookoła stoi rusztowanie; na polu leżą tylko deski i narzędzia
+        if (b.przerabia && !b.budowa && !b.ogien) { const pole = b.rodzaj === 'pole', m = this.jeden(this.zNazwa(pole ? 'materialy' : 'rusztowanie')), k = pole ? 1 : (op.r / 2.4) * 1.12; m.setMatrixAt(0, this.ustaw(b.x, p.y, b.z, b.obrot, k, b.rodzaj === 'mlyn' || b.rodzaj === 'wieza' ? 2.1 : k, k)); m.computeBoundingSphere(); wynik.rzeczy.push(m); }
+        if (b.rodzaj === 'mlyn' && !b.budowa && spalony < 2) { wynik.smigla = this.jeden(this.zNazwa(b.ulepszenie === 'smigi' ? 'smiglaDluga' : 'smigla', 1, BARWY[o.gracz]), false); wynik.smigla.frustumCulled = false; wynik.rzeczy.push(wynik.smigla); }
         return wynik;
       });
     }
@@ -392,7 +396,7 @@ export class Widok {
     for (const o of this.s.osady) if (this.znana(o.gracz, o)) l.push({ x: o.x, z: o.z, y: this.s.teren.swiat.wys(o.x, o.z) + 2, r: 10 + o.poziom * 2, kol: o.odnoga === 'latarnicy' ? [TURKUS[0] * 0.8, TURKUS[1] * 0.8, TURKUS[2] * 0.8] : o.kierunek === 'rzemioslo' ? [1, 0.36, 0.07] : [0.8, 0.38, 0.1] });
     // Pożary obok siebie świecą razem, więc każdy z osobna słabiej
     const razem = (b: Budynek): number => 1.1 / (0.6 + this.s.budynki.reduce((n, q) => n + (q.ogien && Math.hypot(q.x - b.x, q.z - b.z) < 15 ? 0.55 : 0), 0));
-    for (const b of this.s.budynki) if (!b.budowa && this.znana(this.s.osada(b.osada).gracz, b) && (b.ogien || ['chata', 'warsztat', 'koszary', 'targ', 'wieza', 'karczma'].includes(b.rodzaj))) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + (b.ogien ? 2.2 : 1), r: b.ogien ? (b.rodzaj === 'pole' ? 10 : 13) : b.rodzaj === 'karczma' ? 7 : 5.5, kol: b.ogien ? (([1.05, 0.4, 0.07] as const).map((v) => v * razem(b)) as [number, number, number]) : [0.42, 0.2, 0.05] });
+    for (const b of this.s.budynki) if (!b.budowa && this.znana(this.s.osada(b.osada).gracz, b) && (b.ogien || ['chata', 'warsztat', 'koszary', 'targ', 'wieza', 'karczma'].includes(b.rodzaj) || b.ulepszenie === 'piekarnia')) l.push({ x: b.x, z: b.z, y: this.s.teren.swiat.wys(b.x, b.z) + (b.ogien ? 2.2 : b.ulepszenie === 'latarnia' ? 5 : 1), r: b.ogien ? (b.rodzaj === 'pole' ? 10 : 13) : b.ulepszenie === 'latarnia' ? 15 : b.rodzaj === 'karczma' || b.ulepszenie === 'kuznia' ? 7 : 5.5, kol: b.ogien ? (([1.05, 0.4, 0.07] as const).map((v) => v * razem(b)) as [number, number, number]) : b.ulepszenie === 'latarnia' ? [1, 0.52, 0.13] : b.ulepszenie === 'kuznia' ? [0.85, 0.3, 0.06] : [0.42, 0.2, 0.05] });
     for (const q of this.s.kraina.lokacje) {
       if (!this.zna(q)) continue;
       const swieci = q.budowa === 0 && q.zaloga ? { smolarnia: 7, popielarnia: 7, wapiennik: 8, kopalnia: 6, straznica: 12, zielarka: 6 }[q.typ as string] ?? 9 : q.typ === 'tulacze' && !q.pusta ? 7 : 0;
@@ -432,7 +436,7 @@ export class Widok {
       const mam = this.ludzie.get(o.id) ?? [], trzeba: { fach: Ludek['fach']; praca: number }[] = [];
       for (const b of this.s.budynkiOsady(o.id)) for (let i = 0; i < b.pracuje; i++) trzeba.push({ fach: FACH[b.rodzaj] ?? 'wolny', praca: b.id });
       // Najpierw do pożaru, potem na budowę
-      const plac = this.s.budynkiOsady(o.id).filter((b) => b.budowa), gasza = this.s.budynkiOsady(o.id).flatMap((b) => Array<number>(b.ogien ? b.gasi : 0).fill(b.id));
+      const plac = this.s.budynkiOsady(o.id).filter((b) => b.budowa || (b.przerabia && !b.ogien)), gasza = this.s.budynkiOsady(o.id).flatMap((b) => Array<number>(b.ogien ? b.gasi : 0).fill(b.id));
       for (let i = 0; i < Math.max(o.wolni, gasza.length); i++) trzeba.push({ fach: 'wolny', praca: gasza[i] ?? (plac.length ? plac[i % plac.length].id : 0) });
       const zostaje: Ludek[] = [], brak: typeof trzeba = [], wolne = [...mam];
       for (const t of trzeba) { const i = wolne.findIndex((l) => l.praca === t.praca && l.fach === t.fach); if (i >= 0) zostaje.push(...wolne.splice(i, 1)); else brak.push(t); }
@@ -464,11 +468,11 @@ export class Widok {
       l.wPracy = false; l.czeka = 0.3 + los * 0.5; if (ile > 1) this.idz(l, [naDrodze(d, ile * 0.5), naDrodze(d, ile)]);
       return;
     }
-    if (b && !b.budowa && los < 0.72) {
+    if (b && !b.budowa && (los < 0.72 || (b.przerabia && l.fach === 'wolny'))) {
       l.czeka = 2 + los * 5;
       if (b.rodzaj === 'pole') { this.idz(l, [obok(b, 0.6 + los * 2.6)]); return; }
       if (b.rodzaj === 'drwal') {
-        const { teren } = s, w = teren.drzewaW(b.x, b.z, BUDYNKI.drwal.zasieg!), t = w.length ? teren.drzewa[w[Math.floor(hash(l.nr, Math.floor(s.czas), 13) * w.length)]] : null;
+        const { teren } = s, r = BUDYNKI.drwal.zasieg!, nowe = s.posadzone.filter((p) => Math.hypot(p.x - b.x, p.z - b.z) < r), w = b.ulepszenie === 'lesniczowka' && nowe.length ? nowe : [...teren.drzewaW(b.x, b.z, r).filter((i) => !s.wyciete[i]).map((i) => teren.drzewa[i]), ...nowe], t = w.length ? w[Math.floor(hash(l.nr, Math.floor(s.czas), 13) * w.length)] : null;
         if (t && this.prosto(l, t)) { const k = Math.atan2(l.z - t.z, l.x - t.x); this.idz(l, [{ x: t.x + Math.cos(k) * 0.9, z: t.z + Math.sin(k) * 0.9 }]); return; }
       }
       const p = obok(b, BUDYNKI[b.rodzaj].r * 0.85 + 0.5);
@@ -533,12 +537,15 @@ export class Widok {
         this.rysuj('osadnik', x, s.teren.podNogami(x, z) - bieg('osadnik', 1.15, ruch), z, p.kat, 1.15, BARWY[w.gracz], 1, 0, ruch);
       }
     }
-    for (const sz of s.szlaki) for (let i = 0; i < 2; i++) {
+    // Przewoźnicy mają trzy wozy na każdym szlaku zamiast dwóch
+    const wozow = new Map(s.szlaki.map((q) => [q.z, s.budynki.some((b) => b.osada === q.z && b.ulepszenie === 'przewoznicy') ? 3 : 2]));
+    for (const sz of s.szlaki) for (let i = 0, n = wozow.get(sz.z)!; i < n; i++) {
       if (sz.dlugosc < 4) continue;
-      const t = ((s.czas + reszta) * 3 + i * sz.dlugosc) % (sz.dlugosc * 2), tam = t < sz.dlugosc, p = naDrodze(sz.droga, tam ? t : sz.dlugosc * 2 - t);
+      const t = ((s.czas + reszta) * 3 + (i * sz.dlugosc * 2) / n) % (sz.dlugosc * 2), tam = t < sz.dlugosc, p = naDrodze(sz.droga, tam ? t : sz.dlugosc * 2 - t);
       if (!this.widzi(p)) continue;
       this.rysuj('woz', p.x, s.teren.podNogami(p.x, p.z), p.z, p.kat + (tam ? 0 : Math.PI), 1, BARWY[s.osada(sz.z).gracz], 1, 0, { faza: krokow('woz', 1, t), chod: 0.5, poza: t });
     }
+    this.las(dt, zmiana || odkryto);
     this.kraina.klatka(dt, reszta, blisko);
     this.pokazKregi();
     this.scena.opary(this.kraina.opary);
@@ -551,7 +558,7 @@ export class Widok {
       const p = this.stoi.get(`b${b.id}`);
       if (!p?.smigla) continue;
       const c = Math.cos(b.obrot), k = Math.sin(b.obrot);
-      this.m4.compose(new THREE.Vector3(b.x + c * 1.62, p.y + 4.1, b.z + k * 1.62), this.q.setFromAxisAngle(GORA, -b.obrot).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.czasDymu * (0.25 + b.wydajnosc))), new THREE.Vector3(1, 1, 1));
+      this.m4.compose(new THREE.Vector3(b.x + c * 1.62, p.y + 4.1 + (b.ulepszenie === 'smigi' ? PODNIESIONY : 0), b.z + k * 1.62), this.q.setFromAxisAngle(GORA, -b.obrot).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.czasDymu * (0.25 + b.wydajnosc))), new THREE.Vector3(1, 1, 1));
       p.smigla.setMatrixAt(0, this.m4); p.smigla.instanceMatrix.needsUpdate = true;
     }
     // Do karty graficznej jadą tylko te sztuki, które naprawdę widać
@@ -560,6 +567,48 @@ export class Widok {
       if (t.ile) for (const a of [t.m.instanceMatrix, t.m.geometry.getAttribute('aTint') as THREE.InstancedBufferAttribute, t.ruch]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, t.ile * a.itemSize); a.needsUpdate = true; }
     });
   }
+
+  // ───────── Las ─────────
+  /** Które drzewa z mapy ekran już ściął i jakie nowe pokazuje. Gdzie gracz teraz nie patrzy, tam las wygląda tak jak ostatnio. */
+  private readonly sciete: Uint8Array;
+  private readonly nowe = new Map<string, Punkt & { od: number; wzrost: number }>();
+  private pniaki: Punkt[] = [];
+  private odLasu = 0;
+  private lasStoi = false;
+  private las(dt: number, zmiana: boolean): void {
+    const { s, scena } = this;
+    scena.przewracaj(dt);
+    if ((this.odLasu -= dt) > 0 && !zmiana) return;
+    this.odLasu = 1.5;
+    let inny = false;
+    const cienie: Punkt[] = [], tartaki = s.budynki.filter((b) => b.ulepszenie === 'tartak');
+    for (let i = 0; i < this.sciete.length; i++) {
+      if (!s.wyciete[i] || this.sciete[i]) continue;
+      const p = s.teren.drzewa[i];
+      if (!this.widzi(p)) continue;
+      this.sciete[i] = 1;
+      // Po tartaku zostają pnie; pod nowym domem albo murem drzewo znika całe
+      const tartak = this.lasStoi && tartaki.some((b) => Math.hypot(b.x - p.x, b.z - p.z) <= BUDYNKI.drwal.zasieg!) && !this.zabudowane(p);
+      scena.zetnij(p.x, p.z, DRZEWA, tartak); cienie.push(p);
+      if (tartak) { this.pniaki.push(p); inny = true; }
+    }
+    const sa = new Set<string>();
+    for (const d of s.posadzone) {
+      const k = `${d.x}|${d.z}`, wzrost = Math.min(4, Math.floor((s.czas - d.od) / 22)), byl = this.nowe.get(k);
+      sa.add(k);
+      if (byl?.wzrost === wzrost || !this.widzi(d)) continue;
+      this.nowe.set(k, { ...d, wzrost }); inny = true; cienie.push(d);
+    }
+    for (const [k, d] of this.nowe) if (!sa.has(k) && this.widzi(d)) { this.nowe.delete(k); inny = true; cienie.push(d); if (tartaki.some((b) => Math.hypot(b.x - d.x, b.z - d.z) <= BUDYNKI.drwal.zasieg!) && !this.zabudowane(d)) this.pniaki.push(d); }
+    const stoja = this.pniaki.filter((p) => !this.zabudowane(p) && !this.nowe.has(`${p.x}|${p.z}`));
+    if (stoja.length !== this.pniaki.length) { this.pniaki = stoja; inny = true; }
+    this.lasStoi = true;
+    for (const p of cienie.slice(0, 6)) scena.cienieW(p.x, p.z, 3);
+    if (!inny) return;
+    const { swiat } = s.teren, roslina = (p: Punkt, id: string, tint: string[], skala: number) => { const h = (n: number) => hash(Math.round(p.x * 10), Math.round(p.z * 10), n); return { id, w: Math.floor(h(1) * 5), x: p.x, y: swiat.wys(p.x, p.z) - 0.06, z: p.z, obr: h(2) * 6.283, s: skala * (0.88 + h(3) * 0.3), tint: tint[Math.floor(h(4) * tint.length)] }; };
+    scena.sadz([...[...this.nowe.values()].map((d) => roslina(d, ...SADZONKI[swiat.biomAt(d.x, d.z)], 0.32 + d.wzrost * 0.17)), ...this.pniaki.map((p) => roslina(p, 'pniak', ['#ffffff'], 1))]);
+  }
+  private zabudowane(p: Punkt): boolean { return this.s.budynki.some((b) => Math.abs(b.x - p.x) + Math.abs(b.z - p.z) < 12 && odObrysu(obrysBudynku(b), p.x, p.z) < 0.7) || this.s.osady.some((o) => o.obwod && Math.abs(odMuru(o.obwod, p.x, p.z)) < 1.6); }
 
   /** Okręgi pod nogami; z daleka robią się większe, żeby dalej było widać, kto jest zaznaczony. */
   private pokazKregi(): void {
@@ -679,6 +728,20 @@ export class Widok {
     for (const m of n.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
     this.podglad.add(...n.rzeczy);
   }
+  /** Pokazuje na próbę ulepszony budynek w miejscu obecnego; `null` przywraca zwykły wygląd. */
+  podgladUlepszenia(b: Budynek, u: Ulepszenie | null): void {
+    const { s } = this, p = this.stoi.get(`b${b.id}`), o = s.osada(b.osada), lan = this.lany().get(b.id), op = BUDYNKI[b.rodzaj];
+    if (p) for (const m of p.rzeczy) m.visible = !u;
+    this.kraina.naProbe = u === 'pastwisko' ? b.id : 0;
+    if (!u) return;
+    const n = this.postaw(lan ? modelPola(lan.nr, lan.boki, b.id, u) : modelBudynku(b.rodzaj, o.poziom, b.id, s.kraina.ma(o.gracz, 'wapno'), u), b.x, b.z, op.r, b.obrot, o.gracz, 1, undefined, undefined, undefined, lan ? obrysBudynku(b) : undefined);
+    if (u === 'smigi' || u === 'piekarnia') { const m = this.jeden(this.zNazwa(u === 'smigi' ? 'smiglaDluga' : 'smigla', 1, BARWY[o.gracz])), c = Math.cos(b.obrot), k = Math.sin(b.obrot); m.setMatrixAt(0, this.ustaw(b.x + c * 1.62, n.y + 4.1 + (u === 'smigi' ? PODNIESIONY : 0), b.z + k * 1.62, b.obrot)); m.frustumCulled = false; n.rzeczy.push(m); }
+    for (const m of n.rzeczy) { m.userData.bezCienia = true; delete m.userData.cien; }
+    this.podglad.add(...n.rzeczy);
+    if (u === 'lesniczowka' || u === 'smigi') this.obrecz(b.x, b.z, u === 'smigi' ? DLUGIE_SMIGI : op.zasieg!, '#9fc46a', 0.24);
+    if (u === 'latarnia') this.obrecz(b.x, b.z, LATARNIA.widzi, '#e0b25c', 0.4);
+    if (u === 'balista' || u === 'straznicy') this.obrecz(b.x, b.z, u === 'balista' ? WIEZA_SIEGA + BALISTA.dalej : STRAZNICY.siega, '#e08466', 0.24);
+  }
   /** Cel dla osadników: zielona obręcz, gdy można tam iść. */
   cel(x: number, z: number, r: number, stan: 'tak' | 'nie' | 'mozliwy'): void { this.obrecz(x, z, r, stan === 'tak' ? '#9fc46a' : stan === 'nie' ? '#c4523a' : '#e8dcc0', 0.6); }
 
@@ -708,6 +771,10 @@ export class Widok {
     this.swiatlo.rysuj(x0, z0, krok, n, (i, j) => { const w = ile.get(j * n + i); return w === undefined ? null : w < 0 ? { barwa: PO_SCHODACH, moc: 0.3 } : { barwa: WOLNE, moc: (w / (naj || 1)) ** 2 }; });
   }
 }
+/** Co sadzi leśniczy: takie drzewa, jakie rosną w tej krainie. */
+const SADZONKI: [string, string[]][] = [];
+SADZONKI[LEGI] = ['brzoza', ['#6b6131', '#5f5c30', '#555830']]; SADZONKI[BOR] = ['swierk', ['#26352a', '#2b3a2a', '#334029']]; SADZONKI[TOPIEL] = ['olcha', ['#4a4f30', '#525238', '#40472e']]; SADZONKI[WRZOS] = ['sosna', ['#33422c', '#2c3c2c', '#3d482c']];
+SADZONKI[TURNIE] = ['modrzew', ['#6e5730', '#625832', '#545334']]; SADZONKI[POPIEL] = ['brzoza', ['#5f5c30', '#555830']]; SADZONKI[KOSCI] = ['akacja', ['#6f6a38', '#7d6d3a', '#5f6135']]; SADZONKI[POLANA] = ['swierk', ['#2b3a2a', '#334029', '#3a4a2e']];
 const KOLORY = new Map<string, THREE.Color>();
 const kolor = (barwa: string): THREE.Color => KOLORY.get(barwa) ?? KOLORY.set(barwa, new THREE.Color(barwa)).get(barwa)!;
 const OBRECZ = new Map<string, THREE.MeshBasicMaterial>();

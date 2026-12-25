@@ -9,7 +9,7 @@ import { liczba, mala, odmiana, opisLupu, osob, zolnierzy } from './napisy';
 import { rozkazDo, skad, straznicy, NIC } from './panelLokacji';
 import { oOddziale } from './panelOddzialow';
 import { ilu } from './panelWojny';
-import { POD_MUR, srodek, umiePalic, type Rota } from './pole';
+import { POD_MUR, srodek, ukryty, umiePalic, type Rota } from './pole';
 import { naMurze, odMuru, odcinekPrzy, przed, type Obwod, type Odcinek } from './palisada';
 import type { Budynek, Osada, Rozkaz, Stan } from './stan';
 import { przesun, ustaw, wSzyku } from './szyk';
@@ -76,7 +76,7 @@ export class Dowodzenie {
     if (znak) return znak.roty.reduce((a, b) => (b.ludzie.length > a.ludzie.length ? b : a));
     let best: Rota | undefined, naj = 1;
     for (const q of stan.wojna.pole.roty) {
-      if (!q.ludzie.length) continue;
+      if (!q.ludzie.length || (q.gracz !== ja && ukryty(q))) continue;
       const s = this.naEkranie(q.ludzie[0], 0.8);
       if (Math.hypot(s.x - x, s.y - y) > 40 + 14 / this.scena.skalaEkranu) continue;
       const wielki = POLE[q.kto].r > 1, r = Math.max(10, (wielki ? POLE[q.kto].r * 1.3 : 0.85) / this.scena.skalaEkranu);
@@ -210,7 +210,7 @@ export class Dowodzenie {
     // Na straży zostaje tylko tylu, ilu trzeba; reszta staje obok i dalej jest wolna
     const staja = straznicy(stan, ja, l, roty), o = skad(stan, ja, l, 'zajmij', NIC, staja), zle = !staja.length ? 'Machiny nie staną na straży' : o ? this.gra.rozkaz(rozkazDo(o, l, 'zajmij', staja)) : 'Nie masz osady, z której przyjdą robotnicy';
     if (zle) { this.gra.wiesc(`${op.nazwa}: ${mala(zle)}. Wojsko stanie obok`, true); return this.wyslij(roty, tam, kat, 0); }
-    const reszta = roty.filter((q) => !staja.includes(q)), wrog = z && z.gracz !== ja ? straz.find((q) => this.gra.widok.widzi(srodek(q))) : undefined;
+    const reszta = roty.filter((q) => !staja.includes(q)), wrog = z && z.gracz !== ja ? straz.find((q) => stan.mgla.widziRote(ja, q)) : undefined;
     if (reszta.length) this.gra.rozkaz({ typ: 'marsz', roty: reszta.map((q) => q.id), x: tam.x, z: tam.z, kat, szer: 0, ...(wrog ? { naRote: wrog.id } : {}) });
     this.pokaz(this.wokol(l, op.r + 1).map((q) => (wrog ? q : { ...q, kolor: ZLOTY })));
     return true;
@@ -277,7 +277,7 @@ export class Dowodzenie {
     widok.wskazOdcinek(wrogi?.w ?? null, wrogi?.q ?? null);
     if (q && q.gracz === ja) return { html: oOddziale(this.znaki.pod(x, y)?.roty ?? [q], q.do ? 'Sojusznicy pod Twoją komendą. ' : ''), atak: false, nad: true };
     if (q) {
-      const obok = stan.wojna.pole.roty.filter((r) => r.gracz === q.gracz && odl(srodek(r), srodek(q)) < 14 && this.gra.widok.widzi(srodek(r))), lud = q.gracz === LUD && stan.ludy.lud(q.straz), wrog = !lud;
+      const obok = stan.wojna.pole.roty.filter((r) => r.gracz === q.gracz && odl(srodek(r), srodek(q)) < 14 && stan.mgla.widziRote(ja, r)), lud = q.gracz === LUD && stan.ludy.lud(q.straz), wrog = !lud;
       return { html: oOddziale(obok, lud ? `${opisLudu(lud).nazwa[0]}. ` : q.gracz === MGLA ? '' : 'Rywal. ') + (wrog && roty.length ? this.szacunek(stan.wojna.wPolu(roty, obok), ilu(roty)) : ''), atak: wrog && roty.length > 0, nad: true };
     }
     if (mur && (wrogi || !co)) return { html: this.oMurze(mur.osada, mur.q, roty), atak: !!wrogi, nad: true };

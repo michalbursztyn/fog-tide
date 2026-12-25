@@ -13,12 +13,12 @@ import { BITWA, BRAMA_SLABSZA, DWOR, JEDNOSTEK, JEDNOSTKI, MURY, ODNOGI, SOJUSZ_
 const odl = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 export const ilu = (roty: Rota[]): number => roty.reduce((n, q) => n + q.ludzie.length, 0);
 /** Wrogowie, których gracz teraz widzi pod tą osadą. */
-export const widoczni = (s: Stan, g: number, osada: number): Rota[] => s.wojna.wrogowie(osada).filter((q) => s.mgla.widzi(g, srodek(q)));
+export const widoczni = (s: Stan, g: number, osada: number): Rota[] => s.wojna.wrogowie(osada).filter((q) => s.mgla.widziRote(g, q));
 /** Jak idzie bitwa, w której gracz bierze udział: `p.wygrana` mówi o atakujących. */
-export function jakIdzie(s: Stan, b: Bitwa): Prognoza | null {
+export function jakIdzie(s: Stan, b: Bitwa, g: number): Prognoza | null {
   const { wojna } = s, tu = (g: number) => wojna.pole.roty.filter((q) => q.gracz === g && odl(srodek(q), b) < BITWA.zasieg + 6), atak = tu(b.kto), broni = tu(b.na);
   if (!atak.length) return null;
-  const st = b.miejsce && (s.osady.some((o) => o.id === b.miejsce) || s.ludy.lud(b.miejsce)) ? wojna.starcie(b.miejsce, { gracz: b.kto, wojsko: wojna.sklad(atak), moc: atak[0].moc }) : null;
+  const st = b.miejsce && (s.osady.some((o) => o.id === b.miejsce) || s.ludy.lud(b.miejsce)) ? wojna.starcie(b.miejsce, { gracz: b.kto, wojsko: wojna.sklad(atak), moc: atak[0].moc }, g) : null;
   if (st) return przewidz(st);
   return broni.length ? wojna.wPolu(atak, broni) : null;
 }
@@ -73,7 +73,7 @@ export function obrona(s: Stan, o: Osada): string {
 export function zagrozenie(s: Stan, o: Osada): string {
   const wrogowie = widoczni(s, o.gracz, o.id), bitwa = s.wojna.bitwa(o.id);
   if (!wrogowie.length) return '';
-  const sila = s.wojna.sklad(wrogowie), st = s.wojna.starcie(o.id, { gracz: wrogowie[0].gracz, wojsko: sila, moc: Math.max(...wrogowie.map((q) => q.moc)) });
+  const sila = s.wojna.sklad(wrogowie), st = s.wojna.starcie(o.id, { gracz: wrogowie[0].gracz, wojsko: sila, moc: Math.max(...wrogowie.map((q) => q.moc)) }, o.gracz);
   const daleko = Math.max(0, Math.min(...wrogowie.map((q) => odl(srodek(q), o))) - granica(o.poziom));
   let h = `<h3 class="minus">${bitwa ? 'Trwa bitwa' : daleko > 4 ? `Wróg jest ${Math.round(daleko)} m stąd` : 'Wróg stoi pod osadą'}: ${sklad(sila)}</h3>`;
   if (!st) return h;
@@ -103,9 +103,9 @@ function sojusznicy(s: Stan, g: number, cel: Osada): string {
   }).join('')}` : '';
 }
 export function atak(s: Stan, g: number, cel: Osada, roty: Rota[]): string {
-  const widac = s.mgla.widzi(g, cel), stoi = s.wojna.wojsko(cel), b = s.wojna.bitwa(cel.id);
+  const widac = s.mgla.widzi(g, cel), stoi = s.wojna.wojsko(cel, g), b = s.wojna.bitwa(cel.id);
   let h = widac ? `<dl><dt>Mieszkańcy</dt><dd>${s.mieszkancy(cel)}</dd><dt>Broni jej</dt><dd>${sklad(stoi) || 'nikt'}</dd>${obrona(s, cel)}</dl>` : `<dl>${cel.mur ? `<dt>Mur</dt><dd>${mala(MURY[cel.mur].nazwa)}</dd>` : ''}<dt>Broni jej</dt><dd>nie wiadomo</dd></dl><p>Nikt z Twoich tam teraz nie patrzy. Podejdź oddziałem, a zobaczysz, kto jej broni.</p>`;
-  if (b?.kto === g) { const p = jakIdzie(s, b); h += `<h3>Trwa bitwa</h3>${p ? `<p class="prognoza ${p.wygrana ? 'plus' : 'minus'}"><b>${p.wygrana ? 'Masz przewagę.' : 'Obrońcy mają przewagę. Możesz się jeszcze wycofać.'}</b></p>` : ''}`; }
+  if (b?.kto === g) { const p = jakIdzie(s, b, g); h += `<h3>Trwa bitwa</h3>${p ? `<p class="prognoza ${p.wygrana ? 'plus' : 'minus'}"><b>${p.wygrana ? 'Masz przewagę.' : 'Obrońcy mają przewagę. Możesz się jeszcze wycofać.'}</b></p>` : ''}`; }
   h += '<h3>Atak</h3>';
   h += widac ? atakZaznaczonymi(s, g, roty, cel.id, ile(stoi)) : roty.length ? akcja('atakuj', 'Zaatakuj zaznaczonymi', `${duza(sklad(s.wojna.sklad(roty)))}.`, null) : '<p>Zaznacz oddziały i kliknij osadę prawym przyciskiem.</p>';
   h += '<p>Nie musisz od razu szturmować. Prawy przycisk na polu albo domu poza murem wysyła oddział z ogniem: spali to, zabierze łup i wróci.</p>';

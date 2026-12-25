@@ -8,7 +8,7 @@ import type { Ruch } from './modeleCialo';
 import type { Zwierze } from './modeleLokacji';
 import { BARWA_LUDU } from './modeleLudow';
 import { ROZMIAR, jestJednostka } from './modeleWalki';
-import type { Rota, Zolnierz } from './pole';
+import { ukryty, type Rota, type Zolnierz } from './pole';
 import { granica, type Stan } from './stan';
 import { strzelec } from './szyk';
 import { naDrodze } from './teren';
@@ -20,7 +20,7 @@ import { BOSSY, JEDNOSTKI, MACHINY, POLE, SZKOLENIE, TIK, type Ktokolwiek, type 
 export type Rysuj = (co: string, x: number, y: number, z: number, kat: number, skala?: number, barwa?: string, jasnosc?: number, /** O ile radianów unosi przód. */ wznosi?: number, ruch?: Ruch) => void;
 
 const GATUNEK: Partial<Record<TypLokacji, Zwierze>> = { sarny: 'sarna', tury: 'tur', tabun: 'kon' };
-const SIERSC: Record<Zwierze, string[]> = { sarna: ['#8a6038', '#7a5231', '#94693f'], tur: ['#33291f', '#40301f', '#2a2320'], kon: ['#6b4a30', '#3d3029', '#8f7f69', '#7c5232'] };
+const SIERSC: Record<Zwierze, string[]> = { sarna: ['#8a6038', '#7a5231', '#94693f'], tur: ['#33291f', '#40301f', '#2a2320'], kon: ['#6b4a30', '#3d3029', '#8f7f69', '#7c5232'], owca: ['#b3ab97', '#a39a85', '#bdb5a2', '#5a5148'] };
 const WYPAS = 7.5, W_ZAGRODZIE = 3, PLOCHLIWE = 8;
 /** Jasne ptaki nad wodą, ciemne nad popiołem i kośćmi. */
 const PIORA = (biom: number) => (biom === LEGI || biom === TOPIEL ? '#c4bfae' : biom === POPIEL || biom === KOSCI ? '#26211f' : '#574a3d');
@@ -33,7 +33,7 @@ interface Sztuka { x: number; z: number; kat: number; cel: Punkt | null; czeka: 
 interface Figurka extends Punkt { zwrot: number; faza: number; chod: number; cios: number; droga: number; /** Jak bardzo krąży dookoła legowiska, od 0 do 1. */ krazy: number; klatka: number }
 interface Slad extends Punkt { kat: number; kto: Ktokolwiek; barwa?: string; czas: number }
 /** Strzała albo kamień w locie. */
-interface Leci { co: 'strzala' | 'pocisk'; x: number; y: number; z: number; dx: number; dy: number; dz: number; czas: number; razem: number }
+interface Leci { co: 'strzala' | 'pocisk' | 'belt'; barwa?: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; czas: number; razem: number }
 /** Okrąg pod nogami zaznaczonego żołnierza. */
 export interface Krag { x: number; y: number; z: number; r: number; kolor: string }
 /** Każdy żołnierz osobno, od pierwszego szeregu do ostatniego. */
@@ -68,7 +68,7 @@ export class WidokKrainy {
   /** Gdzie mgła ma się podnieść w tej klatce: tam, gdzie są bossy. */
   opary: { x: number; z: number; r: number; h: number }[] = [];
 
-  constructor(private readonly s: Stan, private readonly rysuj: Rysuj, private readonly barwy: string[]) {
+  constructor(private readonly s: Stan, private readonly rysuj: Rysuj, private readonly barwy: string[], /** Na jakiej wysokości stoi budynek: na pochyłości pole leży na podmurówce. */ private readonly poziom: (b: Punkt & { id: number }) => number) {
     const { swiat, chodliwe } = s.teren;
     for (let i = 0; i < 900 && this.ptaki.length < 46; i++) {
       const p = { x: 8 + hash(i, 1, swiat.seed + 77) * (N - 16), z: 8 + hash(i, 2, swiat.seed + 77) * (N - 16) };
@@ -88,7 +88,7 @@ export class WidokKrainy {
     for (const w of this.s.wyprawy) { const p = naDrodze(w.droga, w.przeszla); idacy.push(p); if (this.widzi(p)) this.zMgly(w, w.z, w.przeszla); }
     this.wojsko(dt, reszta, blisko, idacy);
     for (const l of this.s.kraina.lokacje) { if (blisko && this.widzi(l)) this.zaloga(l); if (GATUNEK[l.typ]) this.stado(l, dt, idacy, blisko && this.widzi(l)); }
-    if (blisko) { this.woly(); this.kurz(); }
+    if (blisko) { this.woly(); this.pasa(dt); this.kurz(); }
     // Mgła, którą przynieśli Mglarze, i ta, w której sami mieszkają; bossy mają pierwszeństwo
     for (const o of this.s.osady) if (this.s.ludy.zaslona(o.id) && this.zna(o)) this.opary.unshift({ x: o.x, z: o.z, r: granica(o.poziom) + 9, h: 5.5 });
     for (const l of this.s.ludy.lista) if (l.typ === 'mglarze' && !l.miejsce.pusta && this.zna(l.miejsce)) this.opary.push({ x: l.miejsce.x, z: l.miejsce.z, r: 17, h: 1.5 });
@@ -184,9 +184,12 @@ export class WidokKrainy {
     const { pole: p } = this.s.wojna, t = Math.min(1, reszta / TIK);
     if (p.tik !== this.krokPola) { this.krokPola = p.tik; if (blisko && dt) this.nowe(); }
     for (const q of p.roty) {
+      // Kto kryje się w lesie, tego obcy nie zobaczy; swoim zielony okrąg mówi, że są niewidoczni
+      const kryje = ukryty(q);
+      if (kryje && this.oczy !== null && q.gracz !== this.oczy) continue;
       if (q.faza !== 'stoi') idacy.push({ x: q.x, z: q.z });
       const zaz = this.zaznaczone.has(q.id), r = ROZMIAR[q.kto]?.r ?? POLE[q.kto].r, skala = ROZMIAR[q.kto]?.skala ?? 1.15, barwa = jestJednostka(q.kto) ? this.barwa(q.kto, q.gracz) : undefined, wielki = boss(q.kto);
-      for (const u of q.ludzie) this.zolnierz(q, u, t, reszta, dt, { blisko, r, skala, barwa, wielki, krag: zaz ? '#f1e6cc' : this.wskazany === q.id ? (q.gracz === this.oczy ? '#c9bf9f' : '#e08466') : '' });
+      for (const u of q.ludzie) this.zolnierz(q, u, t, reszta, dt, { blisko, r, skala, barwa, wielki, krag: zaz ? '#f1e6cc' : this.wskazany === q.id ? (q.gracz === this.oczy ? '#c9bf9f' : '#e08466') : kryje ? '#86a85a' : '' });
     }
     if (this.nrKlatki % 120 === 0) for (const [id, f] of this.figurki) if (this.nrKlatki - f.klatka > 60) this.figurki.delete(id);
     this.polegli(dt, blisko); this.pociski(dt, blisko);
@@ -235,7 +238,7 @@ export class WidokKrainy {
     for (const q of p.pociski) {
       if (!this.widzi(q) && !this.widzi({ x: q.dx, z: q.dz })) continue;
       const L = Math.hypot(q.dx - q.x, q.dz - q.z);
-      this.leca.push({ co: q.co, x: q.x, y: grunt(q.x, q.z) + q.wys, z: q.z, dx: q.dx, dy: grunt(q.dx, q.dz) + 1, dz: q.dz, czas: 0, razem: Math.max(0.22, L / (q.co === 'pocisk' ? 13 : 26)) });
+      this.leca.push({ co: q.co, barwa: q.co === 'belt' ? this.barwy[q.gracz ?? 0] : undefined, x: q.x, y: grunt(q.x, q.z) + q.wys, z: q.z, dx: q.dx, dy: grunt(q.dx, q.dz) + 1, dz: q.dz, czas: 0, razem: Math.max(0.22, L / (q.co === 'pocisk' ? 13 : 26)) });
     }
   }
   /** Poległy przewraca się, a potem zostaje po nim ślad na ziemi. */
@@ -253,16 +256,38 @@ export class WidokKrainy {
     if (!blisko) return;
     for (const q of this.leca) {
       const t = q.czas / q.razem, dx = q.dx - q.x, dz = q.dz - q.z, L = Math.hypot(dx, dz) || 1, luk = L * (q.co === 'pocisk' ? 0.42 : 0.16);
-      this.rysuj(q.co, q.x + dx * t, q.y + (q.dy - q.y) * t + luk * 4 * t * (1 - t), q.z + dz * t, Math.atan2(dz, dx), 1.25, undefined, 1, Math.atan2(q.dy - q.y + luk * 4 * (1 - 2 * t), L));
+      this.rysuj(q.co, q.x + dx * t, q.y + (q.dy - q.y) * t + luk * 4 * t * (1 - t), q.z + dz * t, Math.atan2(dz, dx), 1.25, q.barwa, 1, Math.atan2(q.dy - q.y + luk * 4 * (1 - 2 * t), L));
+    }
+  }
+  /** Owce na pastwiskach: przechodzą kawałek, schylają głowę do trawy i idą dalej. */
+  private readonly owce = new Map<number, Sztuka[]>();
+  /** Pole, które gracz ogląda właśnie jako pastwisko, zanim je wybierze. */
+  naProbe = 0;
+  private pasa(dt: number): void {
+    for (const b of this.s.budynki) {
+      if ((b.ulepszenie !== 'pastwisko' && b.id !== this.naProbe) || b.budowa || b.ogien || !this.widzi(b)) continue;
+      const c = Math.cos(b.obrot), k = Math.sin(b.obrot), y = this.poziom(b) + 0.07;
+      const l = this.owce.get(b.id) ?? this.owce.set(b.id, Array.from({ length: 5 }, (_, i): Sztuka => { const a = hash(b.id, i, 91) * 6.283; return { x: -0.6 + hash(b.id, i, 92) * 2.8, z: -1.7 + hash(b.id, i, 93) * 2.7, kat: a, cel: null, czeka: hash(b.id, i, 94) * 6, pasie: i % 2 === 0, sploszona: false, nr: i, faza: i, chod: 0, glowa: 0, zwrot: a }; })).get(b.id)!;
+      for (const q of l) {
+        const los = (n: number) => hash(q.nr * 7 + n, Math.floor(this.czas * 3), b.id);
+        if (q.cel) {
+          const dx = q.cel.x - q.x, dz = q.cel.z - q.z, d = Math.hypot(dx, dz), krok = Math.min(d, dt * 0.55);
+          q.kat = Math.atan2(dz, dx); q.x += (dx / (d || 1)) * krok; q.z += (dz / (d || 1)) * krok; q.faza += krokow('owca', 0.85, krok);
+          if (d < 0.08) { q.cel = null; q.pasie = los(1) < 0.8; q.czeka = 2 + los(2) * 7; }
+        } else if ((q.czeka -= dt) <= 0) q.cel = { x: -1 + los(3) * 3.6, z: -1.9 + los(4) * 3 };
+        q.chod = dogon(q.chod, q.cel ? 0.6 : 0, dt * 5); q.glowa = dogon(q.glowa, !q.cel && q.pasie ? 1 : 0, dt * 1.6); q.zwrot = skrec(q.zwrot, q.kat, dt * 4);
+        const x = b.x + q.x * c - q.z * k, z = b.z + q.x * k + q.z * c;
+        this.rysuj('owca', x, y, z, b.obrot + q.zwrot, 0.85, SIERSC.owca[(b.id + q.nr) % 9 ? q.nr % 3 : 3], 1, 0, { faza: q.faza, chod: q.chod, poza: q.glowa });
+      }
     }
   }
   /** Woły ciągną pług po polach właściciela. */
   private woly(): void {
     for (const b of this.s.budynki) {
       const o = this.s.osada(b.osada);
-      if (b.rodzaj !== 'pole' || b.budowa || !b.pracuje || !this.s.kraina.ma(o.gracz, 'woly') || !this.widzi(b)) continue;
+      if (b.rodzaj !== 'pole' || b.ulepszenie === 'pastwisko' || b.id === this.naProbe || b.budowa || !b.pracuje || !this.s.kraina.ma(o.gracz, 'woly') || !this.widzi(b)) continue;
       const t = this.czas * 0.16 + b.id * 0.37, u = Math.sin(t) * 2.4, w = -1.6 + Math.floor((((t / Math.PI) % 5) + 5) % 5) * 0.8, c = Math.cos(b.obrot), k = Math.sin(b.obrot), x = b.x + u * c - w * k, z = b.z + u * k + w * c;
-      this.rysuj('tur', x, Math.max(this.s.teren.podNogami(x, z), this.s.teren.podNogami(b.x, b.z)) + 0.12, z, b.obrot + (Math.cos(t) > 0 ? 0 : Math.PI), 0.78, '#8a765c', 1, 0, { faza: krokow('tur', 0.78, u * Math.sign(Math.cos(t))), chod: 0.5 * Math.min(1, Math.abs(Math.cos(t)) * 2), poza: 0.35 });
+      this.rysuj('tur', x, this.poziom(b) + 0.1, z, b.obrot + (Math.cos(t) > 0 ? 0 : Math.PI), 0.78, '#8a765c', 1, 0, { faza: krokow('tur', 0.78, u * Math.sign(Math.cos(t))), chod: 0.5 * Math.min(1, Math.abs(Math.cos(t)) * 2), poza: 0.35 });
     }
   }
 

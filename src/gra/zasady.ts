@@ -55,6 +55,11 @@ export const KARCZMA = { czeka: 0.85, plotka: 180 };
 /** Studnia pilnuje wszystkiego, co stoi w tylu metrach od niej. */
 export const STUDNIA_SIEGA = 16;
 
+/** O ile więcej dają pola przy młynie, pola przy młynie na wzniesieniu, a o ile drwale i kamieniołomy przy warsztacie. */
+export const PREMIA_MLYNA = 0.75;
+export const PREMIA_MLYNA_WYZEJ = 1;
+export const PREMIA_WARSZTATU = 0.75;
+
 export const BUDYNKI: Record<Rodzaj, OpisBudynku> = {
   chata: { nazwa: 'Chata', koszt: 20, ludzie: 0, praca: 22, r: 2.5, bok: [2.3, 2.3], opis: 'Miejsce dla kolejnych mieszkańców.' },
   pole: { nazwa: 'Pole', koszt: 18, ludzie: 3, praca: 16, r: 4, bok: [3.4, 2.6], opis: 'Daje żywność, zależnie od ziemi. Niżej niż główny budynek: o 20% więcej, bo spływa tam woda. Pola stykające się bokami tworzą łan: każdy taki bok daje 5% więcej, najwyżej 15%.' },
@@ -63,8 +68,8 @@ export const BUDYNKI: Record<Rodzaj, OpisBudynku> = {
   studnia: { nazwa: 'Studnia', koszt: 25, ludzie: 0, praca: 24, r: 1.6, bok: [1.5, 1.5], zasieg: STUDNIA_SIEGA, niepalny: true, opis: `W jej zasięgu pożary gasi się ${OGIEN.studnia} razy szybciej, a ogień nie przeskakuje z budynku na budynek.` },
   spichlerz: { nazwa: 'Spichlerz', koszt: 50, ludzie: 0, praca: 40, r: 2.7, bok: [2.6, 2.3], jeden: true, opis: `Pola tej osady dają o ${SPICHLERZ.pola * 100}% więcej, bo ziarno się nie marnuje. Podpalacze, bossy i ten, kto zburzy osadę, zabierają o połowę mniej zapasów. Wystarczy jeden.` },
   karczma: { nazwa: 'Karczma', koszt: 50, ludzie: 1, praca: 42, r: 2.9, bok: [2.8, 2.5], jeden: true, opis: `Na nowego mieszkańca czeka się o ${Math.round((1 - KARCZMA.czeka) * 100)}% krócej. Co ${KARCZMA.plotka / 60} minuty podróżni opowiadają o miejscu, którego jeszcze nie znasz. Wystarczy jedna.` },
-  mlyn: { nazwa: 'Młyn', koszt: 60, ludzie: 2, praca: 45, r: 2.8, bok: [2.7, 2.3], zasieg: 14, kierunek: 'zywnosc', opis: 'Pola w zasięgu dają o 50% więcej. Młyn stojący wyżej niż główny budynek łapie wiatr: o 75%.' },
-  warsztat: { nazwa: 'Warsztat', koszt: 60, ludzie: 2, praca: 45, r: 2.9, bok: [2.6, 2.6], zasieg: 14, kierunek: 'rzemioslo', opis: 'Drwale i kamieniołomy w zasięgu dają o 75% więcej. Buduje tarany.' },
+  mlyn: { nazwa: 'Młyn', koszt: 60, ludzie: 2, praca: 45, r: 2.8, bok: [2.7, 2.3], zasieg: 14, kierunek: 'zywnosc', opis: `Pola w zasięgu dają o ${PREMIA_MLYNA * 100}% więcej. Młyn stojący wyżej niż główny budynek łapie wiatr: o ${PREMIA_MLYNA_WYZEJ * 100}%.` },
+  warsztat: { nazwa: 'Warsztat', koszt: 60, ludzie: 2, praca: 45, r: 2.9, bok: [2.6, 2.6], zasieg: 14, kierunek: 'rzemioslo', opis: `Drwale i kamieniołomy w zasięgu dają o ${PREMIA_WARSZTATU * 100}% więcej. Buduje tarany.` },
   koszary: { nazwa: 'Koszary', koszt: 55, ludzie: 0, praca: 45, r: 3.2, bok: [3, 3], kierunek: 'wojna', opis: 'Miejsce dla 6 żołnierzy.' },
   wieza: { nazwa: 'Wieża', koszt: 70, ludzie: 1, praca: 50, r: 1.9, bok: [1.9, 1.9], niepalny: true, opis: 'Strzela do wszystkich, którzy atakują tę osadę. Wyżej niż główny budynek: o połowę mocniej. Pozwala szkolić łuczników.' },
   schody: { nazwa: 'Schody', koszt: 25, ludzie: 0, praca: 24, r: 1.5, bok: [1.5, 1], niepalny: true, opis: 'Łączą dwa tarasy przy skalnej ścianie. Otwierają nowe miejsce i skracają drogi.' },
@@ -72,6 +77,80 @@ export const BUDYNKI: Record<Rodzaj, OpisBudynku> = {
   przystan: { nazwa: 'Przystań', koszt: 45, ludzie: 2, praca: 36, r: 2.6, bok: [2.7, 2.5], zasieg: 11, odnoga: 'rybacy', opis: 'Daje dużo żywności na każdej ziemi. Musi stać nad wodą, a przystanie stojące blisko siebie dzielą się rybami.' },
 };
 export const RODZAJE = Object.keys(BUDYNKI) as Rodzaj[];
+
+// ───────── Ulepszenia budynków ─────────
+/** Każdy budynek, który ma każda osada, i jeden własny każdego kierunku ulepsza się raz: na jeden z dwóch sposobów i na stałe. */
+export type Ulepszenie =
+  | 'dlugiDom' | 'straznicy' | 'trojpolowka' | 'pastwisko' | 'tartak' | 'lesniczowka' | 'wykop' | 'kamieniarze' | 'balista' | 'latarnia'
+  | 'smigi' | 'piekarnia' | 'kuznia' | 'ciesielnia' | 'izby' | 'strzelnica' | 'sklad' | 'przewoznicy';
+/** Od tego poziomu osady można ulepszać budynki. */
+export const ULEPSZA_OD = 1;
+/** Ile materiałów i pracy kosztuje ulepszenie; oba do wyboru zawsze tyle samo. */
+export const PRZEROBKA: Partial<Record<Rodzaj, { koszt: number; praca: number }>> = {
+  chata: { koszt: 35, praca: 26 }, pole: { koszt: 25, praca: 18 }, drwal: { koszt: 30, praca: 22 }, kamieniolom: { koszt: 45, praca: 34 }, wieza: { koszt: 60, praca: 44 },
+  mlyn: { koszt: 70, praca: 45 }, warsztat: { koszt: 70, praca: 45 }, koszary: { koszt: 70, praca: 45 }, targ: { koszt: 70, praca: 45 },
+};
+/** Długi dom: ile osób więcej na każdym poziomie osady. */
+export const DLUGI_DOM = [0, 4, 5];
+/** Dom strażników: jak mocno i jak daleko mieszkańcy strzelają z okien. */
+export const STRAZNICY = { sila: 0.5, siega: 13 };
+export const TROJPOLOWKA = 0.25;
+/** Pastwisko: jaka część plonu i ilu ludzi do pracy. */
+export const PASTWISKO = { plon: 0.5, ludzie: 1 };
+/** Tartak: o ile więcej materiałów i co ile sekund znika jedno drzewo. */
+export const TARTAK = { wiecej: 0.5, co: 40 };
+/**
+ * Leśniczówka: co ile sekund sadzi drzewo, ile najwyżej ich doda i jak kryje las. Oddział ukrywa się, gdy w promieniu
+ * `wokol` metrów rośnie co najmniej `drzew` drzew, i pokazuje się temu, kto podejdzie na `zdradza` metrów.
+ */
+export const LESNICZOWKA = { co: 12, najwiecej: 24, drzew: 4, wokol: 6, zdradza: 8 };
+export const GLEBSZY_WYKOP = 0.25;
+/** Kamieniarze: jaka część zwykłej ceny muru i ile razy szybsza naprawa. */
+export const KAMIENIARZE = { koszt: 0.75, naprawa: 4 };
+/** Balista: ile razy mocniej bije machiny i wielkie bestie i o ile metrów dalej sięga. */
+export const BALISTA = { mocniej: 3, dalej: 6 };
+/** Latarnia: jak daleko widzi i o ile metrów dalej sięgają strzelcy w jej osadzie. */
+export const LATARNIA = { widzi: 62, dalej: 3 };
+export const DLUGIE_SMIGI = 20;
+/** Piekarnia: jaką część zwykłej porcji zjada mieszkaniec. */
+export const PIEKARNIA = 0.7;
+export const KUZNIA = 0.7;
+/** Ciesielnia: ile razy szybciej się buduje i jaka część ceny machin zostaje. */
+export const CIESIELNIA = { szybciej: 2, machiny: 0.6 };
+export const DLUGIE_IZBY = 3;
+/** Strzelnica: jaka część zwykłego czasu szkolenia. */
+export const STRZELNICA = 0.6;
+export const SKLAD = 1;
+export const PRZEWOZNICY = 1.3;
+const mniej = (k: number) => `${Math.round((1 - k) * 100)}%`, wiecej = (k: number) => `${Math.round(k * 100)}%`;
+export interface OpisUlepszenia {
+  z: Rodzaj; nazwa: string; daje: string;
+  /** Wystarczy jeden taki budynek w osadzie: następny nic już nie dodaje. */
+  jeden?: boolean;
+}
+export const ULEPSZENIA: Record<Ulepszenie, OpisUlepszenia> = {
+  dlugiDom: { z: 'chata', nazwa: 'Długi dom', daje: `Mieści o ${DLUGI_DOM[1]} osoby więcej, a w grodzie o ${DLUGI_DOM[2]}.` },
+  straznicy: { z: 'chata', nazwa: 'Dom strażników', daje: `Mieszkańcy strzelają z okien do wroga, który podejdzie na ${STRAZNICY.siega} m. Trzy takie domy biją jak jedna wieża.` },
+  trojpolowka: { z: 'pole', nazwa: 'Trójpolówka', daje: `Zboże rośnie na zmianę, więc pole daje o ${wiecej(TROJPOLOWKA)} więcej.` },
+  pastwisko: { z: 'pole', nazwa: 'Pastwisko', daje: `Wystarczy ${PASTWISKO.ludzie} osoba, ale żywności jest o połowę mniej. Trawa się nie pali i zatrzymuje ogień.` },
+  tartak: { z: 'drwal', nazwa: 'Tartak', daje: `Daje o ${wiecej(TARTAK.wiecej)} więcej, ale co ${TARTAK.co} s ubywa w pobliżu jedno drzewo. Bez lasu stanie.` },
+  lesniczowka: { z: 'drwal', nazwa: 'Leśniczówka', daje: `Pracuje pełną parą nawet bez drzew i sama sadzi las. Twój oddział, który w nim stanie, jest niewidoczny, dopóki wróg nie podejdzie na ${LESNICZOWKA.zdradza} m.` },
+  wykop: { z: 'kamieniolom', nazwa: 'Głęboki wykop', daje: `Daje o ${wiecej(GLEBSZY_WYKOP)} więcej.` },
+  kamieniarze: { z: 'kamieniolom', nazwa: 'Kamieniarze', daje: `Mur tej osady kosztuje o ${mniej(KAMIENIARZE.koszt)} mniej, a po walce naprawia się ${KAMIENIARZE.naprawa} razy szybciej.`, jeden: true },
+  balista: { z: 'wieza', nazwa: 'Balista', daje: `Najpierw celuje w tarany, katapulty, tury i bossy i bije je ${BALISTA.mocniej} razy mocniej. Sięga o ${BALISTA.dalej} m dalej.` },
+  latarnia: { z: 'wieza', nazwa: 'Latarnia', daje: `Widzi prawie dwa razy dalej i wypatrzy tych, którzy kryją się w lesie. Wszyscy strzelcy tej osady sięgają o ${LATARNIA.dalej} m dalej.`, jeden: true },
+  smigi: { z: 'mlyn', nazwa: 'Długie śmigi', daje: `Działa na pola w promieniu ${DLUGIE_SMIGI} m zamiast ${BUDYNKI.mlyn.zasieg} i nawet nisko łapie wiatr: pola dają o ${wiecej(PREMIA_MLYNA_WYZEJ)} więcej.` },
+  piekarnia: { z: 'mlyn', nazwa: 'Piekarnia', daje: `Mieszkańcy tej osady jedzą o ${mniej(PIEKARNIA)} mniej.`, jeden: true },
+  kuznia: { z: 'warsztat', nazwa: 'Kuźnia', daje: `Żołnierze szkoleni w tej osadzie kosztują o ${mniej(KUZNIA)} mniej materiałów.`, jeden: true },
+  ciesielnia: { z: 'warsztat', nazwa: 'Ciesielnia', daje: `Wszystko w tej osadzie buduje się ${CIESIELNIA.szybciej} razy szybciej, a tarany i katapulty kosztują o ${mniej(CIESIELNIA.machiny)} mniej.`, jeden: true },
+  izby: { z: 'koszary', nazwa: 'Długie izby', daje: `Mieszczą o ${DLUGIE_IZBY} żołnierzy więcej.` },
+  strzelnica: { z: 'koszary', nazwa: 'Strzelnica', daje: `Szkolenie w tej osadzie trwa o ${mniej(STRZELNICA)} krócej.`, jeden: true },
+  sklad: { z: 'targ', nazwa: 'Skład', daje: 'Targ obsługuje o jeden szlak więcej.' },
+  przewoznicy: { z: 'targ', nazwa: 'Przewoźnicy', daje: `Każdy szlak tego targu daje o ${wiecej(PRZEWOZNICY - 1)} więcej.` },
+};
+export const ULEPSZEN = Object.keys(ULEPSZENIA) as Ulepszenie[];
+/** Dwa ulepszenia do wyboru dla tego budynku; puste, gdy nie da się go ulepszyć. */
+export const doWyboru = (r: Rodzaj): Ulepszenie[] => ULEPSZEN.filter((u) => ULEPSZENIA[u].z === r);
 
 /** Produkcja na minutę przy pełnej obsadzie i wydajności 100%. */
 export const Z_POLA = 10;
@@ -87,9 +166,7 @@ export const DRZEW_NA_DRWALA = 12;
 export const DO_SKALY = 8;
 /** Wolny mieszkaniec zbiera chrust: tyle materiałów na minutę. */
 export const Z_CHRUSTU = 1;
-export const PREMIA_WARSZTATU = 0.75;
 /** Wysokość ma znaczenie w obie strony: niżej lepiej rośnie, wyżej lepiej wieje. */
-export const PREMIA_MLYNA_WYZEJ = 0.75;
 export const PREMIA_POLA_NIZEJ = 0.2;
 /** Pola, które stykają się bokami, tworzą łan: każdy taki bok to mniej zawracania pługiem. Liczą się najwyżej trzy. */
 export const PREMIA_LANU = 0.05;
@@ -140,18 +217,33 @@ export interface OpisKierunku {
   dwor: string;
   skrot: string;
   /** Co daje sam kierunek na poziomie 2 i 3. */
-  daje: [string, string];
+  daje: string[];
   /** To, co kierunek daje od razu i co nie rośnie z poziomem. */
   stale: string;
   budynek: Rodzaj;
 }
 /** Tyle materiałów dostaje za każdego pokonanego wroga gracz, który ma osadę o kierunku Wojna; druga taka osada nic nie dodaje. */
-export const LUP_WAROWNI = 12;
+export const LUP_WAROWNI = 9;
+/** Liczby kierunków: poziom 2, poziom 3. */
+export const TEMPO_ZYWNOSCI = [0.75, 0.55];
+/** O tyle więcej daje każde pole w osadzie o kierunku Żywność. */
+export const PLON_ZYWNOSCI = 0.5;
+export const ZNIZKA_RZEMIOSLA = [0.8, 0.65];
+export const ZNIZKA_SZLAKOW = [0.75, 0.6];
+/** Ile razy więcej wojska niż zwykle utrzyma bez koszar osada o takim kierunku. */
+export const WIECEJ_WOJSKA: Partial<Record<Kierunek, number>> = { szlaki: 1.5, rzemioslo: 1.25 };
+/** Wojna szkoli taniej; Szlaki najmują drożej, ale nie zabierają mieszkańca. */
+export const ZNIZKA_WOJNY = 0.65;
+export const DROZSI_NAJEMNICY = 2;
+/** Tyle razy więcej wytrzymują mury Rzemiosła. */
+export const MUR_RZEMIOSLA = 2;
+/** Mnożnik słowami, żeby opis zawsze zgadzał się z liczbą. */
+const razy = (k: number): string => (k === 1.5 ? 'o połowę więcej' : Number.isInteger(k) ? `${k} razy więcej` : `o ${wiecej(k - 1)} więcej`);
 export const KIERUNKI: Record<Kierunek, OpisKierunku> = {
-  zywnosc: { nazwa: 'Żywność', dwor: 'Dwór', skrot: 'Szybko rośnie i oswaja stada.', daje: ['Na nowego mieszkańca czeka się o 20% krócej', 'Na nowego mieszkańca czeka się o 40% krócej'], stale: 'Tylko stąd oswoisz tury i konie.', budynek: 'mlyn' },
-  rzemioslo: { nazwa: 'Rzemiosło', dwor: 'Kuźnica', skrot: 'Buduje taniej i ma najmocniejsze mury.', daje: ['Wszystko, co się buduje, kosztuje o 30% mniej', 'Wszystko, co się buduje, kosztuje o 45% mniej'], stale: 'Mury wytrzymują 2 razy więcej, lokacje odbudowuje 2 razy szybciej, a wojska mieści o połowę więcej.', budynek: 'warsztat' },
-  wojna: { nazwa: 'Wojna', dwor: 'Warownia', skrot: 'Ma najwięcej wojska.', daje: ['Żołnierze o 40% tańsi', 'Żołnierze o 40% tańsi i szkoleni 2 razy szybciej'], stale: `Za każdego pokonanego wroga dostajesz ${LUP_WAROWNI} materiałów, za potwory też.`, budynek: 'koszary' },
-  szlaki: { nazwa: 'Szlaki', dwor: 'Zajazd', skrot: 'Zarabia na osadach i lokacjach, ma najtańszych sojuszników.', daje: ['Osadnicy wysłani stąd kosztują o 25% mniej', 'Osadnicy wysłani stąd kosztują o 40% mniej'], stale: 'Żołnierze to najemnicy: 2 razy drożsi, ale mieści się ich 2 razy więcej i nie ubywa przez nich mieszkańców. Dary stąd dają o połowę więcej przychylności, a pomoc sojuszników kosztuje jej o połowę mniej.', budynek: 'targ' },
+  zywnosc: { nazwa: 'Żywność', dwor: 'Dwór', skrot: 'Szybko rośnie, ma lepsze pola i oswaja stada.', daje: TEMPO_ZYWNOSCI.map((k) => `Na nowego mieszkańca czeka się o ${mniej(k)} krócej`), stale: `Pola dają o ${wiecej(PLON_ZYWNOSCI)} więcej. Tylko stąd oswoisz tury i konie.`, budynek: 'mlyn' },
+  rzemioslo: { nazwa: 'Rzemiosło', dwor: 'Kuźnica', skrot: 'Buduje taniej i ma najmocniejsze mury.', daje: ZNIZKA_RZEMIOSLA.map((k) => `Wszystko, co się buduje, kosztuje o ${mniej(k)} mniej`), stale: `Mury wytrzymują ${razy(MUR_RZEMIOSLA)}, lokacje odbudowuje 2 razy szybciej, a wojska mieści ${razy(WIECEJ_WOJSKA.rzemioslo!)}.`, budynek: 'warsztat' },
+  wojna: { nazwa: 'Wojna', dwor: 'Warownia', skrot: 'Ma najwięcej wojska.', daje: [`Żołnierze o ${mniej(ZNIZKA_WOJNY)} tańsi`, `Żołnierze o ${mniej(ZNIZKA_WOJNY)} tańsi i szkoleni 2 razy szybciej`], stale: `Za każdego pokonanego wroga dostajesz ${LUP_WAROWNI} materiałów, za potwory też.`, budynek: 'koszary' },
+  szlaki: { nazwa: 'Szlaki', dwor: 'Zajazd', skrot: 'Zarabia na osadach i lokacjach, ma najtańszych sojuszników.', daje: ZNIZKA_SZLAKOW.map((k) => `Osadnicy wysłani stąd kosztują o ${mniej(k)} mniej`), stale: `Żołnierze to najemnicy: ${DROZSI_NAJEMNICY} razy drożsi, ale mieści się ich ${razy(WIECEJ_WOJSKA.szlaki!)} i nie ubywa przez nich mieszkańców. Dary stąd dają o połowę więcej przychylności, a pomoc sojuszników kosztuje jej o połowę mniej.`, budynek: 'targ' },
 };
 export const KIERUNKOW = Object.keys(KIERUNKI) as Kierunek[];
 
@@ -194,10 +286,6 @@ export const ODNOGI: Record<Odnoga, OpisOdnogi> = {
 };
 export const ODNOG = Object.keys(ODNOGI) as Odnoga[];
 export const odnogi = (k: Kierunek): Odnoga[] => ODNOG.filter((q) => ODNOGI[q].kierunek === k);
-/** Mnożniki z tabeli powyżej: poziom 2, poziom 3. */
-export const TEMPO_ZYWNOSCI = [0.8, 0.6];
-export const ZNIZKA_RZEMIOSLA = [0.7, 0.55];
-export const ZNIZKA_SZLAKOW = [0.75, 0.6];
 
 /** Co ile sekund przybywa mieszkaniec, gdy jest jedzenie i wolne miejsce. */
 export const PRZYROST = 9;
@@ -212,11 +300,6 @@ export const NAJMNIEJ_LUDZI = 4;
 /** Ilu żołnierzy utrzyma osada na każdym poziomie i ilu mieści się w jednych koszarach. */
 export const STRAZ = [0, 7, 17];
 export const W_KOSZARACH = 6;
-/** Ile razy więcej wojska niż zwykle utrzyma bez koszar osada o takim kierunku. */
-export const WIECEJ_WOJSKA: Partial<Record<Kierunek, number>> = { szlaki: 2, rzemioslo: 1.5 };
-/** Wojna szkoli o 40% taniej; Szlaki najmują za podwójną, ale nie zabierają mieszkańca. */
-export const ZNIZKA_WOJNY = 0.6;
-export const DROZSI_NAJEMNICY = 2;
 
 /** Jeden szlak targu, na minutę; więcej, gdy osady leżą w różnych biomach. */
 export const ZE_SZLAKU = 6;
@@ -432,6 +515,8 @@ export const TANIEJ_U_SIEBIE = 0.6;
 export const BEZ_OGNIA: Ktokolwiek[] = ['taran', 'turBojowy', 'wilkOswojony', 'utopiecOswojony', 'ghulOswojony', 'wilk', 'utopiec', 'ghul', 'leszy', 'gryf', 'zmora', 'kosciej', 'zmij'];
 /** Machiny nie idą na bestie ani na pomoc: same się nie obronią. */
 export const MACHINY: Jednostka[] = ['taran', 'katapulta'];
+/** Wielkie cele, w które balista mierzy najpierw. */
+export const DUZE: Ktokolwiek[] = ['taran', 'katapulta', 'turBojowy', 'leszy', 'gryf', 'zmora', 'kosciej', 'zmij'];
 export const JEDNOSTEK = Object.keys(SZKOLENIE) as Jednostka[];
 /** Szarża konnych rani tylko ludzi i bestie, więc mur zabiera im cały impet. */
 export const SZARZA = { czas: 10, razy: 2, tur: 1.7 };
@@ -448,8 +533,6 @@ export const MURY = [
   { nazwa: 'Palisada', koszt: 160, praca: 90, zycie: 440, poziom: 1 },
   { nazwa: 'Kamienny mur', koszt: 700, praca: 240, zycie: 1040, poziom: 2 },
 ];
-/** Tyle razy więcej wytrzymuje mur w osadzie o kierunku Rzemiosło. */
-export const MUR_RZEMIOSLA = 2;
 /** Brama to najsłabsze miejsce muru: wytrzymuje taką część tego, co zwykły odcinek. */
 export const BRAMA_SLABSZA = 0.7;
 /** Nowy odcinek przesuniętego muru stoi od razu, ale zaczyna z taką częścią wytrzymałości. */

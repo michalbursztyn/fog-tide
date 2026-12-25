@@ -26,7 +26,7 @@ export class Ogien {
 
   // ───────── Odczyt ─────────
   /** Czy da się to teraz podpalić. */
-  palny(b: Budynek): boolean { return !b.budowa && !b.ogien && !BUDYNKI[b.rodzaj].niepalny; }
+  palny(b: Budynek): boolean { return !b.budowa && !b.ogien && !this.s.niepalny(b); }
   /** Studnia, która pilnuje tego miejsca. */
   studnia(g: number, p: Punkt): Budynek | undefined { return this.s.budynki.find((b) => b.rodzaj === 'studnia' && !b.budowa && odl(b, p) <= STUDNIA_SIEGA && this.s.osada(b.osada).gracz === g); }
   /** Czy pod budynkiem kręci się wróg: wtedy nikt nie wyjdzie gasić ani odbudowywać. */
@@ -62,7 +62,7 @@ export class Ogien {
   /** Co zabierze ten, kto podpali budynek: ze spichlerzem w osadzie o połowę mniej. */
   lup(b: Budynek): Lup {
     const o = this.s.osada(b.osada), g = this.s.gracze[o.gracz], k = this.s.traci(o);
-    return b.rodzaj === 'pole' || b.rodzaj === 'przystan' ? { zywnosc: Math.floor(Math.min(g.zywnosc, OGIEN.zPola * k)) } : { material: Math.floor(Math.min(g.material, BUDYNKI[b.rodzaj].koszt * OGIEN.zBudynku * k)) };
+    return b.rodzaj === 'pole' || b.rodzaj === 'przystan' ? { zywnosc: Math.floor(Math.min(g.zywnosc, OGIEN.zPola * k)) } : { material: Math.floor(Math.min(g.material, this.s.wartosc(b) * OGIEN.zBudynku * k)) };
   }
 
   // ───────── Co się dzieje ─────────

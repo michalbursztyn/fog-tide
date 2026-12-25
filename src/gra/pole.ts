@@ -7,7 +7,7 @@ import { odObrysu, type Obrys } from './obrys';
 import { PRZEJAZD, doSzturmu, naMurze, odMuru, odcinekPrzy, odcinekW, przed, srodekOdcinka, wSrodku, wylomy, wzdluz, wzgledem, type Obwod, type Odcinek } from './palisada';
 import { konnica, linia, strzelec, ustaw, wKolumnie, wSzyku, przesun, W_ROCIE } from './szyk';
 import { dlugosc, naDrodze, type Teren } from './teren';
-import { BESTIE, BEZ_OGNIA, CALUN_CZAS, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, OGIEN, POLE, PREDKOSC, TIK, WALKA, WATAHA, type Ktokolwiek } from './zasady';
+import { BALISTA, BESTIE, BEZ_OGNIA, CALUN_CZAS, DUZE, JEDNOSTKI, LOWCA_NA_BESTIE, LUSKA_CHRONI, MGLA_TLUMI, MIECZ_BURZY, OGIEN, POLE, PREDKOSC, TIK, WALKA, WATAHA, type Ktokolwiek } from './zasady';
 
 export interface Zolnierz extends Punkt {
   id: number;
@@ -52,13 +52,15 @@ export interface Rota extends Punkt {
   dawny: (Punkt & { kat: number }) | null;
   /** Świeżo wyszkoleni idą na miejsce zbiórki i dołączają do stojących tam oddziałów. */
   zbiorka: boolean;
+  /** Stoją w lesie swojej leśniczówki i wróg o nich nie wie; liczone co sekundę razem z tym, co widać. */
+  ukryta: boolean;
   /** Od ilu sekund się biją i od ilu nikt ich nie tknął. */
   wWalce: number; spokoj: number;
   /** Oswojone ghule: ilu poległych już zjadły. */
   zjedli: number;
 }
 /** Kto strzela z murów: wieża albo główny budynek. */
-export interface Strzelec extends Punkt { id: number; wys: number; zasieg: number; sila: number }
+export interface Strzelec extends Punkt { id: number; wys: number; zasieg: number; sila: number; /** Balista najpierw celuje w machiny i wielkie bestie. */ balista?: boolean }
 /** Miejsce, które broni się samo: osada gracza albo ludu. */
 export interface Forteca extends Punkt {
   id: number; gracz: number;
@@ -72,7 +74,7 @@ export interface Forteca extends Punkt {
 }
 /** Co gracz ma ze swoich miejsc i trofeów. */
 export interface Premie { atak: number; zycie: number; calun: boolean; miecz: boolean; luska: boolean; predkosc: number }
-export interface Pocisk { co: 'strzala' | 'pocisk'; x: number; z: number; wys: number; dx: number; dz: number }
+export interface Pocisk { co: 'strzala' | 'pocisk' | 'belt'; /** Czyj, jeśli to widać po barwie. */ gracz?: number; x: number; z: number; wys: number; dx: number; dz: number }
 
 /** To, czego pole potrzebuje od reszty gry. */
 export interface Otoczenie {
@@ -111,6 +113,10 @@ export const srodek = (q: Rota): Punkt => { let x = 0, z = 0; for (const u of q.
 export const zycie = (k: Ktokolwiek): number => JEDNOSTKI[k].zycie;
 /** Czy ten oddział umie podpalać i z ilu metrów. */
 export const umiePalic = (k: Ktokolwiek): boolean => !BEZ_OGNIA.includes(k);
+/** Czy ten oddział kryje się teraz w lesie: kto rusza albo zaczyna się bić, ten już się nie kryje. */
+export const ukryty = (q: Rota): boolean => q.ukryta && q.faza === 'stoi';
+/** Machiny i wielkie bestie: w nie najpierw mierzy balista. */
+export const wielki = (k: Ktokolwiek): boolean => DUZE.includes(k);
 const siegaOgniem = (k: Ktokolwiek): number => (k === 'katapulta' ? POLE.katapulta.zasieg * 0.8 : OGIEN.siega);
 const bestia = (k: Ktokolwiek): boolean => (BESTIE as Ktokolwiek[]).includes(k);
 
@@ -138,7 +144,7 @@ export class Pole {
   rota(id: number): Rota | undefined { return this.roty.find((q) => q.id === id); }
   /** Stawia nowy oddział. `skad` to miejsce, z którego wychodzą, jeśli inne niż posterunek. */
   postaw(gracz: number, kto: Ktokolwiek, ile: number, dom: number, post: Punkt & { kat: number }, straz = 0, moc = 1, skad: Punkt = post): Rota {
-    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0 };
+    const q: Rota = { id: this.nowyId(), gracz, kto, ludzie: [], x: skad.x, z: skad.z, kat: post.kat, straz, post: { ...post }, faza: 'stoi', droga: [], dlugosc: 0, przeszla: 0, cel: null, odwrot: false, czekaja: false, tempo: 0, bok: 0, do: 0, zbiorka: false, ukryta: false, dawny: null, moc, wWalce: 0, spokoj: 99, zjedli: 0 };
     for (let i = 0; i < ile; i++) this.dolacz(q, dom, skad === post ? this.naMiejsce(q, i, ile, post) : skad);
     this.roty.push(q);
     return q;
@@ -333,7 +339,7 @@ export class Pole {
     if (q.odwrot && !this.najblizszy(q, s, 15)) q.odwrot = false;
     const walczyl = q.faza === 'walczy', dom = q.straz ? undefined : this.fort.find((f) => f.gracz === q.gracz && odl(f, q.post) <= f.r);
     // Wskazany cel, który już nie istnieje, przestaje obowiązywać
-    const celRoty = q.cel?.co === 'rota' ? this.rota(q.cel.id) : undefined, celFort = q.cel?.co === 'forteca' ? this.fort.find((f) => f.id === q.cel!.id) : undefined;
+    const tenOddzial = q.cel?.co === 'rota' ? this.rota(q.cel.id) : undefined, celRoty = tenOddzial && !ukryty(tenOddzial) ? tenOddzial : undefined, celFort = q.cel?.co === 'forteca' ? this.fort.find((f) => f.id === q.cel!.id) : undefined;
     if (q.cel?.co === 'budynek') { if (!q.odwrot && !this.o.doPodpalenia(q.cel.id, s)) this.dalej(q, s); }
     else if (q.cel && !celRoty && !celFort) { q.cel = null; if (q.faza !== 'stoi') { this.stoj(q); q.faza = 'stoi'; } }
     let wrog = false;
@@ -362,9 +368,10 @@ export class Pole {
   }
   /** Kto czeka w osadzie, ten sam idzie na mur, gdy ktoś ją atakuje, a po wszystkim wraca na swoje miejsce. */
   private alarm(q: Rota, s: Punkt, dom?: Forteca): void {
-    if (!dom) return;
+    // Kto siedzi w zasadzce, ten czeka, aż wróg podejdzie, albo na rozkaz
+    if (!dom || q.ukryta) return;
     let wrog: Punkt | null = null, naj = dom.r + 9;
-    for (const r of this.roty) { if (r.gracz === q.gracz || !this.o.wrogie(q, r)) continue; const c = this.srodki.get(r.id)!, d = odl(c, dom); if (d < naj) { naj = d; wrog = c; } }
+    for (const r of this.roty) { if (r.gracz === q.gracz || ukryty(r) || !this.o.wrogie(q, r)) continue; const c = this.srodki.get(r.id)!, d = odl(c, dom); if (d < naj) { naj = d; wrog = c; } }
     const dawny = q.dawny ?? q.post, w = dom.obwod;
     if (!wrog) { if (q.dawny) { const t = this.trasa(s, dawny, q.gracz); q.post = { ...dawny }; q.dawny = null; if (t.length) this.wDroge(q, t); } return; }
     // Za murem stoi się tuż przy nim, a strzelcy krok dalej; bez muru wychodzi się wrogowi naprzeciw
@@ -452,7 +459,7 @@ export class Pole {
   private najblizszy(q: Rota, s: Punkt, promien: number, dojdzie = false): Wpis | null {
     const strzela = strzelec(q.kto), mozliwe: { w: Wpis; d: number }[] = [];
     for (const r of this.roty) {
-      if (r.gracz === q.gracz || !r.ludzie.length || odl(this.srodki.get(r.id)!, s) > promien + 8 || !this.o.wrogie(q, r)) continue;
+      if (r.gracz === q.gracz || !r.ludzie.length || ukryty(r) || odl(this.srodki.get(r.id)!, s) > promien + 8 || !this.o.wrogie(q, r)) continue;
       let best: Wpis | null = null, naj = promien;
       for (const u of r.ludzie) { const d = hypot(u.px - s.x, u.pz - s.z); if (d < naj) { naj = d; best = this.poId.get(u.id)!; } }
       if (best) mozliwe.push({ w: best, d: naj });
@@ -540,7 +547,7 @@ export class Pole {
     }
     const kand: { w: Wpis; koszt: number }[] = [], K = Math.ceil(R / KRATKA), kx = (u.px / KRATKA) | 0, kz = (u.pz / KRATKA) | 0;
     for (let b = -K; b <= K; b++) for (let a = -K; a <= K; a++) for (const w of this.kraty.get((kz + b) * 512 + kx + a) ?? []) {
-      if (w.q.gracz === q.gracz) continue;
+      if (w.q.gracz === q.gracz || ukryty(w.q)) continue;
       const d = hypot(w.u.px - u.px, w.u.pz - u.pz);
       if (d > R || !this.o.wrogie(q, w.q)) continue;
       // Wskazany oddział jest ważniejszy niż inni, ale przed kimś, kto stoi tuż obok, trzeba się bronić
@@ -660,18 +667,22 @@ export class Pole {
     if (!this.zabojca.has(c.u.id)) this.zabojca.set(c.u.id, kto);
     c.q.spokoj = 0;
   }
-  /** Wieże i główne budynki strzelają do najbliższego wroga, którego dosięgną. */
+  /** Wieże, domy strażników i główne budynki strzelają do najbliższego wroga, którego dosięgną; balista najpierw do machin i wielkich bestii. */
   private zMurow(): void {
     for (const f of this.fort) for (const w of f.strzelcy) {
       if ((this.tik + w.id) % 8 || w.sila <= 0) continue;
-      let best: Wpis | null = null, naj = w.zasieg;
-      for (const r of this.roty) {
-        if (r.gracz === f.gracz || odl(this.srodki.get(r.id)!, w) > naj + 8 || !this.o.wrogaForteca(r, f)) continue;
-        for (const u of r.ludzie) { const d = hypot(u.px - w.x, u.pz - w.z); if (d < naj) { naj = d; best = this.poId.get(u.id)!; } }
-      }
+      const najblizej = (tylko?: (k: Ktokolwiek) => boolean): Wpis | null => {
+        let best: Wpis | null = null, naj = w.zasieg;
+        for (const r of this.roty) {
+          if (r.gracz === f.gracz || ukryty(r) || (tylko && !tylko(r.kto)) || odl(this.srodki.get(r.id)!, w) > naj + 8 || !this.o.wrogaForteca(r, f)) continue;
+          for (const u of r.ludzie) { const d = hypot(u.px - w.x, u.pz - w.z); if (d < naj) { naj = d; best = this.poId.get(u.id)!; } }
+        }
+        return best;
+      };
+      const best = (w.balista ? najblizej(wielki) : null) ?? najblizej();
       if (!best) continue;
-      this.pociski.push({ co: 'strzala', x: w.x, z: w.z, wys: w.wys, dx: best.u.px, dz: best.u.pz });
-      this.zran(best, w.sila * 8 * TIK * (this.premia(best.q.gracz).luska ? LUSKA_CHRONI : 1), f.gracz);
+      this.pociski.push({ co: w.balista ? 'belt' : 'strzala', gracz: f.gracz, x: w.x, z: w.z, wys: w.wys, dx: best.u.px, dz: best.u.pz });
+      this.zran(best, w.sila * (w.balista && wielki(best.q.kto) ? BALISTA.mocniej : 1) * 8 * TIK * (this.premia(best.q.gracz).luska ? LUSKA_CHRONI : 1), f.gracz);
       this.o.trafil(f.gracz, best.q.gracz, { x: best.u.px, z: best.u.pz }, f);
     }
   }

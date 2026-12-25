@@ -5,10 +5,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { hash } from '../src/mapa/szum';
 import { Bot } from '../src/gra/bot';
+import { radaUlepszen, ulepszenie } from '../src/gra/panelUlepszen';
 import { Partia, Powtorka, odcisk, type Zapis } from '../src/gra/partia';
 import type { Rozkaz, Stan } from '../src/gra/stan';
 import { Wspolna, powitanie } from '../src/gra/wspolna';
-import { TIK, type Rodzaj } from '../src/gra/zasady';
+import { TIK, doWyboru, type Rodzaj } from '../src/gra/zasady';
 import { nowyTeren, plan } from './mecz';
 
 const mapy = (process.argv[2] ?? '13,342,22').split(',').map(Number);
@@ -30,6 +31,9 @@ function pytaj(s: Stan, n: number): void {
   for (const r of [{ typ: 'marsz', roty: ids, x, z, kat: 1, szer: 9 }, { typ: 'podziel', roty: ids }, { typ: 'polacz', roty: ids }, { typ: 'dodomu', roty: ids }, { typ: 'zbiorka', osada: o.id, x, z }] as Rozkaz[]) s.czemuNie(g, r);
   const q = { x, z, kat: 1, a: 2, b: 2, rodzaj: 'chata' as const }; s.zaMurem(o, q); s.planMuru(o, [q]); s.planMuru(cel); s.najslabszy(cel); w.ogien(cel, { x, z }); s.drogaOd(o, x, z); w.prognoza(g, w.wojsko(o), cel.id, 50);
   if (b) { s.ogien.lup(b); s.ogien.obok(b); s.ogien.wrog(b); s.ogien.studnia(g, b); s.czemuNie(g, { typ: 'marsz', roty: ids, x: b.x, z: b.z, kat: 0, szer: 0, naBudynek: b.id }); if (n % 5 === 1) w.dojdzie(b, o, g); }
+  // Karta ulepszenia liczy, co by było po zmianie, i na chwilę udaje, że ta zmiana już zaszła
+  if (b) { ulepszenie(s, s.osada(b.osada).gracz, b); s.zasieg(b); s.rakDo(b); for (const na of doWyboru(b.rodzaj)) s.czemuNie(s.osada(b.osada).gracz, { typ: 'przerob', budynek: b.id, na }); }
+  radaUlepszen(s, g, os); s.strzelcy(cel); s.wLesie(g, { x, z }); for (const q of ich) s.mgla.widziRote(g, q);
   s.mgla.czesc(g); s.mgla.widzi(g, cel); w.straz(l); w.wrogowie(o.id); w.nazwa(0, o);
   s.czemuNie(g, { typ: 'zajmij', osada: o.id, lokacja: l.id, roty: [] }); s.kraina.potrzeba(o, l, 'zajmij'); s.daleko(o, l.x, l.z);
   // Pytanie o rozebranie schodów na chwilę zamyka drogi i liczy je od nowa: najłatwiej tu o ślad w stanie gry

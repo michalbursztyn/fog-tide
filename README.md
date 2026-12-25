@@ -25,6 +25,7 @@
 - **Raids and fire.** A small squad with torches can set fields and houses outside the wall alight, grab what it finds and run before the garrison opens the gate. Troops that break into a town burn whatever they pass, so even a failed assault leaves scars. Fire spreads to buildings that stand close together. People drop their work and come running with buckets, and burnt buildings are rebuilt for free, but it takes time. A well keeps fire from spreading, a granary halves what robbers take, and an inn brings news of places nobody has seen yet.
 - **Four directions:** Food, Crafts, War and Trade. Each one changes the main building and what the town can do. There is no limit on settlements, but every next one costs more and slows down growth everywhere.
 - **Eight branches.** At the last level each direction splits in two, and each branch brings something nobody else has: fishing harbours, war aurochs, digging up old weapons, catapults that shoot over walls, tamed beasts, a second wall, exchange and a hired company, or passages through the fog. Most of them work best in particular lands.
+- **Every building can be upgraded in one of two ways.** A cottage becomes a longhouse, or a guard house whose people shoot from the windows. A woodcutter turns into a sawmill that fells the wood down to the last tree, or a forester's lodge that plants a new one and hides your troops in it. A tower gets a ballista for siege engines and bosses, or a lantern that spots even those in hiding. The choice is permanent, and you can see it on the building from afar.
 - **Places worth leaving home for:** ruins to rebuild, seven treasures that change the economy, herds to tame, and one great place in each wild biome.
 - **Your army is in your hands.** Drag a rectangle over your soldiers and right-click where they should go. They march in squads, split in half with one key, remember groups, and line up along a line you draw: shields in front, archers behind, riders on the wings. A charge into the flank, spears standing still and a hill above the enemy decide battles in the open field as much as numbers do.
 - **Fog of war.** You see only what your towns and soldiers see. The rest of the map lies under clouds until someone walks there, and enemy soldiers show up only where somebody of yours is looking. The computer rival has the same rules: it scouts, searches for your towns and can be surprised.
@@ -36,6 +37,8 @@
 - **Nothing gets lost.** A match saves itself, also when the connection drops, and both players can pick it up later. A finished match can be watched again from any angle.
 - **A tutorial inside a real match.** Twelve short steps with an arrow showing where to click, and then the match simply goes on.
 - **No hidden odds.** Before every fight the game shows an estimate, worked out from the same numbers that will run the battle. How you position your squads can still turn it around.
+
+![Nine buildings, each beside its two upgrades](docs/screenshots/upgrades.jpg)
 
 ![A night raid: torches among burning fields below the town](docs/screenshots/raid.jpg)
 
@@ -55,7 +58,7 @@
 - **One way in.** The player, the computer rival and the balance scripts all send the same typed orders. `czemuNie(order)` returns the reason an order is refused, and the interface shows exactly that sentence.
 - **Every number in one file.** Panels, hints and bots read `src/gra/zasady.ts`, so a description on the screen cannot drift away from what the game calculates.
 - **Balance is measured.** `scripts/` plays whole matches between bots without graphics, on both sides of each map, and reports who wins, how long it takes and what happened on the way.
-- **A match is a map number and a list of orders.** Because the rules never roll dice, replaying the list gives the same match down to the last bit. Saves, replays and online play all rest on that: a whole match takes about 15 kB and replays in under a second.
+- **A match is a map number and a list of orders.** Because the rules never roll dice, replaying the list gives the same match down to the last bit. Saves, replays and online play all rest on that: a whole match takes 60 to 340 kB, and forty-five minutes of play are replayed in under twenty seconds, with a percentage on screen.
 - **Online play without a game server.** Both browsers run the same match in lockstep over WebRTC and exchange only orders, four small packets a second. They compare a checksum of the whole state every ten seconds and can rebuild it from the orders. Trigonometry and roots of sums are written in `src/mapa/liczby.ts`, because the built-in functions may differ in the last digit between browsers.
 - **Everything is made in code.** The world comes from a seed; terrain, buildings, soldiers and beasts are built from simple shapes, and every sound is synthesised. The scene is drawn at a low resolution, which gives real 3D light and shadow a pixel-art look.
 - **It ships as one HTML file** that also works offline against the computer.

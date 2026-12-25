@@ -67,7 +67,7 @@ export function panelLudu(s: Stan, g: number, m: Lokacja, w: Wybor, roty: Rota[]
   const l = s.ludy.lud(m.id)!, op = opisLudu(l), { kraina, wojna } = s, z = m.zaloga, moja = z?.gracz === g, osady = s.osadyGracza(g), widac = s.mgla.widzi(g, m), broni = wojna.bronia(m), b = wojna.bitwa(m.id);
   let h = `<button class="x" data-a="zamknij" aria-label="Zamknij">×</button><h2>${m.pusta ? `Ruiny osady ${op.nazwa[1]}` : op.nazwa[0]}</h2>${m.pusta ? '' : `<p>${duza(WIELKOSC[rozmiar(l)])}. ${NAZWY[m.biom]}. ${LOKACJE[l.typ].opis}</p>`}`;
   if (m.pusta) return `${h}<p>Osadnicy mogą zamieszkać na ruinach. Jest tam z czego budować, więc materiały kosztują ${Math.round((1 - RUINY.taniej) * 100)}% mniej.</p>`;
-  if (b && (b.kto === g || b.na === g)) { const p = jakIdzie(s, b), dobrze = p && p.wygrana === (b.kto === g); h += `<h3>Trwa walka</h3>${p ? `<p class="prognoza ${dobrze ? 'plus' : 'minus'}"><b>${dobrze ? 'Masz przewagę.' : 'Wróg ma przewagę.'}</b></p>` : ''}`; }
+  if (b && (b.kto === g || b.na === g)) { const p = jakIdzie(s, b, g), dobrze = p && p.wygrana === (b.kto === g); h += `<h3>Trwa walka</h3>${p ? `<p class="prognoza ${dobrze ? 'plus' : 'minus'}"><b>${dobrze ? 'Masz przewagę.' : 'Wróg ma przewagę.'}</b></p>` : ''}`; }
   for (const q of kraina.oddzialy.filter((p) => p.gracz === g && p.miejsce === m.id && p.faza !== 'powrot')) {
     const zostalo = q.faza === 'praca' ? q.praca : (q.dlugosc - q.przeszla) / kraina.predkosc(g);
     h += `<h3>Posłowie ${q.faza === 'praca' ? 'rozmawiają' : 'są w drodze'}, jeszcze ${minuty(Math.max(0, zostalo))}</h3>${akcja('zawroc', 'Zawróć', 'Wracają do swojej osady z tym, co niosą.', null, `data-n="${q.id}"`)}`;
